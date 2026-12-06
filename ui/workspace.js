@@ -330,6 +330,17 @@ function library() {
     `<details class="region"><summary>仓库目录 · ${catalog.repos.length}</summary>${catalog.repos.map((r) => actionRow(r.name, r.path, "repo", r.path, "⌘")).join("")}</details><details class="region"><summary>指挥中心事项 · ${catalog.legacy.length}</summary>${catalog.legacy.map((x) => section(x.title, x.next || x.state)).join("")}</details>`
   );
 }
+function markSelection() {
+  const trail = sideView ? [...sideTrail, sideView] : [];
+  for (const row of $main.querySelectorAll("[data-act]")) {
+    const selected = trail.some(
+      (v) => v.a === row.dataset.act && v.arg === row.dataset.arg,
+    );
+    row.classList.toggle("selected", selected);
+    if (selected) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+  }
+}
 function render() {
   const capture = $("#capture-form");
   if (capture) draftText = capture.querySelector("textarea").value;
@@ -346,6 +357,7 @@ function render() {
   if (capture && page === "today") $("#capture-form").replaceWith(capture);
   if (page === "products") renderCatalog();
   renderOverview();
+  markSelection();
   if (wasTyping && $("#capture-text")) {
     $("#capture-text").focus({ preventScroll: true });
     $("#capture-text").setSelectionRange(...cursor);

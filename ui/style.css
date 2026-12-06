@@ -860,3 +860,13 @@ summary {
 .person-title > .text-btn {
   margin-left: auto;
 }
+
+.entry.selected,
+.product-entry.selected,
+.row.selected,
+.todo-line.selected {
+  background: #f3f1f9;
+  border-radius: 6px;
+  box-shadow: inset 2px 0 0 #9b8dc5;
+  padding-left: 8px;
+}

@@ -474,7 +474,13 @@ async function dispatch(a, arg, el) {
           (arg === "WorkDeck/BLUEPRINT.md"
             ? ""
             : btn("打开原文件", "open.guide", arg)) +
-          guideMarkup(g.body, arg, catalog.resources),
+          guideMarkup(
+            g.body.replace(/^# ([^\n]+)\n/, (line, title) =>
+              title.trim() === g.title.trim() ? "" : line,
+            ),
+            arg,
+            catalog.resources,
+          ),
       );
       return;
     }
@@ -619,6 +625,7 @@ document.addEventListener("click", async (e) => {
     fail(err);
   } finally {
     el.disabled = false;
+    markSelection();
   }
 });
 document.addEventListener("submit", async (e) => {
