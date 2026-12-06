@@ -23,6 +23,7 @@ var assets embed.FS
 // Only read-only dashboard requests share decoded Markdown. Hash the bytes
 // under the store lock so external edits with unchanged timestamps are visible.
 type briefCache struct {
+	snapshot string
 	mu       sync.Mutex
 	previous map[[sha256.Size]byte]Record
 }
@@ -31,10 +32,12 @@ func (c *briefCache) read(dir string, in Input) (any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	current := make(map[[sha256.Size]byte]Record, len(c.previous))
+	changed := c.snapshot == ""
 	parse := func(raw []byte) (Record, error) {
 		key := sha256.Sum256(raw)
 		r, ok := c.previous[key]
 		if !ok {
+			changed = true
 			var err error
 			r, err = decode(raw)
 			if err != nil {
@@ -44,11 +47,18 @@ func (c *briefCache) read(dir string, in Input) (any, error) {
 		current[key] = r
 		return r, nil
 	}
-	v, err := readStore(dir, parse, func(s *Store) (any, error) { return s.run(in) })
-	if err == nil {
+	return readStore(dir, parse, func(s *Store) (any, error) {
+		if changed || len(current) != len(c.previous) {
+			c.snapshot = id("view")
+		}
 		c.previous = current
-	}
-	return v, err
+		if in.Since == c.snapshot {
+			return map[string]string{"snapshot": c.snapshot}, nil
+		}
+		result := s.brief()
+		result["snapshot"] = c.snapshot
+		return result, nil
+	})
 }
 
 func serve(dir, root string, parent bool) error {
@@ -93,10 +103,12 @@ func serve(dir, root string, parent bool) error {
 			http.Error(w, "请求格式无效", 400)
 			return
 		}
-		var fields map[string]json.RawMessage
-		_ = json.Unmarshal(b, &fields)
-		_, in.assignSet = fields["assignee"]
-		_, in.reviewSet = fields["review"]
+		if in.Action == "update" {
+			var fields map[string]json.RawMessage
+			_ = json.Unmarshal(b, &fields)
+			_, in.assignSet = fields["assignee"]
+			_, in.reviewSet = fields["review"]
+		}
 		var out any
 		if in.Action == "brief" {
 			out, e = dashboard.read(dir, in)

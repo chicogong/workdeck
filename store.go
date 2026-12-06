@@ -464,7 +464,7 @@ func (s *Store) save(batch ...Record) error {
 	return s.recover()
 }
 func (s *Store) list() []Record {
-	out := []Record{}
+	out := make([]Record, 0, len(s.Records))
 	for _, r := range s.Records {
 		out = append(out, r)
 	}

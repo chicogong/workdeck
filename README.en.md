@@ -1,0 +1,94 @@
+# WorkDeck
+
+[简体中文](README.md) · English
+
+[![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=develop)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
+[![Preview](https://img.shields.io/badge/preview-0.4.1--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.4.1-dev.1)
+[![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
+[![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
+
+Give an idea to an agent today. When you come back to your Mac, see who took it, what they delivered, and how to try it. WorkDeck keeps that trail in local Markdown files.
+
+![The native Mac inbox shows a coastal observation card ready for review, its acceptance checklist and steps to try it](docs/images/review.png)
+
+*Tide Notes, Atlas and Finch are fictional examples in a temporary workspace. The preview interface is in Chinese.*
+
+## Why build it?
+
+A chat is a good place to explore an idea. A repository is a good place to keep the implementation. When several tools work on the same product, the decision, the person who claimed it and the instructions for trying the result often wind up in different places. WorkDeck keeps those handoffs together.
+
+| What gets lost | How WorkDeck handles it |
+| --- | --- |
+| A casual idea turns into a queue of unwanted tasks | Capture the original words. A coordinator proposes tasks. Review the proposal and open only the items you want someone to take. |
+| Two agents start the same task | Workers poll the same CLI. On one machine, a directory lock makes picking a task and recording its owner one operation. A worker that already holds a task skips the next tick. |
+| A “done” message leaves you guessing how to try the change | Workers submit a result, evidence and hands-on steps. Accept the delivery, return it for revision or delegate a separate verification task. |
+| A new tool needs the product context all over again | Product cards link the blueprint, repositories and related work. A new worker can pick up the same files and IDs. |
+
+## From an idea to an accepted delivery
+
+Capture → triage → open for work → claim → review a plan when required → deliver evidence → accept. Personal to-dos can be checked off directly.
+
+People decide what is worth doing and whether the result works. Your existing tools provide the conversation, execution environment and scheduler. Two skills describe the coordinator and worker roles. The Go CLI enforces task transitions for both the Mac app and local browser interface. Git or ZIP supports handoff between machines with one active machine at a time.
+
+![The worker view shows the task Atlas owns and the controls for opening its host conversation](docs/images/worker.png)
+
+## Get the preview
+
+- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download the preview](https://github.com/chicogong/workdeck/releases/tag/v0.4.1-dev.1)
+- **CLI.** Download `workdeck-0.4.1-dev.1.tgz` from the same release and run `npm install -g ./workdeck-0.4.1-dev.1.tgz`. The package includes native executables for macOS and Linux on arm64 and x86_64. With GitHub Packages read access, install with `npm install -g @chicogong/workdeck@dev --registry=https://npm.pkg.github.com`. [Package guide](packaging/npm/README.md)
+
+Try the CLI with fictional data in a temporary directory:
+
+```sh
+demo=$(mktemp -d)
+workdeck --dir "$demo" init
+workdeck --dir "$demo" inbox add --body 'Let a reader save a coastal walk offline.'
+workdeck --dir "$demo" brief
+```
+
+## Use the Mac workspace
+
+The work tray puts pending decisions first. Type an idea and press Return, or drag in text, a link or a file reference. Drag an idea into personal to-dos to keep a link to its source. Drag to reorder to-dos and use the checkbox to complete them. ⌘N focuses capture and ⌘F searches the current list.
+
+Select a product to read its purpose, blueprint, next step and associated repositories. The library opens Markdown in the detail pane. Select the coordinator or a worker to see its queue or start a conversation. The Mac app can hand a draft to Codex or copy context for Claude, Gemini or ChatGPT. Finder and host-opening actions require macOS.
+
+The default root is `~/Github`. Working records live in `~/Github/.workdeck/`. Use Workspace Settings (⌘,) or `workdeck workspace.paths` to see both paths. `workdeck workspace.use --path /path/to/root` changes the shared selection. `--dir` or `WORKDECK_HOME` selects an explicit data directory. Catalog overrides use `--catalog-root` or `WORKDECK_CATALOG`. On upgrade, stop older workers and the older app before opening the default root. The first migration retains the original store.
+
+## Connect a worker
+
+In Workspace Settings, view the installed status and file location of each skill. Installing a bundled skill from the app writes the chosen skill into the data directory’s `.agents/skills/`. Choose a worker and copy the polling instruction into its host scheduler. Each invocation of `poll` records a check-in. Start work on `claimed`; stop the tick on `idle` or `busy`.
+
+```sh
+workdeck inbox prompt IDEA_ID
+workdeck inbox preview IDEA_ID --file proposal.json
+workdeck inbox apply IDEA_ID --file proposal.json --actor coordinator
+workdeck ready TASK_ID --actor coordinator
+workdeck poll --actor finch
+workdeck show TASK_ID
+workdeck check TASK_ID --actor finch --index 1
+workdeck report TASK_ID --actor finch --note 'Saved route opens offline' --evidence 'Offline check passed' --steps 'Save a route, disconnect, then reopen it.'
+```
+
+Substitute the IDs WorkDeck returns. P0–P3 are eligible for normal polling. Add `--idle` to include open P4 work. Use `progress`, `block` or `release` as needed. After confirming a stopped worker, use `reclaim` with the current revision and a reason. See `workdeck help` for all commands.
+
+## Storage, backup and sync
+
+`inbox/`, `todos/`, `tasks/` and `catalog/` hold one Markdown file per record. Front matter stores identity, revision, owner and events. The body holds the idea, plan, checklist and delivery. WorkDeck replays interrupted write batches under the shared directory lock. Preserve section markers when editing Markdown by hand.
+
+Use `workdeck export --path backup.zip`, initialize a new empty store, then run `workdeck --dir /path/to/new-store import --path backup.zip`. The archive contains protocol records. Product code, referenced files and Git history stay in their own locations. Active tasks are restored as blocked so ownership can be checked. A data directory can also be a separate private Git repository. Commit reviewed changes and use `workdeck sync status|pull|push` for an explicit handoff.
+
+## Build and verify
+
+The native app build requires Go 1.25 or later and the macOS Swift toolchain.
+
+```sh
+./scripts/build.sh
+open build/WorkDeck.app
+go test -race ./...
+go vet ./...
+python3 scripts/test_flow.py
+NODE_PATH="$(npm root -g)" node scripts/test_ui.cjs
+swift scripts/test_desktop.swift
+```
+
+The web test uses Playwright and Chrome. The desktop test needs Accessibility permission for the test host. Both run against temporary records. Use `./scripts/package-dev.sh` for the Mac ZIP and `./scripts/package-npm.sh` for the standalone CLI package. The release version comes from `VERSION`. [Product blueprint (Chinese)](BLUEPRINT.md) · [Design review (Chinese)](DESIGN.md)

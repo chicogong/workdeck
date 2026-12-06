@@ -1,0 +1,13 @@
+{
+  "name": "workdeck",
+  "private": true,
+  "description": "A local Markdown task queue for people and AI agents, with atomic claims, review and delivery evidence.",
+  "license": "UNLICENSED",
+  "repository": {"type": "git", "url": "git+https://github.com/chicogong/workdeck.git"},
+  "homepage": "https://github.com/chicogong/workdeck",
+  "keywords": ["cli", "macos", "markdown", "task-management", "ai-agents", "local-first"],
+  "bin": {"workdeck": "bin/workdeck"},
+  "os": ["darwin", "linux"],
+  "cpu": ["arm64", "x64"],
+  "files": ["bin", "skills", "notices"]
+}
