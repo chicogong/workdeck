@@ -12,7 +12,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "workdeck-ui-"));
 const dir = path.join(tmp, "data");
 const run = (...args) =>
   JSON.parse(execFileSync(cli, ["--dir", dir, ...args], { encoding: "utf8" }));
-const env = { ...process.env, WORKDECK_HOME: dir, WORKDECK_CATALOG: tmp };
+const env = {
+  ...process.env,
+  HOME: tmp,
+  CODEX_HOME: path.join(tmp, ".codex"),
+  WORKDECK_HOME: dir,
+  WORKDECK_CATALOG: tmp,
+};
 const fixture = path.join(tmp, "workspace/team/operations");
 fs.mkdirSync(fixture, { recursive: true });
 fs.writeFileSync(
@@ -48,7 +54,7 @@ async function main() {
     const form = page.locator("#ef");
     const nav = (arg) => page.locator('nav [data-arg="' + arg + '"]').click();
     await page.goto(url);
-    await page.getByRole("heading", { name: "今日工作台" }).waitFor();
+    await page.getByRole("heading", { name: "工作台" }).waitFor();
     assert.equal(
       (
         await page.request.post(new URL("/api", url).href, {
@@ -57,9 +63,20 @@ async function main() {
       ).status(),
       403,
     );
-    await press("capture");
-    await form.locator("[name=body]").fill("先验证重复领取，再整理下一步。");
-    await form.locator("[type=submit]").click();
+    assert.equal(await page.locator("nav button").count(), 3);
+    assert.equal(await page.locator("dialog").count(), 0);
+    await page.locator("#capture-kind").selectOption("todo");
+    await page.locator("#capture-text").fill("检查新图标");
+    await page.locator("#capture-form button").click();
+    await page.getByRole("checkbox", { name: "检查新图标" }).click();
+    await page.locator("#queue-filter").selectOption("done");
+    await page.locator('[aria-checked="true"]').waitFor();
+    await page.locator("#capture-kind").selectOption("inbox");
+    await page.locator("#capture-text").fill("先验证重复领取，再整理下一步。");
+    await page.locator("#capture-form button").click();
+    await page
+      .getByRole("button", { name: /先验证重复领取，再整理下一步/ })
+      .click();
     await detail.getByRole("heading", { name: "原始想法" }).waitFor();
     const idea = run("inbox", "list")[0].id;
     const pack = {
@@ -90,10 +107,12 @@ async function main() {
     worker("claim");
     worker("plan", "--note", "24 个进程竞争");
     await page.reload();
-    await nav("reviews");
-    await press("show");
-    await press("approve", detail);
-    await detail.getByText("待领取", { exact: true }).waitFor();
+    await page.getByText("24 个进程竞争", { exact: true }).waitFor();
+    await press("approve", page.locator("main"));
+    await page
+      .locator("main .todo-line")
+      .filter({ hasText: "待领取" })
+      .waitFor();
     worker("claim");
     worker("check", "--index", "1");
     worker(
@@ -106,8 +125,8 @@ async function main() {
       "打开任务并检查操作记录",
     );
     await page.reload();
-    await page.getByRole("heading", { name: "今日工作台" }).waitFor();
-    await press("show");
+    await page.getByRole("heading", { name: "工作台" }).waitFor();
+    await press("show", page.locator(".decision"));
     await detail.getByRole("heading", { name: "如何体验" }).waitFor();
     await press("delegate", detail);
     await form.locator('[name="assignee"]').fill("qa");
@@ -116,18 +135,16 @@ async function main() {
       .getByRole("heading", { name: "独立验收 · 验证重复领取" })
       .waitFor();
     await press("close", detail);
-    await nav("reviews");
-    await press("show");
-    await press("accept", detail);
-    await detail.locator(".pill.done").waitFor();
+    await press("accept", page.locator(".decision"));
+    await page.locator(".decision").waitFor({ state: "hidden" });
     assert.equal(run("show", task).state, "done");
-    await press("close", detail);
     await nav("resources");
     await press("guide");
     await detail.locator("table").waitFor();
     await press("close", detail);
     await nav("products");
-    await press("repo");
+    await page.locator('[data-act="product"][data-arg="demo"]').click();
+    await press("repo", detail);
     await detail.getByRole("link", { name: /GitHub/ }).waitFor();
     await press("close", detail);
     await page.locator("#search-button").click();
@@ -138,6 +155,30 @@ async function main() {
       .first()
       .waitFor();
     await press("close", detail);
+    await nav("today");
+    await press("skills");
+    await detail.getByText("未安装", { exact: true }).first().waitFor();
+    await press("install", detail);
+    await detail.getByText("已安装 · 当前工作区", { exact: true }).waitFor();
+    await press("close", detail);
+    await press("agent");
+    await detail.locator("#agent-host").selectOption("claude");
+    let handoff;
+    await page.route("**/api", async (route) => {
+      const data = route.request().postDataJSON();
+      if (data.action === "agent.open") {
+        handoff = data;
+        return route.fulfill({ json: { opened: true, copied: true } });
+      }
+      return route.continue();
+    });
+    await press("chat", detail);
+    assert.equal(handoff.state, "claude");
+    await press("close", detail);
+    await nav("products");
+    await page.locator('[data-act="product"][data-arg="WorkDeck"]').click();
+    await press("guide", detail);
+    await detail.getByRole("heading", { name: "本轮交付" }).waitFor();
     await nav("today");
     await page.screenshot({ path: path.join(root, "build/ui-smoke.png") });
     assert.deepEqual(errors, []);

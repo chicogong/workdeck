@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 )
+
+//go:embed VERSION
+var releaseVersion string
 
 const usage = `WorkDeck · 人与 Agent 的共享工作区
 workdeck init | brief | catalog | list [--state ready] | show ID | search 词
@@ -22,6 +26,10 @@ workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验
 workdeck delegate TASK --actor human [--assignee NAME]
 workdeck resource|activity --path 清单中的路径
 workdeck export|import --path workspace.zip | sync [status|pull|push]
+workdeck todo.add --body 待办 | todo.set TODO编号 --state completed|todo
+workdeck skills.status | skills.install --title workspace-coordinator
+workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
+workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
 workdeck serve
 通用参数  --dir 数据目录  --catalog-root 多仓容器  --json
 环境变量  WORKDECK_HOME  WORKDECK_CATALOG
@@ -34,6 +42,10 @@ func main() {
 	}
 }
 func entry(args []string) error {
+	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
+		fmt.Print(releaseVersion)
+		return nil
+	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		fmt.Println(usage)
 		return nil
@@ -209,6 +221,12 @@ func entry(args []string) error {
 }
 func dispatch(dir, root string, in Input) (any, error) {
 	switch in.Action {
+	case "skills.status":
+		return skillStatus(dir), nil
+	case "skills.install":
+		return installSkill(dir, in.Title)
+	case "agent.draft", "agent.open":
+		return openHandoff(dir, in)
 	case "models", "suggest":
 		return localModel(dir, in, ollama)
 	case "catalog":

@@ -9,6 +9,8 @@ const esc = (x) =>
       ],
   );
 const states = {
+  todo: "个人待办",
+  completed: "已完成",
   inbox: "待整理",
   organized: "已整理",
   backlog: "待办储备",
@@ -21,14 +23,6 @@ const states = {
   product: "产品档案",
   resource: "资源指针",
 };
-const nav = [
-  ["today", "◫", "今日工作台"],
-  ["inbox", "▤", "想法收件箱"],
-  ["tasks", "☷", "任务池"],
-  ["reviews", "✓", "评审与验收"],
-  ["products", "▦", "产品与仓库"],
-  ["resources", "◇", "资源与看板"],
-];
 const eventNames = {
   progress: "进展",
   reclaim: "收回领取",
@@ -131,186 +125,6 @@ function panel(title, body, more = "") {
 function heading(name, controls = "", date = "") {
   return `<div class="heading"><div>${date ? `<div class="date">${esc(date)}</div>` : ""}<h1>${esc(name)}</h1></div>${controls}</div>`;
 }
-function tabs(opts, active) {
-  return `<div class="tabs">${opts.map(([value, label]) => btn(label, "filter", value, "chip" + (value === active ? " active" : ""))).join("")}</div>`;
-}
-function navigation() {
-  const counts = {
-    inbox: byState("inbox").length,
-    reviews: byState("review", "verify").length,
-  };
-  $("#nav").innerHTML = nav
-    .map(
-      ([k, s, n], i) =>
-        (i === 4 ? '<div class="navsplit"></div>' : "") +
-        `<button aria-label="${n}" class="nav ${page === k ? "active" : ""}" data-act="nav" data-arg="${k}"><span class="icon" aria-hidden="true">${s}</span><span class="label">${n}</span>${counts[k] ? `<em>${counts[k]}</em>` : ""}</button>`,
-    )
-    .join("");
-  $("#crumb").textContent = "工作区  /  " + nav.find((n) => n[0] === page)[2];
-  $("#data-location").textContent = "Markdown · 本机";
-  $("#data-location").title = workspace;
-}
-function render() {
-  navigation();
-  if (page === "today") {
-    let date = new Date().toLocaleDateString("zh-CN", {
-      month: "long",
-      day: "numeric",
-      weekday: "long",
-    });
-    const cards = [
-      ["待你确认", byState("review", "verify").length, "reviews", "◷"],
-      ["正在执行", byState("doing").length, "doing", "↗"],
-      ["等待领取", byState("ready").length, "ready", "☷"],
-    ];
-    $main.innerHTML =
-      heading(
-        "今日工作台",
-        btn("＋ 记录想法", "capture", "", "primary"),
-        date,
-      ) +
-      `<div class="stats">${cards.map(([t, n, a, s]) => `<button class="stat" data-act="jump" data-arg="${a}"><span>${t}</span><i>${s}</i><strong>${n}</strong></button>`).join("")}</div>` +
-      panel(
-        "需要你确认",
-        rows(
-          byState("review", "verify").slice(0, 5),
-          "方案和交付报告会出现在这里。",
-        ),
-        btn("查看全部 →", "nav", "reviews", "text-btn"),
-      ) +
-      `<div class="columns">${panel("Agent 正在做", rows(byState("doing", "blocked").slice(0, 5), "暂时没有已领取的任务。"))}${panel(
-        "接下来可领取",
-        rows(
-          byState("ready")
-            .sort((a, b) => a.priority.localeCompare(b.priority))
-            .slice(0, 5),
-          "将待办发布到任务池，Agent 即可领取。",
-        ),
-      )}</div>` +
-      panel(
-        "最近的想法",
-        rows(
-          byState("inbox", "organized").slice(0, 3),
-          "把零碎想法记在收件箱，之后再整理。",
-        ),
-        btn("打开收件箱 →", "nav", "inbox", "text-btn"),
-      );
-    return;
-  }
-  if (page === "inbox") {
-    $main.innerHTML =
-      heading("想法收件箱", btn("＋ 记录想法", "capture", "", "primary")) +
-      tabs(
-        [
-          ["", "全部想法"],
-          ["inbox", "待整理"],
-          ["organized", "已整理"],
-        ],
-        filter,
-      ) +
-      panel(
-        "原始记录",
-        rows(
-          byState(...(filter ? [filter] : ["inbox", "organized"])),
-          "收件箱为空。可直接输入，也可使用 macOS 听写。",
-        ),
-      );
-    return;
-  }
-  if (page === "tasks" || page === "reviews") {
-    const rev = page === "reviews",
-      ss = rev
-        ? ["review", "verify"]
-        : ["backlog", "ready", "doing", "blocked", "review", "verify", "done"];
-    $main.innerHTML =
-      heading(
-        rev ? "评审与验收" : "任务池",
-        rev ? "" : btn("＋ 新建任务", "newtask", "", "primary"),
-      ) +
-      tabs([["", "全部"], ...ss.map((s) => [s, states[s]])], filter) +
-      panel(
-        rev ? "等待决策" : "工作事项",
-        rows(
-          tasks().filter(
-            (r) => (!filter || r.state === filter) && ss.includes(r.state),
-          ),
-          "没有符合当前筛选的任务。",
-        ),
-      );
-    return;
-  }
-  if (page === "products") {
-    $main.innerHTML =
-      heading("产品与仓库", btn("＋ 产品档案", "newproduct", "", "primary")) +
-      tabs(
-        [
-          ["", "产品"],
-          ["repos", "全部仓库"],
-          ["legacy", "指挥中心事项"],
-        ],
-        filter,
-      ) +
-      `<input class="searchfield" id="catalog-q" aria-label="筛选目录" placeholder="按名称或路径筛选" value="${esc(catalogQuery)}"><div id="catalog-results"></div>`;
-    renderCatalog();
-    return;
-  }
-  if (page === "resources") {
-    $main.innerHTML =
-      heading("资源与看板", btn("＋ 登记资源", "newresource", "", "primary")) +
-      panel(
-        "我的资源",
-        rows(byState("resource"), "在此登记云盘、部署、设计稿和看板的链接。"),
-      ) +
-      panel(
-        "工作区导航",
-        catalog.resources.length
-          ? catalog.resources
-              .map(
-                (g) =>
-                  `<button class="row" data-act="guide" data-arg="${esc(g.path)}"><span class="grow"><strong>${esc(g.title)}</strong><small class="meta line">${esc(g.path)}</small></span><span class="pill">${esc(g.category)}</span></button>`,
-              )
-              .join("")
-          : '<div class="empty">当前目录未发现预设的工作区导航文件。</div>',
-      );
-    return;
-  }
-}
-function renderCatalog() {
-  const q = catalogQuery.toLowerCase(),
-    matches = (r) =>
-      [r.title, r.name, r.path, r.body, r.product].some((x) =>
-        x?.toLowerCase().includes(q),
-      );
-  const repos = catalog.repos.filter(
-    (r) => (filter === "repos" || r.product) && matches(r),
-  );
-  let html = catalog.notices
-    .map((n) => `<p class="banner">${esc(n)}</p>`)
-    .join("");
-  if (filter === "legacy") {
-    const old = catalog.legacy.filter(matches);
-    html += panel(
-      "既有事项 · 只读",
-      old.length
-        ? old
-            .map(
-              (r) =>
-                `<div class="row"><div><h3>${esc(r.title)}</h3><small>${esc(r.state)}</small><p class="sub">${esc(r.next)}</p></div></div>`,
-            )
-            .join("")
-        : '<p class="empty">没有匹配的事项。</p>',
-    );
-  } else {
-    const cards = byState("product").filter(matches);
-    if (cards.length && !filter) {
-      html += panel("产品档案", rows(cards));
-    }
-    html += `<div class="grid">${repos.map((r) => `<button class="repo" data-act="repo" data-arg="${esc(r.path)}"><h3>${esc(r.name)}</h3><div class="meta">${esc(r.path)}</div></button>`).join("")}</div>`;
-    if (!repos.length && !cards.length)
-      html += '<div class="empty">没有匹配的产品或仓库。</div>';
-  }
-  $("#catalog-results").innerHTML = html;
-}
 async function refresh(force = false) {
   const n = ++loadSequence,
     data = await api("brief");
@@ -324,8 +138,8 @@ async function refresh(force = false) {
     render();
     if (
       current &&
-      detail.open &&
-      !editor.open &&
+      !detail.hidden &&
+      editor.hidden &&
       (force || before !== records.find((r) => r.id === current)?.revision)
     ) {
       const scroll = detail.scrollTop;
@@ -334,25 +148,27 @@ async function refresh(force = false) {
     }
   }
 }
-function go(p, f = "") {
+function go(p) {
   page = p;
-  filter = f;
   catalogQuery = "";
   current = "";
-  if (detail.open) detail.close();
+  sideEpoch++;
+  sideTrail = [];
+  sideView = null;
+  sideVisibility("");
   render();
   $main.scrollTop = 0;
 }
 const modalHead = (title, sub = "") =>
-  `<div class="modal-head"><div><small>${esc(sub)}</small><h2>${esc(title)}</h2></div>${btn("关闭", "close", "", "close")}</div>`;
+  `<div class="modal-head"><div><small>${esc(sub)}</small><h2>${esc(title)}</h2></div><div class="head-buttons">${sideTrail.length ? btn("返回", "back", "", "close") : ""}${btn("关闭", "close", "", "close")}</div></div>`;
 const section = (title, body) =>
   body
     ? `<div class="section"><h3>${esc(title)}</h3><div class="bodytext">${esc(body)}</div></div>`
     : "";
 function openDetail(html) {
   $("#detail-content").innerHTML = html;
-  if (!detail.open) detail.showModal();
-  detail.scrollTop = 0;
+  sideVisibility("detail");
+  $("#rail").scrollTop = 0;
 }
 function recordDetail(id) {
   const r = records.find((x) => x.id === id);
@@ -364,7 +180,7 @@ function recordDetail(id) {
   if (r.id.startsWith("IDEA-")) {
     body +=
       section("原始想法", r.body) +
-      `<div class="actions">${btn("交给主 Agent 整理", "triage", id, "primary")}</div>` +
+      `<div class="actions">${btn("与主 Agent 对话 ↗", "chat", "coordinator", "primary") + btn("整理为任务", "triage", id)}</div>` +
       panel(
         "关联任务",
         rows(
@@ -372,6 +188,10 @@ function recordDetail(id) {
           "整理后选中的任务会关联到这条原文。",
         ),
       );
+  } else if (r.id.startsWith("TODO-")) {
+    body +=
+      section("待办内容", r.body) +
+      btn(r.state === "completed" ? "重新打开" : "勾选完成", "toggle", r.id);
   } else if (!r.id.startsWith("TASK-")) {
     body +=
       section(r.state === "product" ? "定位与下一步" : "资源说明", r.body) +
@@ -394,7 +214,13 @@ function recordDetail(id) {
       section("遗留问题", r.issues);
     const children = tasks().filter((x) => x.target === id);
     if (children.length) body += panel("独立验收", rows(children));
-    let acts = [];
+    let acts = [
+      btn(
+        "与 Agent 对话 ↗",
+        "chat",
+        r.owner || r.assignee || r.reportBy || "coordinator",
+      ),
+    ];
     if (["backlog", "ready"].includes(r.state))
       acts.push(btn("调整任务", "edit", id));
     if (r.state === "doing") acts.push(btn("收回领取", "reclaim", id));
@@ -438,8 +264,8 @@ function showEditor(title, html, fn = null, submit = "保存") {
   $("#editor-content").innerHTML =
     modalHead(title) +
     `<form id="ef">${html}<p class="error" role="alert" id="form-error"></p>${fn ? `<div class="actions"><button class="primary" type="submit">${esc(submit)}</button></div>` : ""}</form>`;
-  if (!editor.open) editor.showModal();
-  editor.scrollTop = 0;
+  sideVisibility("editor");
+  $("#rail").scrollTop = 0;
   requestAnimationFrame(() =>
     $("#ef textarea,#ef input:not([type=checkbox])")?.focus(),
   );
@@ -452,18 +278,12 @@ const field = (label, name, type = "text", value = "", required = true) =>
 const priorities = (p) =>
   `<label for="priority">优先级</label><select id="priority" name="priority">${["P0", "P1", "P2", "P3", "P4"].map((x) => `<option ${x === p ? "selected" : ""}>${x}</option>`).join("")}</select>`;
 async function saved(r) {
-  editor.close();
+  sideVisibility(sideView ? "detail" : "");
   await refresh(true);
-  if (r?.id) recordDetail(r.id);
-}
-function capture() {
-  showEditor(
-    "记录想法",
-    field("把想法按原话记下来", "body", "area") +
-      '<div class="hint">可在输入框中使用 macOS 听写快捷键。保存后可交给主 Agent 拆解。</div>',
-    async (f) => saved(await api("inbox.add", { body: f.body })),
-    "存入收件箱",
-  );
+  if (r?.id) {
+    sideView = { a: "show", arg: r.id };
+    recordDetail(r.id);
+  }
 }
 function newTask() {
   showEditor(
@@ -485,14 +305,14 @@ function newTask() {
     "存为待办",
   );
 }
-function newCard(product) {
+function newResource() {
   showEditor(
-    product ? "登记产品档案" : "登记资源",
+    "登记资源",
     field("名称", "title") +
-      field(product ? "定位、蓝图与下一步" : "资源说明", "body", "area") +
-      (!product ? field("所属产品", "product", "text", "", false) : "") +
-      field("HTTPS 链接", "path", "url", "", false),
-    async (f) => saved(await api(product ? "product.add" : "resource.add", f)),
+      field("说明", "body", "area") +
+      field("所属产品", "product", "text", "", false) +
+      field("链接", "path", "url", "", false),
+    async (f) => saved(await api("resource.add", f)),
   );
 }
 async function triage(id) {
@@ -500,7 +320,7 @@ async function triage(id) {
   selection = null;
   showEditor(
     "整理成任务",
-    `<div class="section"><h3>使用常用的主 Agent</h3><p class="hint">把整理提示词交给 ChatGPT、Gemini 或已安装协调员 Skill 的 Agent。</p><textarea readonly id="prompt" aria-label="整理提示词">${esc(prompt)}</textarea>${btn("复制提示词", "copy")}</div><details><summary>使用本机 Ollama</summary><div id="models" class="actions">${btn("查看已安装模型", "models")}</div></details>` +
+    `<details><summary>整理提示词</summary><textarea readonly id="prompt" aria-label="整理提示词">${esc(prompt)}</textarea>${btn("复制提示词", "copy")}</details><details><summary>本机模型</summary><div id="models" class="actions">${btn("选择模型", "models")}</div></details>` +
       field("粘贴 Agent 返回的 JSON 任务包", "pack", "area") +
       btn("预览整理结果", "preview", id) +
       `<div id="proposals"></div>`,
@@ -552,35 +372,50 @@ function searchResults() {
 }
 async function dispatch(a, arg, el) {
   $("#form-error")?.replaceChildren();
+  if (a === "back") {
+    if (!editor.hidden) {
+      closeSide();
+      return;
+    }
+    const to = sideTrail.pop();
+    if (to) {
+      sideView = null;
+      await dispatch(to.a, to.arg, null);
+    }
+    return;
+  }
+  if (["show", "guide", "repo", "product", "agent", "skills"].includes(a)) {
+    if (
+      el?.closest("#rail") &&
+      sideView &&
+      !detail.hidden &&
+      (sideView.a !== a || sideView.arg !== arg)
+    ) {
+      sideTrail.push(sideView);
+    } else if (el && !el.closest("#rail")) sideTrail = [];
+    sideView = { a, arg };
+    sideEpoch++;
+  }
+  if (await deskAction(a, arg)) return;
   switch (a) {
     case "close":
-      el.closest("dialog")?.close();
+      closeSide();
       return;
     case "nav":
       go(arg);
       return;
-    case "filter":
-      filter = arg;
-      render();
-      return;
-    case "jump":
-      arg === "reviews" ? go("reviews") : go("tasks", arg);
-      return;
     case "show":
-      if (editor.open) editor.close();
+      if (!editor.hidden) sideVisibility(sideView ? "detail" : "");
       recordDetail(arg);
-      return;
-    case "capture":
-      capture();
       return;
     case "newtask":
       newTask();
       return;
     case "newproduct":
-      newCard(true);
+      productForm("");
       return;
     case "newresource":
-      newCard(false);
+      newResource();
       return;
     case "triage":
       await triage(arg);
@@ -606,7 +441,7 @@ async function dispatch(a, arg, el) {
     }
     case "suggest": {
       const pack = await api("suggest", { id: arg, note: $("#model").value });
-      if (!editor.open || current !== arg) return;
+      if (editor.hidden || current !== arg) return;
       $("#f-pack").value = JSON.stringify(pack, null, 2);
       if (pack.tasks.length) await preview(arg);
       else toast("本次没有可执行事项");
@@ -630,17 +465,21 @@ async function dispatch(a, arg, el) {
       return;
     }
     case "guide": {
+      const request = sideEpoch;
       const g = await api("resource", { path: arg });
+      if (request !== sideEpoch) return;
       current = "";
       openDetail(
         modalHead(g.title, arg) +
-          btn("打开本机原文件", "open.guide", arg) +
+          (arg === "WorkDeck/BLUEPRINT.md"
+            ? ""
+            : btn("打开原文件", "open.guide", arg)) +
           guideMarkup(g.body, arg, catalog.resources),
       );
       return;
     }
     case "repo": {
-      if (editor.open) editor.close();
+      if (!editor.hidden) sideVisibility(sideView ? "detail" : "");
       const r = catalog.repos.find((r) => r.path === arg);
       current = "";
       openDetail(
@@ -757,8 +596,9 @@ async function dispatch(a, arg, el) {
   }
 }
 function fail(e) {
-  if (editor.open && $("#form-error")) $("#form-error").textContent = e.message;
-  else if (detail.open) {
+  if (!editor.hidden && $("#form-error"))
+    $("#form-error").textContent = e.message;
+  else if (!detail.hidden) {
     let p = $("#detail-error");
     if (!p) {
       p = document.createElement("p");
@@ -783,7 +623,11 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!submitEditor) return;
+  if (e.target.id === "capture-form") {
+    await captureSubmit(e.target);
+    return;
+  }
+  if (e.target.id !== "ef" || !submitEditor) return;
   const b = $("#ef [type=submit]");
   b.disabled = true;
   try {
@@ -809,25 +653,24 @@ $("#search-button").onclick = searchDialog;
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    if (!editor.open) searchDialog();
+    if (editor.hidden) searchDialog();
   }
 });
-detail.addEventListener("close", () => {
-  if (!detail.open) current = "";
-});
-async function boot() {
-  try {
-    catalog = await api("catalog");
-    await refresh(true);
-  } catch (e) {
-    $main.innerHTML =
-      heading("工作区暂不可用") + section("读取失败", e.message);
-  }
-}
-boot();
 setInterval(() => {
-  if (!document.hidden && !editor.open) refresh().catch(fail);
+  if (!document.hidden && editor.hidden) refresh().catch(fail);
 }, 4000);
 window.addEventListener("focus", () => {
-  if (!editor.open) refresh().catch(fail);
+  if (editor.hidden) refresh().catch(fail);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && (!detail.hidden || !editor.hidden)) {
+    e.preventDefault();
+    closeSide();
+  }
+  if (
+    (e.metaKey || e.ctrlKey) &&
+    e.key === "Enter" &&
+    e.target.id === "capture-text"
+  )
+    $("#capture-form").requestSubmit();
 });

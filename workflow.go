@@ -25,6 +25,10 @@ type Pack struct {
 	Tasks []Proposal `json:"tasks"`
 }
 type Input struct {
+	Shape     string   `json:"shape"`
+	Blueprint string   `json:"blueprint"`
+	NextStep  string   `json:"nextStep"`
+	Repos     []string `json:"repos"`
 	assignSet bool
 	reviewSet bool
 	Action    string `json:"action"`
@@ -187,7 +191,7 @@ func (s *Store) run(in Input) (any, error) {
 			out = append(out, r)
 		}
 		if in.Action == "brief" {
-			return map[string]any{"counts": counts, "records": records, "workspace": s.Dir}, nil
+			return map[string]any{"counts": counts, "records": records, "workspace": s.Dir, "version": strings.TrimSpace(releaseVersion)}, nil
 		}
 		if in.Action == "next" {
 			if in.Actor == "" {
@@ -201,7 +205,9 @@ func (s *Store) run(in Input) (any, error) {
 			})
 		}
 		return out, nil
-	case "product.add", "resource.add":
+	case "agent.bind":
+		return s.bindAgent(in)
+	case "product.add", "product.save", "resource.add":
 		if strings.TrimSpace(in.Title) == "" || strings.TrimSpace(in.Body) == "" {
 			return nil, errors.New("请填写名称和说明")
 		}
@@ -217,9 +223,33 @@ func (s *Store) run(in Input) (any, error) {
 			prefix, state = "LINK", "resource"
 		}
 		r := Record{ID: id(prefix), Title: strings.TrimSpace(in.Title), Body: strings.TrimSpace(in.Body), Product: strings.TrimSpace(in.Product), URL: link, State: state}
+		if in.Action == "product.save" {
+			if in.ID != "" {
+				old, ok := s.Records[in.ID]
+				if !ok || old.State != "product" {
+					return nil, errors.New("找不到产品档案")
+				}
+				if old.Revision != in.Revision {
+					return nil, errors.New("产品已修改，请重新打开")
+				}
+				r = old
+			}
+			for _, other := range s.Records {
+				if other.State == "product" && strings.EqualFold(other.Title, in.Title) && other.ID != r.ID {
+					return nil, errors.New("同名档案已存在，请刷新")
+				}
+			}
+			r.Title = strings.TrimSpace(in.Title)
+			r.Body = strings.TrimSpace(in.Body)
+			r.URL = link
+			r.Shape = in.Shape
+			r.Blueprint = in.Blueprint
+			r.NextStep = in.NextStep
+			r.Repos = in.Repos
+		}
 		r.log(who(in.Actor), "register", "")
 		return r, s.save(r)
-	case "inbox.add":
+	case "inbox.add", "todo.add":
 		body := strings.TrimSpace(in.Body)
 		if body == "" {
 			return nil, errors.New("请输入原始想法")
@@ -230,6 +260,10 @@ func (s *Store) run(in Input) (any, error) {
 			title = string(rs[:min(64, len(rs))])
 		}
 		r := Record{ID: id("IDEA"), Title: title, Body: body, State: "inbox"}
+		if in.Action == "todo.add" {
+			r.ID = id("TODO")
+			r.State = "todo"
+		}
 		r.log(who(in.Actor), "capture", "")
 		return r, s.save(r)
 	case "add":
@@ -246,6 +280,20 @@ func (s *Store) run(in Input) (any, error) {
 	}
 	if in.Action == "show" {
 		return r, nil
+	}
+	if folder(r.ID) == "todos" {
+		if in.Action != "todo.set" || (in.State != "completed" && in.State != "todo") {
+			return nil, errors.New("待办需要有效目标状态")
+		}
+		if r.State == in.State {
+			return r, nil
+		}
+		if in.Revision != 0 && r.Revision != in.Revision {
+			return nil, errors.New("待办已修改，请刷新")
+		}
+		r.State = in.State
+		r.log(who(in.Actor), "todo.set", in.State)
+		return r, s.save(r)
 	}
 	if folder(r.ID) == "catalog" {
 		return nil, errors.New("此操作需要任务编号")

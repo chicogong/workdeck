@@ -22,7 +22,8 @@ func find(_ element: AXUIElement, role: String, label: String, depth: Int = 0) -
 func run() throws {
     guard AXIsProcessTrusted() else { throw Failure("需要测试宿主的辅助功能权限") }
     let fm = FileManager.default
-    let bundle = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("build/WorkDeck.app/Contents/MacOS")
+    let appPath = ProcessInfo.processInfo.environment["WORKDECK_TEST_APP"] ?? fm.currentDirectoryPath + "/build/WorkDeck.app"
+    let bundle = URL(fileURLWithPath:appPath).appendingPathComponent("Contents/MacOS")
     let temp = fm.temporaryDirectory.appendingPathComponent("workdeck-desktop-"+UUID().uuidString)
     try fm.createDirectory(at: temp,withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: temp) }
@@ -45,12 +46,13 @@ func run() throws {
     func press(_ text: String) throws {
         guard AXUIElementPerformAction(try wait("AXButton",text),kAXPressAction as CFString) == .success else {throw Failure("无法点击 \(text)")}
     }
-    try press("记录想法")
+    _ = try wait("AXHeading","工作台")
     let input = try wait("AXTextArea")
     let sample = "从真实 Mac 窗口保存的测试想法"
+    _ = AXUIElementSetAttributeValue(input,kAXFocusedAttribute as CFString,kCFBooleanTrue)
     guard AXUIElementSetAttributeValue(input,kAXValueAttribute as CFString,sample as CFString) == .success else {throw Failure("无法填写原始想法")}
-    try press("存入收件箱")
-    _ = try wait("AXHeading",sample)
+    try press("记下")
+    _ = try wait("AXButton",sample)
     let reader = Process(), pipe = Pipe()
     reader.executableURL = bundle.appendingPathComponent("workdeck-cli")
     reader.arguments = ["--dir",temp.path,"inbox","list"]

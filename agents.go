@@ -1,0 +1,261 @@
+package main
+
+import (
+	"bytes"
+	"embed"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+//go:embed skills/*/SKILL.md
+var skillFiles embed.FS
+var roles = []string{"workspace-coordinator", "workspace-worker"}
+
+type SkillState struct {
+	Name    string `json:"name"`
+	Scope   string `json:"scope"`
+	Path    string `json:"path,omitempty"`
+	Matches bool   `json:"matches"`
+}
+
+func skillStatus(dir string) []SkillState {
+	home, _ := os.UserHomeDir()
+	codexHome := os.Getenv("CODEX_HOME")
+	if codexHome == "" {
+		codexHome = filepath.Join(home, ".codex")
+	}
+	type location struct{ base, scope string }
+	locations := []location{{filepath.Join(dir, ".agents/skills"), "当前工作区"}}
+	// Repository-scoped discovery follows the active checkout, including worktrees.
+	if out, e := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output(); e == nil {
+		top := filepath.Clean(strings.TrimSpace(string(out)))
+		real, e := filepath.EvalSymlinks(dir)
+		if e == nil {
+			rel, _ := filepath.Rel(top, real)
+			if filepath.IsLocal(rel) && rel != "." {
+				for cur := filepath.Dir(real); ; cur = filepath.Dir(cur) {
+					locations = append(locations, location{filepath.Join(cur, ".agents/skills"), "上级项目"})
+					if cur == top || filepath.Dir(cur) == cur {
+						break
+					}
+				}
+			}
+		}
+	}
+	locations = append(locations, location{filepath.Join(home, ".agents/skills"), "用户目录"}, location{filepath.Join(codexHome, "skills"), "Codex 用户目录"}, location{"/etc/codex/skills", "系统目录"})
+	out := []SkillState{}
+	for _, name := range roles {
+		bundled, _ := skillFiles.ReadFile("skills/" + name + "/SKILL.md")
+		info := SkillState{Name: name}
+		for _, loc := range locations {
+			path := filepath.Join(loc.base, name, "SKILL.md")
+			if e := validateLocation(path); e != nil {
+				continue
+			}
+			b, e := os.ReadFile(path)
+			if e == nil {
+				info.Scope = loc.scope
+				info.Path = path
+				info.Matches = bytes.Equal(b, bundled)
+				break
+			}
+		}
+		out = append(out, info)
+	}
+	return out
+}
+
+func installSkill(dir, name string) (any, error) {
+	if name != roles[0] && name != roles[1] {
+		return nil, errors.New("未知 Skill")
+	}
+	return withStore(dir, func(s *Store) (any, error) {
+		base := dir
+		for _, piece := range []string{".agents", "skills", name} {
+			base = filepath.Join(base, piece)
+			st, e := os.Lstat(base)
+			if os.IsNotExist(e) {
+				if e = os.Mkdir(base, 0700); e != nil {
+					return nil, e
+				}
+			} else if e != nil || !st.IsDir() {
+				return nil, errors.New("安装目录无效")
+			}
+		}
+		target := filepath.Join(base, "SKILL.md")
+		b, _ := skillFiles.ReadFile("skills/" + name + "/SKILL.md")
+		// Publish a fully written file without replacing an existing skill.
+		temp, e := os.CreateTemp(base, ".skill-")
+		if e != nil {
+			return nil, e
+		}
+		defer os.Remove(temp.Name())
+		if _, e = temp.Write(b); e == nil {
+			e = temp.Sync()
+		}
+		ce := temp.Close()
+		if e != nil {
+			return nil, e
+		}
+		if ce != nil {
+			return nil, ce
+		}
+		if e = os.Link(temp.Name(), target); e != nil {
+			if os.IsExist(e) {
+				if st, se := os.Lstat(target); se == nil && st.Mode().IsRegular() {
+					if old, re := os.ReadFile(target); re == nil && bytes.Equal(old, b) {
+						return skillStatus(dir), nil
+					}
+				}
+			}
+			return nil, errors.New("目标已存在或不可写，请核对已有 Skill")
+		}
+		return skillStatus(dir), nil
+	})
+}
+
+var threadID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+var chatID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+type Handoff struct {
+	URL    string `json:"url"`
+	Prompt string `json:"prompt"`
+	Copy   bool   `json:"copy"`
+}
+
+func handoff(dir string, in Input) (Handoff, error) {
+	actor := strings.TrimSpace(in.Actor)
+	if actor == "" {
+		actor = "coordinator"
+	}
+	exe, e := os.Executable()
+	if e != nil {
+		return Handoff{}, e
+	}
+	role := "执行 Agent " + actor
+	skill := roles[1]
+	if actor == "coordinator" {
+		role = "主 Agent，负责整理想法与待办"
+		skill = roles[0]
+	}
+	context := ""
+	if in.ID != "" {
+		v, e := withStore(dir, func(s *Store) (any, error) {
+			r, ok := s.Records[in.ID]
+			if !ok {
+				return nil, errors.New("找不到关联记录")
+			}
+			return r, nil
+		})
+		if e != nil {
+			return Handoff{}, e
+		}
+		r := v.(Record)
+		context = fmt.Sprintf("\n当前事项 %s · %s\n%s", r.ID, r.Title, r.Body)
+	}
+	note := strings.TrimSpace(in.Note)
+	if note != "" {
+		context += "\n" + note
+	}
+	prompt := fmt.Sprintf("你是 WorkDeck 的%s。使用 %s 工作协议。工作区 %q，CLI 为 %q。可用 CLI 的 brief 和 show 查看已有工作。有需要时从应用包的 Resources/skills 阅读角色说明，再与我讨论。%s", role, skill, dir, exe, context)
+	if in.State == "linked" {
+		v, e := withStore(dir, func(s *Store) (any, error) {
+			for _, r := range s.Records {
+				if r.State == "agent" && strings.EqualFold(r.Title, actor) && allowedConversation(r.URL) {
+					return r.URL, nil
+				}
+			}
+			return nil, errors.New("尚未关联对话")
+		})
+		if e != nil {
+			return Handoff{}, e
+		}
+		return Handoff{v.(string), strings.TrimSpace(context), strings.TrimSpace(context) != ""}, nil
+	}
+	if in.State == "claude" || in.State == "gemini" || in.State == "chatgpt" {
+		site := map[string]string{"claude": "https://claude.ai/new", "gemini": "https://gemini.google.com/app", "chatgpt": "https://chatgpt.com/"}[in.State]
+		p := "你是 WorkDeck 的" + role + "。请和我讨论以下事项。" + context
+		if strings.HasPrefix(in.ID, "IDEA-") && actor == "coordinator" {
+			v, e := withStore(dir, func(s *Store) (any, error) { return s.run(Input{Action: "inbox.prompt", ID: in.ID}) })
+			if e != nil {
+				return Handoff{}, e
+			}
+			p = v.(string) + "\n" + note
+		}
+		return Handoff{site, p, true}, nil
+	}
+	if in.State != "" && in.State != "codex" {
+		return Handoff{}, errors.New("未知对话宿主")
+	}
+	q := url.Values{"path": {dir}, "prompt": {prompt}}
+	return Handoff{"codex://threads/new?" + q.Encode(), prompt, false}, nil
+}
+func openHandoff(dir string, in Input) (any, error) {
+	h, e := handoff(dir, in)
+	if e != nil {
+		return nil, e
+	}
+	if in.Action == "agent.draft" {
+		return h, nil
+	}
+	if h.Copy {
+		cmd := exec.Command("/usr/bin/pbcopy")
+		cmd.Stdin = strings.NewReader(h.Prompt)
+		if e = cmd.Run(); e != nil {
+			return nil, errors.New("无法复制对话上下文")
+		}
+	}
+	if e = exec.Command("/usr/bin/open", h.URL).Run(); e != nil {
+		return nil, errors.New("无法打开所选宿主，请选择其他对话入口")
+	}
+	return map[string]bool{"opened": true, "copied": h.Copy}, nil
+}
+
+func allowedConversation(raw string) bool {
+	u, e := url.Parse(raw)
+	if e != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	tail := strings.Trim(u.Path, "/")
+	if tail == "" {
+		return false
+	}
+	if u.Scheme == "codex" && u.Host == "threads" {
+		return threadID.MatchString(tail)
+	}
+	if u.Scheme != "https" {
+		return false
+	}
+	prefix, ok := map[string]string{"chatgpt.com": "c/", "claude.ai": "chat/", "gemini.google.com": "app/"}[u.Host]
+	return ok && strings.HasPrefix(tail, prefix) && chatID.MatchString(strings.TrimPrefix(tail, prefix))
+}
+
+func (s *Store) bindAgent(in Input) (any, error) {
+	label := strings.TrimSpace(in.Actor)
+	if label == "" || len([]rune(label)) > 80 {
+		return nil, errors.New("请输入 Agent 名称")
+	}
+	target := strings.TrimSpace(in.Path)
+	if target != "" && !allowedConversation(target) {
+		return nil, errors.New("请输入 Codex、ChatGPT、Claude 或 Gemini 的具体对话链接")
+	}
+	r := Record{ID: id("AGENT"), State: "agent", Title: label, Body: label}
+	for _, v := range s.Records {
+		if v.State == "agent" && strings.EqualFold(v.Title, label) {
+			r = v
+			break
+		}
+	}
+	if in.Revision != r.Revision {
+		return nil, errors.New("Agent 信息已变更，请重新打开")
+	}
+	r.URL = target
+	r.log("human", "bind", "")
+	return r, s.save(r)
+}

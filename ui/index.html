@@ -4,34 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>WorkDeck · 工作区</title>
+    <link rel="icon" href="/mark.png" />
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/markdown.js"></script>
     <script defer src="/app.js"></script>
+    <script defer src="/workspace.js"></script>
   </head>
   <body>
-    <aside>
+    <header class="topbar">
       <div class="brand">
-        <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span
-        >WorkDeck
+        <img src="/mark.png" width="36" height="36" alt="" />WorkDeck
       </div>
-      <div class="group-title">工作区</div>
-      <nav id="nav"></nav>
-      <div class="sidefoot">
-        <span class="connection"></span>
-        <div>本地工作区<small id="data-location"></small></div>
-      </div>
-    </aside>
-    <div class="shell">
-      <header>
-        <span id="crumb">工作区 / 今日工作台</span
-        ><button id="search-button">
-          <span>⌕</span> 搜索工作区 <kbd>⌘ K</kbd>
-        </button>
-      </header>
+      <nav id="nav" aria-label="主导航"></nav>
+      <button id="search-button" aria-label="搜索工作区">
+        搜索 <kbd>⌘ K</kbd>
+      </button>
+    </header>
+    <div class="layout">
       <main id="main" tabindex="-1"></main>
+      <aside id="rail" aria-label="工作区侧栏">
+        <div id="overview"></div>
+        <section id="detail" hidden><div id="detail-content"></div></section>
+        <section id="editor" hidden><div id="editor-content"></div></section>
+      </aside>
     </div>
-    <dialog id="detail"><div id="detail-content"></div></dialog>
-    <dialog id="editor"><div id="editor-content"></div></dialog>
     <div role="status" id="toast" hidden></div>
   </body>
 </html>

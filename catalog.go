@@ -38,6 +38,7 @@ type Legacy struct {
 	Domain string `json:"-"`
 }
 type Catalog struct {
+	Products  []Product  `json:"products"`
 	Repos     []Repo     `json:"repos"`
 	Resources []Resource `json:"resources"`
 	Legacy    []Legacy   `json:"legacy"`
@@ -170,10 +171,15 @@ func catalog(root string) Catalog {
 	} else {
 		c.Notices = append(c.Notices, "指挥中心历史事项不可用")
 	}
+	c.Products = portfolio(root, &c)
+	c.Resources = append(c.Resources, Resource{"WorkDeck 产品蓝图", blueprintPath, "产品蓝图"})
 	return c
 }
 func resource(root, path string) (any, error) {
-	for _, g := range guides {
+	if path == blueprintPath {
+		return map[string]string{"title": "WorkDeck 产品蓝图", "body": workdeckBlueprint}, nil
+	}
+	for _, g := range catalog(root).Resources {
 		if g.Path == path {
 			p, e := safeMember(root, path)
 			if e != nil {

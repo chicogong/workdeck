@@ -30,6 +30,10 @@ type Event struct {
 	Note   string `json:"note,omitempty"`
 }
 type Record struct {
+	Shape            string   `json:"shape,omitempty"`
+	Blueprint        string   `json:"blueprint,omitempty"`
+	NextStep         string   `json:"nextStep,omitempty"`
+	Repos            []string `json:"repos,omitempty"`
 	URL              string   `json:"url,omitempty"`
 	ID               string   `json:"id"`
 	Title            string   `json:"title"`
@@ -60,7 +64,7 @@ type Record struct {
 	Issues           string   `json:"issues,omitempty"`
 }
 
-var idPattern = regexp.MustCompile("^(IDEA|TASK|CARD|LINK)-[0-9a-f]{16}$")
+var idPattern = regexp.MustCompile("^(IDEA|TASK|CARD|LINK|TODO|AGENT)-[0-9a-f]{16}$")
 
 func id(prefix string) string {
 	var b [8]byte
@@ -71,7 +75,10 @@ func id(prefix string) string {
 }
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 func folder(id string) string {
-	if strings.HasPrefix(id, "CARD-") || strings.HasPrefix(id, "LINK-") {
+	if strings.HasPrefix(id, "TODO-") {
+		return "todos"
+	}
+	if strings.HasPrefix(id, "AGENT-") || strings.HasPrefix(id, "CARD-") || strings.HasPrefix(id, "LINK-") {
 		return "catalog"
 	}
 	if strings.HasPrefix(id, "IDEA-") {
@@ -183,6 +190,10 @@ func decode(data []byte) (Record, error) {
 		return r, errors.New("记录缺少有效编号、修订、标题或正文")
 	}
 	switch folder(r.ID) {
+	case "todos":
+		if r.State != "todo" && r.State != "completed" {
+			return r, errors.New("待办状态无效")
+		}
 	case "tasks":
 		if !slices.Contains([]string{"backlog", "ready", "doing", "review", "verify", "done", "blocked"}, r.State) || !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, r.Priority) || len(r.Checks) == 0 {
 			return r, errors.New("任务状态、优先级或验收清单无效")
@@ -208,6 +219,9 @@ func decode(data []byte) (Record, error) {
 			return r, errors.New("想法状态无效")
 		}
 	case "catalog":
+		if strings.HasPrefix(r.ID, "AGENT-") && (r.State != "agent" || (r.URL != "" && !allowedConversation(r.URL))) {
+			return r, errors.New("Agent 信息无效")
+		}
 		if (strings.HasPrefix(r.ID, "CARD-") && r.State != "product") || (strings.HasPrefix(r.ID, "LINK-") && r.State != "resource") {
 			return r, errors.New("目录记录类型无效")
 		}
@@ -336,7 +350,7 @@ func withStore(dir string, f func(*Store) (any, error)) (any, error) {
 	}
 	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
 	s := &Store{dir, map[string]Record{}}
-	for _, d := range []string{"inbox", "tasks", "catalog"} {
+	for _, d := range []string{"inbox", "tasks", "catalog", "todos"} {
 		p := filepath.Join(dir, d)
 		st, e := os.Lstat(p)
 		if os.IsNotExist(e) {
@@ -351,7 +365,7 @@ func withStore(dir string, f func(*Store) (any, error)) (any, error) {
 	if e = s.recover(); e != nil {
 		return nil, e
 	}
-	for _, d := range []string{"inbox", "tasks", "catalog"} {
+	for _, d := range []string{"inbox", "tasks", "catalog", "todos"} {
 		entries, e := os.ReadDir(filepath.Join(dir, d))
 		if e != nil {
 			return nil, e
