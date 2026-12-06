@@ -4,7 +4,7 @@
   --soft: #666873;
   --faint: #8a8b97;
   --line: #e5e5e9;
-  --tint: #5850ad;
+  --tint: #19654e;
   --bg: #fafafa;
   --card: #fff;
   --lilac: #f1effa;
@@ -61,7 +61,7 @@ select:focus-visible,
 textarea:focus-visible,
 input:focus-visible,
 summary:focus-visible {
-  outline: 2px solid #8d80d9;
+  outline: 2px solid #69a487;
   outline-offset: 2px;
 }
 h1,
@@ -489,7 +489,7 @@ main {
 }
 .lead-card {
   border: 1px solid #e1ddec;
-  background: linear-gradient(130deg, #f2effa, #f9f8fc);
+  background: linear-gradient(130deg, #e9f2eb, #f7faf6);
   border-radius: 10px;
   padding: 14px;
 }
@@ -519,7 +519,7 @@ main {
   display: block;
   width: 100%;
   margin-top: 12px;
-  background: #49415d;
+  background: #214e40;
   color: white;
 }
 .person {
@@ -839,7 +839,7 @@ summary {
 .week-bars i {
   width: 5px;
   border-radius: 3px;
-  background: #8676b9;
+  background: #72a389;
 }
 .week-bars .level-0 {
   height: 3px;
@@ -865,8 +865,70 @@ summary {
 .product-entry.selected,
 .row.selected,
 .todo-line.selected {
-  background: #f3f1f9;
+  background: #f0f6f0;
   border-radius: 6px;
-  box-shadow: inset 2px 0 0 #9b8dc5;
+  box-shadow: inset 2px 0 0 #82a58e;
   padding-left: 8px;
+}
+
+.native-panel .topbar,
+.native-panel #main,
+.native-panel #overview,
+.native-panel .head-buttons [data-act="close"] {
+  display: none !important;
+}
+.native-panel .layout {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+.native-panel #rail {
+  background: Canvas;
+  color: CanvasText;
+  height: 100vh;
+  width: 100%;
+  border: 0;
+  padding: 20px;
+  overflow: auto;
+}
+.native-panel body {
+  display: block;
+  background: Canvas;
+  color: CanvasText;
+}
+.native-panel {
+  color-scheme: light dark;
+  --tint: #187052;
+}
+.native-panel .actions {
+  gap: 7px;
+}
+@media (prefers-color-scheme: dark) {
+  .native-panel {
+    --ink: #ecece9;
+    --soft: #bcbeb9;
+    --line: #424642;
+    --faint: #aaaca6;
+    --tint: #72c7a0;
+  }
+  .native-panel
+    :is(
+      input,
+      textarea,
+      select,
+      .secondary,
+      .close,
+      .chip,
+      .guide th,
+      .guide code,
+      .pre
+    ) {
+    background: #393c39;
+    color: #eee;
+  }
+}
+
+.drop-target {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
 }

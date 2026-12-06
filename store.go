@@ -30,6 +30,7 @@ type Event struct {
 	Note   string `json:"note,omitempty"`
 }
 type Record struct {
+	Order            int      `json:"order,omitempty"`
 	Shape            string   `json:"shape,omitempty"`
 	Blueprint        string   `json:"blueprint,omitempty"`
 	NextStep         string   `json:"nextStep,omitempty"`

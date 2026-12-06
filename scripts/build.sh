@@ -9,7 +9,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 export MACOSX_DEPLOYMENT_TARGET=13.0
 go build -trimpath -o build/workdeck .
 cp build/workdeck "$app/Contents/MacOS/workdeck-cli"
-swiftc -target "$(uname -m)-apple-macosx13.0" -swift-version 5 -O macos/WorkDeck.swift -o "$app/Contents/MacOS/WorkDeck" -framework AppKit -framework WebKit
+swiftc -parse-as-library -target "$(uname -m)-apple-macosx13.0" -swift-version 5 -O macos/*.swift -o "$app/Contents/MacOS/WorkDeck" -framework AppKit -framework WebKit
 cp macos/WorkDeck.icns "$app/Contents/Resources/"
 cp macos/Info.plist "$app/Contents/Info.plist"
 cp -R skills "$app/Contents/Resources/"

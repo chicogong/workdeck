@@ -1,0 +1,92 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@MainActor final class DeskWindow: NSSplitViewController, NSToolbarDelegate, NSSearchFieldDelegate {
+  let model: WorkspaceModel
+  private let searchItem = NSSearchToolbarItem(itemIdentifier: .init("workdeck.search"))
+  private var searchSync: AnyCancellable?
+  private var polling: Task<Void, Never>?
+  init(model: WorkspaceModel) {
+    self.model = model
+    super.init(nibName: nil, bundle: nil)
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    splitView.isVertical = true
+    splitView.dividerStyle = .thin
+    let source = NSSplitViewItem(
+      sidebarWithViewController: NSHostingController(rootView: SourceColumn(model: model)))
+    source.minimumThickness = 165
+    source.maximumThickness = 275
+    source.preferredThicknessFraction = 0.17
+    source.canCollapse = true
+    let list = NSSplitViewItem(
+      contentListWithViewController: NSHostingController(rootView: TrayColumn(model: model)))
+    list.minimumThickness = 235
+    list.maximumThickness = 620
+    list.preferredThicknessFraction = 0.31
+    list.canCollapse = false
+    let detail = NSSplitViewItem(
+      viewController: NSHostingController(rootView: DetailColumn(model: model)))
+    detail.minimumThickness = 305
+    addSplitViewItem(source)
+    addSplitViewItem(list)
+    addSplitViewItem(detail)
+    if ProcessInfo.processInfo.environment["WORKDECK_HOME"] == nil {
+      splitView.autosaveName = "WorkDeck.NativeColumns.v1"
+    }
+  }
+  func attach(to window: NSWindow) {
+    let frame = window.frame
+    window.contentViewController = self
+    let toolbar = NSToolbar(identifier: "WorkDeck.native")
+    toolbar.delegate = self
+    toolbar.displayMode = .iconOnly
+    window.toolbarStyle = .unified
+    window.toolbar = toolbar
+    window.titleVisibility = .hidden
+    window.setFrame(frame, display: true)
+    searchSync = model.$search.removeDuplicates().sink { [weak self] text in
+      if self?.searchItem.searchField.stringValue != text {
+        self?.searchItem.searchField.stringValue = text
+      }
+    }
+    searchItem.searchField.placeholderString = "搜索当前列表"
+    searchItem.searchField.delegate = self
+    searchItem.label = "搜索"
+    searchItem.searchField.setAccessibilityLabel("搜索当前列表")
+    polling = Task { [weak self] in
+      guard let model = self?.model else { return }
+      await model.load()
+      while !Task.isCancelled {
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        if !Task.isCancelled && NSApp.isActive { await model.refresh() }
+      }
+    }
+  }
+  func stop() { polling?.cancel() }
+  deinit { polling?.cancel() }
+  func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+    [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, searchItem.itemIdentifier]
+  }
+  func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+    toolbarAllowedItemIdentifiers(toolbar)
+  }
+  func toolbar(
+    _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+    willBeInsertedIntoToolbar flag: Bool
+  ) -> NSToolbarItem? { id == searchItem.itemIdentifier ? searchItem : nil }
+  func controlTextDidChange(_ obj: Notification) {
+    model.search = searchItem.searchField.stringValue
+    model.chooseFirst()
+  }
+  @objc func findItems() { searchItem.beginSearchInteraction() }
+  @objc func newIdea() {
+    searchItem.searchField.stringValue = ""
+    model.navigate(.tray)
+    model.captureTodo = false
+    model.captureFocus += 1
+  }
+}
