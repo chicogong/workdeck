@@ -27,6 +27,7 @@ workdeck delegate TASK --actor human [--assignee NAME]
 workdeck resource|activity --path 清单中的路径
 workdeck export|import --path workspace.zip | sync [status|pull|push]
 workdeck todo.add --body 待办 | todo.set TODO编号 --state completed|todo
+workdeck inbox todo IDEA编号 | todo.move TODO编号 [--before TODO编号]
 workdeck skills.status | skills.install --title workspace-coordinator
 workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
 workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
@@ -119,6 +120,8 @@ func entry(args []string) error {
 			in.State = v
 		case "--path", "--output":
 			in.Path = v
+		case "--before":
+			in.Before = v
 		case "--index", "--revision":
 			x, e := strconv.Atoi(v)
 			if e != nil || x < 1 {

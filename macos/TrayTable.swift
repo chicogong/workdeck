@@ -1,0 +1,254 @@
+import AppKit
+import SwiftUI
+
+/// The native table owns selection, keyboard navigation, type selection and drag feedback.
+struct TrayTable: NSViewRepresentable {
+  @ObservedObject var model: WorkspaceModel
+  func makeCoordinator() -> Coordinator { Coordinator(model) }
+  func makeNSView(context: Context) -> NSScrollView {
+    let table = WorkTable()
+    table.toggleCurrent = { [weak model] in
+      guard let model, let r = model.records.first(where: { $0.id == model.selected }), r.isTodo
+      else { return false }
+      model.act("todo.set", r, ["state": r.state == "todo" ? "completed" : "todo"])
+      return true
+    }
+    let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
+    column.resizingMask = .autoresizingMask
+    table.addTableColumn(column)
+    table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+    table.headerView = nil
+    table.style = .inset
+    table.selectionHighlightStyle = .regular
+    table.usesAutomaticRowHeights = false
+    table.allowsMultipleSelection = false
+    table.allowsEmptySelection = true
+    table.dataSource = context.coordinator
+    table.delegate = context.coordinator
+    table.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
+    table.setDraggingSourceOperationMask([], forLocal: false)
+    table.registerForDraggedTypes([Coordinator.localType, .fileURL, .URL, .string])
+    table.setAccessibilityLabel("工作清单")
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.documentView = table
+    table.backgroundColor = .controlBackgroundColor
+    return scroll
+  }
+  func updateNSView(_ scroll: NSScrollView, context: Context) {
+    guard let table = scroll.documentView as? NSTableView else { return }
+    let c = context.coordinator
+    let rows = model.rows()
+    c.updating = true
+    defer { c.updating = false }
+    if c.rows != rows {
+      c.rows = rows
+      table.reloadData()
+    }
+    if c.busy != model.busy {
+      c.busy = model.busy
+      let visible = table.rows(in: table.visibleRect)
+      if visible.location != NSNotFound {
+        for i in visible.location..<NSMaxRange(visible) {
+          (table.view(atColumn: 0, row: i, makeIfNecessary: false) as? TrayCell)?.check.isEnabled =
+            !model.busy
+        }
+      }
+    }
+    let index = rows.firstIndex { $0.id == model.selected }
+    if let index, table.selectedRow != index {
+      table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+      table.scrollRowToVisible(index)
+    } else if index == nil && table.selectedRow != -1 {
+      table.deselectAll(nil)
+    }
+  }
+
+  @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    static let localType = NSPasteboard.PasteboardType("cc.workdeck.tray-record")
+    let model: WorkspaceModel
+    var rows: [TrayRow] = []
+    var updating = false
+    var busy = false
+    init(_ model: WorkspaceModel) { self.model = model }
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+    func tableView(_ t: NSTableView, shouldSelectRow i: Int) -> Bool { !rows[i].section }
+    func tableView(_ t: NSTableView, heightOfRow i: Int) -> CGFloat { rows[i].section ? 32 : 48 }
+    func tableView(_ t: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int)
+      -> String?
+    { rows[row].title }
+    func tableViewSelectionDidChange(_ n: Notification) {
+      guard !updating, let t = n.object as? NSTableView, t.selectedRow >= 0,
+        t.selectedRow < rows.count
+      else { return }
+      model.select(rows[t.selectedRow].id)
+    }
+    func tableView(_ t: NSTableView, viewFor column: NSTableColumn?, row i: Int) -> NSView? {
+      let row = rows[i]
+      let identifier = NSUserInterfaceItemIdentifier(row.section ? "heading" : "record")
+      let cell =
+        (t.makeView(withIdentifier: identifier, owner: nil) as? TrayCell)
+        ?? TrayCell(group: row.section)
+      cell.identifier = identifier
+      cell.update(row)
+      cell.toggle = { [weak model] in
+        guard let m = model, let r = m.records.first(where: { $0.id == row.id }), r.isTodo else {
+          return
+        }
+        m.act("todo.set", r, ["state": r.state == "todo" ? "completed" : "todo"])
+      }
+      cell.check.isEnabled = !model.busy
+      return cell
+    }
+    func tableView(_ t: NSTableView, pasteboardWriterForRow i: Int) -> NSPasteboardWriting? {
+      let r = rows[i]
+      guard model.area == .tray, r.id.hasPrefix("IDEA-") || r.state == "todo" else { return nil }
+      let item = NSPasteboardItem()
+      item.setString(r.id, forType: Self.localType)
+      return item
+    }
+    enum Drop {
+      case move(WorkRecord, String)
+      case convert(WorkRecord)
+      case capture
+    }
+    func destination(
+      _ t: NSTableView, _ info: NSDraggingInfo, _ i: Int, _ op: NSTableView.DropOperation
+    ) -> Drop? {
+      guard model.area == .tray, !model.busy else { return nil }
+      let pb = info.draggingPasteboard
+      if let id = pb.string(forType: Self.localType) {
+        guard let origin = info.draggingSource as? NSTableView, origin === t, model.search.isEmpty,
+          let r = model.records.first(where: { $0.id == id }),
+          let header = rows.firstIndex(where: { $0.id == "section:todos" })
+        else { return nil }
+        let end = rows[(header + 1)...].firstIndex(where: { $0.section }) ?? rows.count
+        guard i >= header && (i < end || (i == end && op == .above)) else { return nil }
+        if r.isIdea { return .convert(r) }
+        guard r.state == "todo" else { return nil }
+        let before = (i > header && i < end) ? rows[i].id : ""
+        return .move(r, before)
+      }
+      return pb.availableType(from: [.fileURL, .URL, .string]) == nil ? nil : .capture
+    }
+    func tableView(
+      _ t: NSTableView, validateDrop info: NSDraggingInfo, proposedRow i: Int,
+      proposedDropOperation op: NSTableView.DropOperation
+    ) -> NSDragOperation {
+      guard let drop = destination(t, info, i, op) else { return [] }
+      switch drop {
+      case .move(_, let before):
+        if !before.isEmpty { t.setDropRow(i, dropOperation: .above) }
+        return .move
+      case .convert:
+        t.setDropRow(rows.firstIndex(where: { $0.id == "section:todos" }) ?? i, dropOperation: .on)
+        return .copy
+      case .capture:
+        t.setDropRow(-1, dropOperation: .on)
+        return .copy
+      }
+    }
+    func tableView(
+      _ t: NSTableView, acceptDrop info: NSDraggingInfo, row i: Int,
+      dropOperation op: NSTableView.DropOperation
+    ) -> Bool {
+      guard let drop = destination(t, info, i, op) else { return false }
+      switch drop {
+      case .move(let record, let before):
+        model.act("todo.move", record, ["before": before], selectResult: true)
+      case .convert(let record): model.act("inbox.todo", record, selectResult: true)
+      case .capture:
+        let pb = info.draggingPasteboard
+        let urls = (pb.readObjects(forClasses: [NSURL.self]) as? [URL]) ?? []
+        if !urls.isEmpty {
+          model.capture(
+            urls.map(\.absoluteString).joined(separator: "\n"),
+            title: urls.count == 1 && urls[0].isFileURL ? urls[0].lastPathComponent : nil)
+        } else if let text = pb.string(forType: .string),
+          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+          model.capture(text)
+        } else {
+          return false
+        }
+      }
+      return true
+    }
+  }
+}
+
+final class WorkTable: NSTableView {
+  var toggleCurrent: (() -> Bool)?
+  override func keyDown(with event: NSEvent) {
+    if event.keyCode == 49,
+      event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+      toggleCurrent?() == true
+    {
+      return
+    }
+    super.keyDown(with: event)
+  }
+}
+final class TrayCell: NSTableCellView {
+  let check = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+  var toggle: (() -> Void)?
+  @objc func didToggle() {
+    check.state = check.state == .on ? .off : .on
+    toggle?()
+  }
+  private let title = NSTextField(labelWithString: "")
+  private let subtitle = NSTextField(labelWithString: "")
+  private let mark = NSImageView()
+  private let group: Bool
+  init(group: Bool) {
+    self.group = group
+    super.init(frame: .zero)
+    title.lineBreakMode = .byTruncatingTail
+    subtitle.lineBreakMode = .byTruncatingTail
+    title.font = .systemFont(ofSize: group ? 11 : 13, weight: group ? .semibold : .medium)
+    title.textColor = group ? .secondaryLabelColor : .labelColor
+    subtitle.font = .systemFont(ofSize: 11)
+    subtitle.textColor = .secondaryLabelColor
+    let labels = NSStackView(views: group ? [title] : [title, subtitle])
+    labels.orientation = .vertical
+    labels.alignment = .leading
+    labels.spacing = 2
+    check.target = self
+    check.action = #selector(didToggle)
+    check.setButtonType(.switch)
+    let line = NSStackView(views: group ? [labels] : [mark, check, labels])
+    line.orientation = .horizontal
+    line.spacing = 9
+    line.alignment = .centerY
+    line.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(line)
+    NSLayoutConstraint.activate([
+      line.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+      line.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
+      line.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+    if !group { mark.widthAnchor.constraint(equalToConstant: 19).isActive = true }
+    self.textField = title
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  func update(_ row: TrayRow) {
+    title.stringValue = row.title
+    subtitle.stringValue = row.subtitle
+    subtitle.isHidden = row.subtitle.isEmpty
+    if !group {
+      let isTodo = row.id.hasPrefix("TODO-")
+      mark.isHidden = isTodo
+      check.isHidden = !isTodo
+      check.state = row.state == "completed" ? .on : .off
+      check.setAccessibilityLabel(row.title)
+      mark.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
+      mark.contentTintColor =
+        ["verify", "review"].contains(row.state)
+        ? .systemOrange : row.state == "completed" ? .systemGreen : .secondaryLabelColor
+    }
+    toolTip = row.title
+    if row.id == "section:todos" { toolTip = "将想法拖到这里，或拖动待办调整顺序" }
+    setAccessibilityLabel([row.title, row.subtitle].filter { !$0.isEmpty }.joined(separator: "，"))
+  }
+}

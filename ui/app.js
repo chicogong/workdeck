@@ -1,4 +1,9 @@
 "use strict";
+const nativePanel = Boolean(
+  window.webkit?.messageHandlers?.workdeckPanel &&
+    new URLSearchParams(location.search).has("panel"),
+);
+document.documentElement.classList.toggle("native-panel", nativePanel);
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (x) =>
   String(x ?? "").replace(
@@ -52,7 +57,7 @@ let secret =
   location.hash.slice(1) || sessionStorage.getItem("workdeck-key") || "";
 if (location.hash) {
   sessionStorage.setItem("workdeck-key", secret);
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + location.search);
 }
 let records = [],
   catalog = { repos: [], resources: [], legacy: [], notices: [] },
@@ -79,7 +84,27 @@ async function api(action, fields = {}) {
     } catch {}
     throw Error(err || "连接失败，请重新打开 WorkDeck");
   }
-  return res.json();
+  const value = await res.json();
+  if (
+    nativePanel &&
+    [
+      "add",
+      "resource.add",
+      "product.save",
+      "update",
+      "agent.bind",
+      "inbox.apply",
+      "delegate",
+      "reopen",
+      "reclaim",
+    ].includes(action)
+  ) {
+    window.webkit.messageHandlers.workdeckPanel.postMessage({
+      event: "saved",
+      id: value?.id || fields.id || "",
+    });
+  }
+  return value;
 }
 const btn = (label, act, arg = "", kind = "secondary") =>
   `<button type="button" class="${kind}" data-act="${esc(act)}" data-arg="${esc(arg)}">${esc(label)}</button>`;

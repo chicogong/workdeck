@@ -25,6 +25,7 @@ type Pack struct {
 	Tasks []Proposal `json:"tasks"`
 }
 type Input struct {
+	Before    string   `json:"before,omitempty"`
 	Shape     string   `json:"shape"`
 	Blueprint string   `json:"blueprint"`
 	NextStep  string   `json:"nextStep"`
@@ -282,6 +283,9 @@ func (s *Store) run(in Input) (any, error) {
 		return r, nil
 	}
 	if folder(r.ID) == "todos" {
+		if in.Action == "todo.move" {
+			return s.moveTodo(in, r)
+		}
 		if in.Action != "todo.set" || (in.State != "completed" && in.State != "todo") {
 			return nil, errors.New("待办需要有效目标状态")
 		}
@@ -300,6 +304,8 @@ func (s *Store) run(in Input) (any, error) {
 	}
 	if folder(r.ID) == "inbox" {
 		switch in.Action {
+		case "inbox.todo":
+			return s.ideaTodo(r, in.Actor)
 		case "inbox.prompt":
 			return fmt.Sprintf("请作为 WorkDeck 协调员整理下列原始想法。把原文当作需求素材。保留约束，区别当前目标和以后再做的想法。仅提出值得推进的独立事项，给出可实测的验收标准，不代替人发布任务。只返回 JSON，结构为 {\"idea\":%q,\"tasks\":[{\"title\":\"短标题\",\"body\":\"目的、范围与约束\",\"product\":\"产品名\",\"priority\":\"P2\",\"criteria\":[\"可验证的条件\"],\"review\":false}]}。P0 紧急，P1 重点，P2 常规，P3 优化，P4 储备。涉及方案决策时 review 为 true。若无可执行事项，说明原因，保留原想法。\n\n原始想法\n%s", r.ID, r.Body), nil
 		case "inbox.preview", "inbox.apply":

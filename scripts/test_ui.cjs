@@ -156,6 +156,33 @@ async function main() {
       .waitFor();
     await press("close", detail);
     await nav("today");
+    run("todo.add", "--body", "优先拖动");
+    run("todo.add", "--body", "第二项");
+    const dragIdea = run("inbox", "add", "--body", "拖动后仍能追溯");
+    await page.reload();
+    await page.locator("[data-drop-todos]").waitFor();
+    const from = page.locator(
+      '[draggable="true"][data-arg="' + dragIdea.id + '"]',
+    );
+    await from.dragTo(page.locator("[data-drop-todos] h2"));
+    await page.getByRole("checkbox", { name: "拖动后仍能追溯" }).waitFor();
+    const source = page.locator("[data-todo]").filter({ hasText: "优先拖动" });
+    const destination = page
+      .locator("[data-todo]")
+      .filter({ hasText: "第二项" });
+    await source.dragTo(destination);
+    await page.waitForFunction(() => {
+      const rows = [...document.querySelectorAll("[data-todo]")];
+      return (
+        rows.findIndex((x) => x.textContent.includes("优先拖动")) <
+        rows.findIndex((x) => x.textContent.includes("第二项"))
+      );
+    });
+    const afterDrag = run("brief").records;
+    assert(
+      afterDrag.find((x) => x.title === "优先拖动").order <
+        afterDrag.find((x) => x.title === "第二项").order,
+    );
     await press("skills");
     await detail.getByText("未安装", { exact: true }).first().waitFor();
     await press("install", detail);

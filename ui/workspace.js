@@ -96,7 +96,7 @@ function decisions() {
 }
 function todoRow(r) {
   if (r.id.startsWith("TODO-"))
-    return `<div class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(r.title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><span class="grow">${esc(r.title)}</span><small>个人</small></div>`;
+    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(r.title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><span class="grow">${esc(r.title)}</span><small>个人</small></div>`;
   return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol"></i><span class="grow">${esc(r.title)}<small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></span>${priority(r.priority)}${pill(r.state)}</button>`;
 }
 function deliveryWeek() {
@@ -129,11 +129,22 @@ function dashboard() {
           ? ["completed", "done"].includes(r.state)
           : !["completed", "done", "verify", "review"].includes(r.state)),
     );
-  queue.sort(
-    (a, b) =>
+  queue.sort((a, b) => {
+    if (a.state === "todo" && b.state === "todo") {
+      return (
+        (a.order || Number.MAX_SAFE_INTEGER) -
+          (b.order || Number.MAX_SAFE_INTEGER) ||
+        b.created.localeCompare(a.created) ||
+        a.id.localeCompare(b.id)
+      );
+    }
+    if (a.state === "todo" || b.state === "todo")
+      return a.state === "todo" ? -1 : 1;
+    return (
       (a.priority || "P2").localeCompare(b.priority || "P2") ||
-      b.updated.localeCompare(a.updated),
-  );
+      b.updated.localeCompare(a.updated)
+    );
+  });
   const filters = `<select aria-label="筛选待办" id="queue-filter">${[
     ["active", "待处理"],
     ["done", "已完成"],
@@ -356,6 +367,12 @@ function render() {
         : library();
   if (capture && page === "today") $("#capture-form").replaceWith(capture);
   if (page === "products") renderCatalog();
+  if (page === "today") {
+    for (const el of $main.querySelectorAll('[data-arg^="IDEA-"]'))
+      el.draggable = true;
+    const group = $("#queue-filter")?.closest(".region");
+    if (group) group.dataset.dropTodos = "";
+  }
   renderOverview();
   markSelection();
   if (wasTyping && $("#capture-text")) {
@@ -505,6 +522,10 @@ function sideVisibility(show) {
   document.body.classList.toggle("reading", Boolean(show));
 }
 function closeSide() {
+  if (nativePanel) {
+    window.webkit.messageHandlers.workdeckPanel.postMessage({ event: "close" });
+    return;
+  }
   sideEpoch++;
   if (!editor.hidden && sideView) {
     sideVisibility("detail");
@@ -555,9 +576,89 @@ async function boot() {
       api("skills.status"),
     ]);
     await refresh(true);
+    if (nativePanel) {
+      const args = new URLSearchParams(location.search),
+        action = args.get("panel"),
+        id = args.get("arg") || "";
+      current = id;
+      await dispatch(action, id, null);
+    }
   } catch (e) {
+    if (nativePanel) {
+      openDetail(section("打开失败", e.message));
+      return;
+    }
     $main.innerHTML =
       heading("工作区暂不可用") + section("读取失败", e.message);
   }
 }
 boot();
+
+let draggedRecord = null;
+$main.addEventListener("dragstart", (e) => {
+  const el = e.target.closest('[draggable="true"]');
+  if (!el) return;
+  const id = el.dataset.todo || el.dataset.arg;
+  draggedRecord = records.find((r) => r.id === id);
+  if (!draggedRecord) return;
+  e.dataTransfer.setData("application/x-workdeck-record", id);
+  e.dataTransfer.effectAllowed = "copyMove";
+});
+$main.addEventListener("dragend", () => {
+  draggedRecord = null;
+  $main.querySelector(".drop-target")?.classList.remove("drop-target");
+});
+function dropSite(e) {
+  if (page !== "today" || e.target.closest("input,textarea,select"))
+    return null;
+  if (draggedRecord) {
+    const zone = e.target.closest("[data-drop-todos]");
+    if (!zone || scopeFilter === "done") return null;
+    return e.target.closest('[data-todo][draggable="true"]') || zone;
+  }
+  return e.dataTransfer.types.some((t) =>
+    ["text/uri-list", "text/plain"].includes(t),
+  )
+    ? $("#capture-form")
+    : null;
+}
+$main.addEventListener("dragover", (e) => {
+  const el = dropSite(e);
+  $main.querySelector(".drop-target")?.classList.remove("drop-target");
+  if (!el) return;
+  e.preventDefault();
+  el.classList.add("drop-target");
+  e.dataTransfer.dropEffect = draggedRecord?.state === "todo" ? "move" : "copy";
+});
+$main.addEventListener("dragleave", (e) => {
+  if (!$main.contains(e.relatedTarget))
+    $main.querySelector(".drop-target")?.classList.remove("drop-target");
+});
+$main.addEventListener("drop", async (e) => {
+  const el = dropSite(e);
+  if (!el) return;
+  e.preventDefault();
+  el.classList.remove("drop-target");
+  const row = draggedRecord;
+  draggedRecord = null;
+  try {
+    if (row) {
+      await api(row.id.startsWith("IDEA-") ? "inbox.todo" : "todo.move", {
+        id: row.id,
+        revision: row.revision,
+        before: el.dataset.todo || "",
+        actor: "human",
+      });
+    } else {
+      const body = (
+        e.dataTransfer.getData("text/uri-list") ||
+        e.dataTransfer.getData("text/plain")
+      ).trim();
+      if (!body) return;
+      await api("inbox.add", { body });
+    }
+    await refresh(true);
+  } catch (error) {
+    fail(error);
+  }
+});

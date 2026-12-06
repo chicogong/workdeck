@@ -1,0 +1,412 @@
+import AppKit
+import SwiftUI
+
+struct WorkEvent: Decodable, Equatable {
+  let at, actor, action: String
+  let note: String?
+}
+struct WorkCheck: Decodable, Equatable {
+  let text: String
+  let done: Bool
+}
+struct WorkRecord: Decodable, Identifiable, Equatable {
+  let id, title, state, body, created, updated: String
+  let revision: Int
+  let order: Int?
+  let product, priority, owner, assignee, plan, report, evidence, steps, issues, planBy,
+    reportBy: String?
+  let url, shape, blueprint, nextStep, target: String?
+  let repos, source: [String]?
+  let checks: [WorkCheck]?
+  let history: [WorkEvent]?
+  var isIdea: Bool { id.hasPrefix("IDEA-") }
+  var isTodo: Bool { id.hasPrefix("TODO-") }
+  var isTask: Bool { id.hasPrefix("TASK-") }
+  var stateName: String { stateNames[state] ?? state }
+}
+let stateNames = [
+  "review": "待审方案", "verify": "待验收", "backlog": "待安排", "ready": "待领取", "doing": "执行中",
+  "blocked": "受阻", "done": "已验收", "todo": "个人待办", "completed": "已完成", "inbox": "待整理",
+  "organized": "已整理", "resource": "资源",
+]
+let eventNames = [
+  "progress": "更新进度", "claim": "领取", "report": "提交交付", "plan": "提交方案", "approve": "批准方案",
+  "ready": "开放领取", "check": "核验", "accept": "验收", "reopen": "退回", "block": "受阻", "create": "建立任务",
+  "release": "释放任务", "delegate": "委派验收", "capture": "记录", "reclaim": "收回", "link": "关联想法",
+  "update": "调整任务",
+]
+struct ProductInfo: Decodable, Equatable {
+  var name, summary: String
+  var shape, stage, gate, asOf, repo, guide, url, blueprint, nextStep: String?
+  var repos: [String]?
+  var paths: [String] {
+    var seen = Set<String>()
+    return ([repo].compactMap { $0 } + (repos ?? [])).filter { seen.insert($0).inserted }
+  }
+}
+struct GuideInfo: Decodable, Equatable { let path, title, category: String }
+struct RepoInfo: Decodable, Equatable {
+  let name, path: String
+  let purpose, remote: String?
+}
+struct LegacyInfo: Decodable, Equatable { let title, state, next: String }
+struct DirectoryInfo: Decodable {
+  var products: [ProductInfo] = []
+  var resources: [GuideInfo] = []
+  var repos: [RepoInfo] = []
+  var legacy: [LegacyInfo] = []
+}
+struct Brief: Decodable { let records: [WorkRecord] }
+struct SkillInfo: Decodable, Identifiable {
+  let name, scope: String
+  let matches: Bool
+  let path: String?
+  var id: String { name }
+}
+struct WorkspaceAPI {
+  let endpoint: URL
+  func request(_ action: String, _ fields: [String: Any] = [:]) async throws -> Data {
+    guard let token = endpoint.fragment, let url = URL(string: "/api", relativeTo: endpoint) else {
+      throw URLError(.badURL)
+    }
+    var req = URLRequest(url: url)
+    req.httpMethod = "POST"
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.setValue(token, forHTTPHeaderField: "X-WorkDeck")
+    req.httpBody = try JSONSerialization.data(
+      withJSONObject: fields.merging(["action": action]) { _, new in new })
+    let (data, response) = try await URLSession.shared.data(for: req)
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+      let reason = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
+      throw NSError(
+        domain: "WorkDeck", code: 1, userInfo: [NSLocalizedDescriptionKey: reason ?? "工作区连接失败"])
+    }
+    return data
+  }
+  func get<T: Decodable>(_ type: T.Type, _ action: String, _ fields: [String: Any] = [:])
+    async throws -> T
+  {
+    try JSONDecoder().decode(type, from: try await request(action, fields))
+  }
+}
+struct PanelRoute: Hashable {
+  let action, argument: String
+  init(_ action: String, _ argument: String = "") {
+    self.action = action
+    self.argument = argument
+  }
+}
+struct TrayRow: Equatable {
+  let id, title, subtitle, symbol: String
+  var section = false
+  var state = ""
+  var revision = 0
+}
+enum DeskArea: String, CaseIterable {
+  case tray = "工作托盘"
+  case products = "产品"
+  case library = "资料库"
+}
+struct AgentInfo: Identifiable {
+  let id: String
+  var active: [WorkRecord] = []
+  var recent: [(WorkRecord, WorkEvent)] = []
+}
+
+@MainActor final class WorkspaceModel: ObservableObject {
+  let api: WorkspaceAPI
+  let directory: URL
+  @Published var records: [WorkRecord] = []
+  @Published var catalog = DirectoryInfo()
+  @Published var skills: [SkillInfo] = []
+  @Published var area: DeskArea = .tray
+  @Published var selected: String?
+  @Published var route: PanelRoute?
+  @Published var search = ""
+  @Published var draft = ""
+  @Published var captureTodo = false
+  @Published var showCompleted = false
+  @Published var includeRepos = false
+  @Published var message = ""
+  @Published var busy = false
+  @Published var captureFocus = 0
+  private var fetchSerial = 0
+  private var messageSerial = 0
+  init(endpoint: URL, directory: URL) {
+    api = WorkspaceAPI(endpoint: endpoint)
+    self.directory = directory
+  }
+
+  var recentDeliveryCount: Int {
+    let start = Calendar.current.startOfDay(for: Date())
+    let since = Calendar.current.date(byAdding: .day, value: -6, to: start) ?? start
+    let format = ISO8601DateFormatter()
+    format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return records.filter { r in
+      r.isTask
+        && (r.history ?? []).contains { e in
+          e.action == "report" && (format.date(from: e.at) ?? .distantPast) >= since
+        }
+    }.count
+  }
+  var products: [ProductInfo] {
+    var result = catalog.products
+    for card in records where card.state == "product" {
+      let i = result.firstIndex { $0.name.caseInsensitiveCompare(card.title) == .orderedSame }
+      var p = i.map { result[$0] } ?? ProductInfo(name: card.title, summary: card.body)
+      p.name = card.title
+      p.summary = card.body
+      p.shape = card.shape ?? p.shape
+      p.blueprint = card.blueprint
+      p.nextStep = card.nextStep
+      p.repos = (p.repos ?? []) + (card.repos ?? [])
+      p.url = card.url ?? p.url
+      if let i { result[i] = p } else { result.append(p) }
+    }
+    return result
+  }
+  var agents: [AgentInfo] {
+    var entries: [String: AgentInfo] = [:]
+    for r in records where r.state == "agent" { entries[r.title] = AgentInfo(id: r.title) }
+    for r in records where r.isTask {
+      for name in [r.owner, r.assignee].compactMap({ $0 }) where !name.isEmpty {
+        if entries[name] == nil { entries[name] = AgentInfo(id: name) }
+      }
+      if let owner = r.owner, r.state == "doing" {
+        entries[owner, default: AgentInfo(id: owner)].active.append(r)
+      }
+      for e in r.history ?? [] where !["human", "workdeck", ""].contains(e.actor) {
+        entries[e.actor, default: AgentInfo(id: e.actor)].recent.append((r, e))
+      }
+    }
+    return entries.values.map { a in
+      var value = a
+      value.recent.sort { $0.1.at > $1.1.at }
+      return value
+    }
+    .sorted { a, b in
+      if a.active.count != b.active.count { return a.active.count > b.active.count }
+      return (a.recent.first?.1.at ?? a.id) > (b.recent.first?.1.at ?? b.id)
+    }
+  }
+  var openTodos: [WorkRecord] {
+    records.filter { $0.state == "todo" }.sorted { a, b in
+      let x = a.order ?? Int.max
+      let y = b.order ?? Int.max
+      if x != y { return x < y }
+      if a.created != b.created { return a.created > b.created }
+      return a.id < b.id
+    }
+  }
+  func matches(_ text: String) -> Bool {
+    search.isEmpty || text.localizedCaseInsensitiveContains(search)
+  }
+  func workRow(_ r: WorkRecord) -> TrayRow {
+    let symbol: String
+    switch r.state {
+    case "verify", "review": symbol = "tray.and.arrow.down"
+    case "todo": symbol = "square"
+    case "completed": symbol = "checkmark.square.fill"
+    case "doing": symbol = "play.circle"
+    case "blocked": symbol = "pause.circle"
+    case "inbox", "organized": symbol = "lightbulb"
+    case "done": symbol = "checkmark.circle"
+    default: symbol = "circle.dotted"
+    }
+    let info = [r.product, r.owner ?? r.assignee ?? r.reportBy, r.isTodo ? nil : r.stateName]
+      .compactMap { $0 }.joined(separator: " · ")
+    return TrayRow(
+      id: r.id, title: r.title, subtitle: info, symbol: symbol, state: r.state, revision: r.revision
+    )
+  }
+  func rows() -> [TrayRow] {
+    var result: [TrayRow] = []
+    func group(_ key: String, _ title: String, _ rows: [TrayRow], always: Bool = false) {
+      let visible = rows.filter { matches($0.title + " " + $0.subtitle) }
+      guard !visible.isEmpty || (always && search.isEmpty) else { return }
+      result.append(
+        TrayRow(id: "section:" + key, title: title, subtitle: "", symbol: "", section: true))
+      result.append(contentsOf: visible)
+    }
+    switch area {
+    case .tray:
+      group(
+        "review", "待我确认", records.filter { ["review", "verify"].contains($0.state) }.map(workRow))
+      group("todos", "个人待办", openTodos.map(workRow), always: true)
+      group(
+        "tasks", "Agent 任务",
+        records.filter { $0.isTask && ["ready", "doing", "blocked", "backlog"].contains($0.state) }
+          .sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }.map(workRow))
+      group("ideas", "待整理想法", records.filter { $0.state == "inbox" }.map(workRow))
+      if showCompleted || !search.isEmpty {
+        group(
+          "complete", "已处理",
+          records.filter { ["completed", "done", "organized"].contains($0.state) }.map(workRow))
+      }
+    case .products:
+      group(
+        "products", "产品目录",
+        products.map {
+          TrayRow(
+            id: "product:" + $0.name, title: $0.name, subtitle: $0.shape ?? $0.summary,
+            symbol: "square.stack.3d.up")
+        })
+    case .library:
+      for cat in catalog.resources.map(\.category).reduce(
+        into: [String](), { if !$0.contains($1) { $0.append($1) } })
+      {
+        group(
+          cat, cat,
+          catalog.resources.filter { $0.category == cat }.map {
+            TrayRow(id: "guide:" + $0.path, title: $0.title, subtitle: $0.path, symbol: "doc.text")
+          })
+      }
+      group("links", "我的资源", records.filter { $0.state == "resource" }.map(workRow))
+      if includeRepos || !search.isEmpty {
+        let partitions = Dictionary(grouping: catalog.repos) {
+          String($0.path.split(separator: "/").first ?? "")
+        }
+        for key in partitions.keys.sorted() {
+          group(
+            "repo:" + key, "仓库 · " + key,
+            (partitions[key] ?? []).map {
+              TrayRow(id: "repo:" + $0.path, title: $0.name, subtitle: $0.path, symbol: "folder")
+            })
+        }
+        group(
+          "legacy", "指挥中心事项",
+          catalog.legacy.enumerated().map {
+            TrayRow(
+              id: "legacy:" + String($0.offset), title: $0.element.title,
+              subtitle: $0.element.state, symbol: "list.bullet.rectangle")
+          })
+      }
+    }
+    return result
+  }
+  func navigate(_ a: DeskArea) {
+    area = a
+    search = ""
+    route = nil
+    selected = nil
+    chooseFirst()
+  }
+  func chooseFirst() {
+    let all = rows().filter { !$0.section }
+    if !all.contains(where: { $0.id == selected }), selected != all.first?.id {
+      selected = all.first?.id
+    }
+  }
+  func reveal(_ record: WorkRecord) {
+    if record.state == "product" {
+      navigate(.products)
+      selected = "product:" + record.title
+    } else if record.state == "resource" {
+      navigate(.library)
+      selected = record.id
+    } else {
+      navigate(.tray)
+      if ["done", "completed", "organized"].contains(record.state) { showCompleted = true }
+      selected = record.id
+    }
+  }
+  func select(_ id: String?) {
+    route = nil
+    selected = id
+  }
+  func panel(_ action: String, _ arg: String = "") { route = PanelRoute(action, arg) }
+  func notify(_ text: String) {
+    messageSerial += 1
+    let n = messageSerial
+    message = text
+    Task {
+      try? await Task.sleep(nanoseconds: 5_000_000_000)
+      if n == messageSerial { message = "" }
+    }
+  }
+  func load() async {
+    do {
+      async let directory = api.get(DirectoryInfo.self, "catalog")
+      async let installed = api.get([SkillInfo].self, "skills.status")
+      catalog = try await directory
+      skills = try await installed
+    } catch { notify(error.localizedDescription) }
+    await refresh()
+  }
+  func refresh() async {
+    fetchSerial += 1
+    let serial = fetchSerial
+    do {
+      let data = try await api.get(Brief.self, "brief")
+      guard serial == fetchSerial else { return }
+      if records != data.records { records = data.records }
+      chooseFirst()
+    } catch { if serial == fetchSerial { notify(error.localizedDescription) } }
+  }
+  func mutate(
+    _ action: String, _ fields: [String: Any], selectResult: Bool = false,
+    after: (() -> Void)? = nil
+  ) {
+    guard !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        let row = try await api.get(WorkRecord.self, action, fields)
+        await refresh()
+        if selectResult {
+          search = ""
+          selected = row.id
+          route = nil
+        }
+        after?()
+      } catch {
+        notify(error.localizedDescription)
+        await refresh()
+      }
+    }
+  }
+  func capture(_ text: String? = nil, title: String? = nil) {
+    let value = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty else { return }
+    let isTyped = text == nil
+    mutate(
+      isTyped && captureTodo ? "todo.add" : "inbox.add",
+      ["body": value, "title": title ?? "", "actor": "human"], selectResult: true
+    ) {
+      if isTyped && self.draft.trimmingCharacters(in: .whitespacesAndNewlines) == value {
+        self.draft = ""
+      }
+    }
+  }
+  func act(
+    _ action: String, _ r: WorkRecord, _ extra: [String: Any] = [:], selectResult: Bool = false
+  ) {
+    mutate(
+      action, extra.merging(["id": r.id, "revision": r.revision, "actor": "human"]) { _, b in b },
+      selectResult: selectResult)
+  }
+  func moveTodo(_ r: WorkRecord, by delta: Int) {
+    let items = openTodos
+    guard let i = items.firstIndex(where: { $0.id == r.id }), items.indices.contains(i + delta)
+    else { return }
+    let before = delta < 0 ? items[i - 1].id : (i + 2 < items.count ? items[i + 2].id : "")
+    act("todo.move", r, ["before": before])
+  }
+  func openChat(_ name: String, record: WorkRecord? = nil) {
+    let linked = records.contains { $0.state == "agent" && $0.title == name && $0.url != nil }
+    let lower = name.lowercased()
+    let host =
+      linked
+      ? "linked"
+      : lower.contains("claude") ? "claude" : lower.contains("gemini") ? "gemini" : "codex"
+    Task {
+      do {
+        let d = try await api.request(
+          "agent.open", ["actor": name, "state": host, "id": record?.id ?? ""])
+        let result = try JSONDecoder().decode([String: Bool].self, from: d)
+        notify(result["copied"] == true ? "已复制上下文，请在对话中粘贴" : "已打开对话")
+      } catch { notify(error.localizedDescription) }
+    }
+  }
+}
