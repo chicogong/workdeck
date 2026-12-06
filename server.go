@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/hex"
@@ -12,11 +13,43 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 )
 
 //go:embed ui/*
 var assets embed.FS
+
+// Only read-only dashboard requests share decoded Markdown. Hash the bytes
+// under the store lock so external edits with unchanged timestamps are visible.
+type briefCache struct {
+	mu       sync.Mutex
+	previous map[[sha256.Size]byte]Record
+}
+
+func (c *briefCache) read(dir string, in Input) (any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	current := make(map[[sha256.Size]byte]Record, len(c.previous))
+	parse := func(raw []byte) (Record, error) {
+		key := sha256.Sum256(raw)
+		r, ok := c.previous[key]
+		if !ok {
+			var err error
+			r, err = decode(raw)
+			if err != nil {
+				return Record{}, err
+			}
+		}
+		current[key] = r
+		return r, nil
+	}
+	v, err := readStore(dir, parse, func(s *Store) (any, error) { return s.run(in) })
+	if err == nil {
+		c.previous = current
+	}
+	return v, err
+}
 
 func serve(dir, root string, parent bool) error {
 	l, e := net.Listen("tcp4", "127.0.0.1:0")
@@ -33,6 +66,7 @@ func serve(dir, root string, parent bool) error {
 	origin := "http://" + host
 	files, _ := fs.Sub(assets, "ui")
 	static := http.FileServer(http.FS(files))
+	var dashboard briefCache
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -63,7 +97,12 @@ func serve(dir, root string, parent bool) error {
 		_ = json.Unmarshal(b, &fields)
 		_, in.assignSet = fields["assignee"]
 		_, in.reviewSet = fields["review"]
-		out, e := dispatch(dir, root, in)
+		var out any
+		if in.Action == "brief" {
+			out, e = dashboard.read(dir, in)
+		} else {
+			out, e = dispatch(dir, root, in)
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if e != nil {
 			w.WriteHeader(400)

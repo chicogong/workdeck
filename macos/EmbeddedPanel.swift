@@ -52,7 +52,7 @@ struct EmbeddedPanel: NSViewRepresentable {
         await model.refresh()
         guard active, model.route == route else { return }
         if let id = body["id"], let r = model.records.first(where: { $0.id == id }) {
-          if r.state == "agent" { model.panel("agent", r.title) } else { model.reveal(r) }
+          if r.state == "agent" { model.showAgent(r.title) } else { model.reveal(r) }
         } else {
           model.route = nil
         }

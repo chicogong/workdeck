@@ -188,7 +188,10 @@ async function main() {
     await press("install", detail);
     await detail.getByText("已安装 · 当前工作区", { exact: true }).waitFor();
     await press("close", detail);
+    await nav("products");
     await press("agent");
+    await page.locator("main").getByRole("heading", {name:"主 Agent"}).waitFor();
+    assert.equal(await page.locator("main .product-entry").count(), 0);
     await detail.locator("#agent-host").selectOption("claude");
     let handoff;
     await page.route("**/api", async (route) => {

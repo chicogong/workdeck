@@ -61,11 +61,11 @@ func TestHandoffAndPortableTodo(t *testing.T) {
 	}
 	target := "https://claude.ai/chat/12345-abc"
 	run(Input{Action: "agent.bind", Actor: "designer", Path: target})
-	h, e := handoff(dir, Input{Actor: "designer", State: "linked", ID: todo.ID})
+	h, e := handoff(dir, dir, Input{Actor: "designer", State: "linked", ID: todo.ID})
 	if e != nil || h.URL != target || !h.Copy || !strings.Contains(h.Prompt, todo.Title) {
 		t.Fatal(h, e)
 	}
-	h, e = handoff(dir, Input{Actor: "coordinator", ID: todo.ID, Note: "a&b ? 你好"})
+	h, e = handoff(dir, dir, Input{Actor: "coordinator", ID: todo.ID, Note: "a&b ? 你好"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -124,4 +124,46 @@ func TestProductDocsJoinSnapshotWithoutReplacingPositioning(t *testing.T) {
 		}
 	}
 	t.Fatal("missing product")
+}
+
+func TestBriefCacheReflectsExternalEditsAndDeletion(t *testing.T) {
+	dir := t.TempDir()
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	v, err := dispatch(dir, dir, Input{Action: "inbox.add", Proposal: Proposal{Body: "before"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := v.(Record)
+	path := filepath.Join(dir, filename(r))
+	cache := new(briefCache)
+	query := func() []Record {
+		t.Helper()
+		out, err := cache.read(dir, Input{Action: "brief"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(map[string]any)["records"].([]Record)
+	}
+	if query()[0].Body != "before" {
+		t.Fatal("missing original")
+	}
+	r.Body = "after"
+	data, err := encode(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if query()[0].Body != "after" {
+		t.Fatal("stale manual edit")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if len(query()) != 0 || len(cache.previous) != 0 {
+		t.Fatal("deleted item retained")
+	}
 }

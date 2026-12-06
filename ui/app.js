@@ -62,11 +62,9 @@ if (location.hash) {
 let records = [],
   catalog = { repos: [], resources: [], legacy: [], notices: [] },
   page = "today",
-  filter = "",
   current = "",
   selection = null,
   catalogQuery = "",
-  workspace = "",
   lastData = "",
   loadSequence = 0;
 let submitEditor = null,
@@ -151,12 +149,12 @@ function heading(name, controls = "", date = "") {
   return `<div class="heading"><div>${date ? `<div class="date">${esc(date)}</div>` : ""}<h1>${esc(name)}</h1></div>${controls}</div>`;
 }
 async function refresh(force = false) {
+  if (nativePanel) return;
   const n = ++loadSequence,
     data = await api("brief");
   if (n !== loadSequence) return;
   const before = records.find((r) => r.id === current)?.revision;
   const version = JSON.stringify(data.records.map((r) => [r.id, r.revision]));
-  workspace = data.workspace;
   records = data.records;
   if (version !== lastData || force) {
     lastData = version;
@@ -303,6 +301,7 @@ const field = (label, name, type = "text", value = "", required = true) =>
 const priorities = (p) =>
   `<label for="priority">优先级</label><select id="priority" name="priority">${["P0", "P1", "P2", "P3", "P4"].map((x) => `<option ${x === p ? "selected" : ""}>${x}</option>`).join("")}</select>`;
 async function saved(r) {
+  if (nativePanel) return;
   sideVisibility(sideView ? "detail" : "");
   await refresh(true);
   if (r?.id) {
@@ -504,7 +503,7 @@ async function dispatch(a, arg, el) {
               title.trim() === g.title.trim() ? "" : line,
             ),
             arg,
-            catalog.resources,
+            g.resources || catalog.resources,
           ),
       );
       return;
@@ -688,10 +687,10 @@ document.addEventListener("keydown", (e) => {
     if (editor.hidden) searchDialog();
   }
 });
-setInterval(() => {
+if (!nativePanel) setInterval(() => {
   if (!document.hidden && editor.hidden) refresh().catch(fail);
 }, 4000);
-window.addEventListener("focus", () => {
+if (!nativePanel) window.addEventListener("focus", () => {
   if (editor.hidden) refresh().catch(fail);
 });
 document.addEventListener("keydown", (e) => {

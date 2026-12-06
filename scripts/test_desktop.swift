@@ -147,6 +147,7 @@ func run() throws {
   try cli("check", id, "--actor", "tester", "--index", "1")
   try cli(
     "report", id, "--actor", "tester", "--note", "已交付", "--evidence", "窗口记录", "--steps", "检查结果")
+  try cli("poll", "--actor", "tester")
   let app = Process()
   app.executableURL = mac.appendingPathComponent("WorkDeck")
   app.environment = env
@@ -287,6 +288,27 @@ func run() throws {
   try press("保存")
   try until("产品修改未回读") { try records().contains { $0["nextStep"] as? String == "实际测试编辑器回写" } }
   _ = try wait("AXStaticText", "实际测试编辑器回写")
+  let coordinator = try wait("AXStaticText", "主 Agent")
+  try click(coordinator)
+  _ = try wait("AXButton", "打开对话")
+  let workList = try wait("AXTable", "工作清单")
+  guard elements(workList, role: "AXCell", label: "产品目录").isEmpty else {
+    throw Failure("选择主 Agent 后仍显示产品目录")
+  }
+  _ = try wait("AXCell", "待整理想法")
+  try click(wait("AXStaticText", "tester"))
+  _ = try wait("AXButton", "复制定时任务指令")
+  _ = try wait("AXCell", "交付待验收")
+  try click(wait("AXCell", "交付待验收"))
+  _ = try wait("AXButton", "重新打开")
+  try press("Agent 对话")
+  _ = try wait("AXStaticText", "上次检查任务池")
+  try press("工作区设置")
+  _ = try wait("AXStaticText", temp.path)
+  try click(wait("AXCell", "Skill 安装状态"))
+  _ = try wait("AXStaticText", "未安装")
+  try click(products)
+  _ = try wait("AXCell", "产品目录")
   print("PASS · 原生输入回读、想法拖成待办、跨进程读取排序、拖动分栏、外部文字/链接/文件、验收、同页蓝图。")
 }
 if CommandLine.arguments.dropFirst().first == "--drag-source" {

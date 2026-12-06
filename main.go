@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -31,6 +30,8 @@ workdeck inbox todo IDEA编号 | todo.move TODO编号 [--before TODO编号]
 workdeck skills.status | skills.install --title workspace-coordinator
 workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
 workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
+workdeck poll --actor NAME [--idle]
+workdeck workspace.paths | workspace.use --path 工作区根目录
 workdeck serve
 通用参数  --dir 数据目录  --catalog-root 多仓容器  --json
 环境变量  WORKDECK_HOME  WORKDECK_CATALOG
@@ -53,10 +54,7 @@ func entry(args []string) error {
 	}
 	in := Input{}
 	dir := os.Getenv("WORKDECK_HOME")
-	if dir == "" {
-		dir = defaultDir()
-	}
-	root := defaultCatalog()
+	root := os.Getenv("WORKDECK_CATALOG")
 	var pos []string
 	var file string
 	var parent, explicitJSON bool
@@ -176,17 +174,38 @@ func entry(args []string) error {
 			return errors.New("该命令不支持 --file")
 		}
 	}
-	var e error
-	dir, e = filepath.Abs(dir)
+	if in.Action == "workspace.use" {
+		if in.Path == "" {
+			return errors.New("请选择工作区根目录")
+		}
+		root, dir = in.Path, ""
+	}
+	location, e := resolveLocation(root, dir)
 	if e != nil {
 		return e
 	}
-	root, e = filepath.Abs(root)
-	if e != nil {
-		return e
+	dir, root = location.Data, location.Root
+	if in.Action == "workspace.paths" {
+		return json.NewEncoder(os.Stdout).Encode(location)
+	}
+	if in.Action == "workspace.use" {
+		if e := location.prepare(); e != nil {
+			return e
+		}
+		if e := os.MkdirAll(preferencesDir(), 0700); e != nil {
+			return e
+		}
+		b, e := json.Marshal(location.Root)
+		if e != nil {
+			return e
+		}
+		if e := atomicWrite(preferencesDir(), "root.json", b); e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(location)
 	}
 	if in.Action == "init" || in.Action == "serve" {
-		if e := initDir(dir); e != nil {
+		if e := location.prepare(); e != nil {
 			return e
 		}
 		if in.Action == "serve" {
@@ -229,7 +248,7 @@ func dispatch(dir, root string, in Input) (any, error) {
 	case "skills.install":
 		return installSkill(dir, in.Title)
 	case "agent.draft", "agent.open":
-		return openHandoff(dir, in)
+		return openHandoff(dir, root, in)
 	case "models", "suggest":
 		return localModel(dir, in, ollama)
 	case "catalog":

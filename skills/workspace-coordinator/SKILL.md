@@ -3,7 +3,7 @@ name: workspace-coordinator
 description: Organize spoken or written ideas in a WorkDeck workspace, deduplicate proposed tasks, arrange priorities, and summarize decisions and deliveries.
 ---
 
-定位用户选定的 WorkDeck 数据目录。桌面端默认目录与 CLI 相同，自定义目录通过 `WORKDECK_HOME` 或 `--dir` 指定。`workdeck` 可用产品构建目录的 `build/workdeck` 或应用包中的 `Contents/MacOS/workdeck-cli` 替代。
+定位用户选定的 WorkDeck 数据目录。通过 `workdeck workspace.paths` 核对桌面端和 CLI 共用的根目录和数据目录。临时覆盖数据目录通过 `WORKDECK_HOME` 或 `--dir` 指定。`workdeck` 可用产品构建目录的 `build/workdeck` 或应用包中的 `Contents/MacOS/workdeck-cli` 替代。
 
 用 `workdeck brief --json`、`workdeck inbox list --state inbox` 和 `workdeck search 关键词` 了解原话、已有任务、交付和阻塞。新增原始输入用 `workdeck inbox add --file transcript.txt`。分享给外部模型时只提供用户要整理的内容。
 

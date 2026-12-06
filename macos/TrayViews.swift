@@ -18,7 +18,7 @@ struct SourceColumn: View {
       List(
         selection: Binding<String?>(
           get: {
-            if let route = model.route, route.action == "agent" { return "agent:" + route.argument }
+            if model.area == .agent { return "agent:" + model.agentName }
             return model.area.rawValue
           },
           set: { value in
@@ -26,12 +26,12 @@ struct SourceColumn: View {
             if let area = DeskArea(rawValue: value) {
               model.navigate(area)
             } else if value.hasPrefix("agent:") {
-              model.panel("agent", String(value.dropFirst(6)))
+              model.showAgent(String(value.dropFirst(6)))
             }
           })
       ) {
         Section("工作区") {
-          ForEach(DeskArea.allCases, id: \.rawValue) { area in
+          ForEach(DeskArea.workspaceAreas, id: \.rawValue) { area in
             Label(
               area.rawValue,
               systemImage: area == .tray
@@ -61,9 +61,9 @@ struct SourceColumn: View {
       }.listStyle(.sidebar).scrollContentBackground(.hidden)
       Divider()
       Button {
-        model.panel("skills")
+        model.navigate(.settings)
       } label: {
-        Label("Skill 安装状态", systemImage: "gearshape")
+        Label("工作区设置", systemImage: "gearshape")
       }.buttonStyle(.plain).padding(14)
     }.tint(adaptivePine)
   }
@@ -74,22 +74,35 @@ struct TrayColumn: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
-        Text(model.area.rawValue).font(.system(size: 23, weight: .semibold)).accessibilityAddTraits(
+        Text(
+          model.area == .agent
+            ? (model.agentName == "coordinator" ? "主 Agent" : model.agentName) : model.area.rawValue
+        ).font(.system(size: 23, weight: .semibold)).accessibilityAddTraits(
           .isHeader)
         Spacer()
-        Menu {
-          switch model.area {
-          case .tray:
-            Button("新建 Agent 任务") { model.panel("newtask") }
-            Toggle("显示已处理", isOn: $model.showCompleted)
-          case .products: Button("新建产品档案") { model.panel("newproduct") }
-          case .library:
-            Button("登记资源") { model.panel("newresource") }
-            Toggle("显示仓库和历史事项", isOn: $model.includeRepos)
+        if model.area == .agent {
+          Button {
+            model.select(nil)
+          } label: {
+            Image(systemName: "bubble.left.and.bubble.right")
           }
-        } label: {
-          Image(systemName: "ellipsis.circle")
-        }.menuStyle(.borderlessButton).fixedSize().help("列表选项").accessibilityLabel("列表选项")
+          .buttonStyle(.borderless).help("Agent 对话").accessibilityLabel("Agent 对话")
+        } else if model.area != .settings {
+          Menu {
+            switch model.area {
+            case .agent, .settings: EmptyView()
+            case .tray:
+              Button("新建 Agent 任务") { model.panel("newtask") }
+              Toggle("显示已处理", isOn: $model.showCompleted)
+            case .products: Button("新建产品档案") { model.panel("newproduct") }
+            case .library:
+              Button("登记资源") { model.panel("newresource") }
+              Toggle("显示仓库和历史事项", isOn: $model.includeRepos)
+            }
+          } label: {
+            Image(systemName: "ellipsis.circle")
+          }.menuStyle(.borderlessButton).fixedSize().help("列表选项").accessibilityLabel("列表选项")
+        }
       }.padding(.horizontal, 15).padding(.top, 14).padding(.bottom, 13)
       if model.area == .tray {
         HStack(spacing: 6) {
@@ -125,7 +138,14 @@ struct TrayColumn: View {
         .padding(.horizontal, 12).padding(.bottom, 9)
       }
       Divider()
-      TrayTable(model: model)
+      if model.area == .agent && model.rows().isEmpty {
+        VStack(spacing: 8) {
+          Image(systemName: "tray").font(.title2)
+          Text(model.search.isEmpty ? "暂无相关事项" : "没有匹配的事项")
+        }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        TrayTable(model: model)
+      }
       if model.area == .tray {
         Divider()
         HStack {
@@ -162,15 +182,11 @@ struct DetailColumn: View {
           Spacer()
         }.padding(.horizontal, 17).padding(.vertical, 8)
         Divider()
-        if route.action == "agent" {
-          AgentDetail(model: model, name: route.argument).id(route.argument)
-        } else if route.action == "skills" {
-          SkillDetail(model: model)
-        } else {
-          EmbeddedPanel(model: model, route: route).id(route)
-        }
+        EmbeddedPanel(model: model, route: route).id(route)
       } else if let key = model.selected {
-        if let r = model.records.first(where: { $0.id == key }) {
+        if model.area == .settings {
+          if key == "skills" { SkillDetail(model: model) } else { WorkspaceSettings(model: model) }
+        } else if let r = model.records.first(where: { $0.id == key }) {
           RecordDetail(model: model, r: r).id(key)
         } else if let p = model.products.first(where: { "product:" + $0.name == key }) {
           ProductDetail(model: model, p: p).id(key)
@@ -188,6 +204,8 @@ struct DetailColumn: View {
         } else {
           empty
         }
+      } else if model.area == .agent {
+        AgentDetail(model: model, name: model.agentName).id(model.agentName)
       } else {
         empty
       }
@@ -439,20 +457,38 @@ struct AgentDetail: View {
         }.buttonStyle(.borderedProminent)
       }
       Button("关联已有对话") { model.panel("bindagent", name) }.buttonStyle(.link)
-      if let a = model.agents.first(where: { $0.id == name }) {
-        if !a.active.isEmpty {
-          Text("正在执行").font(.headline)
-          ForEach(a.active) { r in Button(r.title) { model.reveal(r) }.buttonStyle(.link) }
-        }
-        Text("最近工作").font(.headline)
-        ForEach(Array(a.recent.prefix(6).enumerated()), id: \.offset) { _, item in
-          VStack(alignment: .leading) {
-            Button(item.0.title) { model.reveal(item.0) }.buttonStyle(.link)
-            Text(
-              [eventNames[item.1.action] ?? item.1.action, String(item.1.at.prefix(10))].joined(
-                separator: " · ")
-            ).font(.caption).foregroundStyle(.secondary)
+      Divider()
+      if name == "coordinator" {
+        Text("整理想法、安排任务，提交给你确认。").foregroundStyle(.secondary)
+        Button("添加执行者…") { model.panel("registeragent") }
+      } else {
+        let actor = model.records.first { $0.state == "agent" && $0.title == name }
+        let active = model.agents.first { $0.id == name }?.active ?? []
+        DetailText(
+          title: "任务状态",
+          value: active.isEmpty ? "当前未领取任务" : active.map(\.title).joined(separator: "\n"))
+        DetailText(
+          title: "上次检查任务池",
+          value: actor?.lastPoll.flatMap {
+            try? Date($0, strategy: .iso8601.time(includingFractionalSeconds: true))
+          }?.formatted(date: .abbreviated, time: .standard) ?? "尚无检查记录")
+        Button("复制定时任务指令") {
+          guard let cli = Bundle.main.url(forAuxiliaryExecutable: "workdeck-cli") else { return }
+          func quote(_ value: String) -> String {
+            "'" + value.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
           }
+          let command = [cli.path, "--dir", model.directory.path, "poll", "--actor", name].map(
+            quote
+          ).joined(separator: " ")
+          let skill = Bundle.main.resourceURL!.appendingPathComponent(
+            "skills/workspace-worker/SKILL.md")
+          let instructions =
+            "每次触发时运行一次 " + command
+            + "。idle 或 busy 时结束。claimed 时读取 " + skill.path
+            + "，在 " + model.root.path + " 范围内按任务要求工作。"
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(instructions, forType: .string)
+          model.notify("已复制，可粘贴到工具的定时任务")
         }
       }
     }.onAppear {
@@ -461,6 +497,21 @@ struct AgentDetail: View {
         ? "linked"
         : name.lowercased().contains("claude")
           ? "claude" : name.lowercased().contains("gemini") ? "gemini" : "codex"
+    }
+  }
+}
+struct WorkspaceSettings: View {
+  @ObservedObject var model: WorkspaceModel
+  var body: some View {
+    DetailPage(label: "工作区设置", title: "目录位置", icon: "folder") {
+      DetailText(title: "工作区根目录", value: model.root.path)
+      HStack {
+        Button("更换目录…", action: model.chooseRoot)
+        Button("在 Finder 中打开") { NSWorkspace.shared.open(model.root) }
+      }
+      Divider()
+      DetailText(title: "任务与想法", value: model.directory.path)
+      Button("打开数据目录") { NSWorkspace.shared.open(model.directory) }
     }
   }
 }

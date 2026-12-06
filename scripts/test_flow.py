@@ -34,6 +34,56 @@ class Flow(unittest.TestCase):
         except ValueError:
             return p.stdout.strip()
 
+    def test_host_polls_claim_once_and_record_idle_check(self):
+        high = self.add("--priority", "P1")
+        low = self.add("--priority", "P4")
+        for task in [high, low]:
+            self.cli("ready", task, "--actor", "human")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: self.cli("poll", "--actor", "worker"), range(8)))
+        self.assertCountEqual([r["status"] for r in results], ["claimed"] + 7 * ["busy"])
+        self.assertEqual(next(r["task"]["id"] for r in results if "task" in r), high)
+        self.assertEqual(self.cli("poll", "--actor", "second")["status"], "idle")
+        self.assertEqual(self.cli("poll", "--actor", "second", "--idle")["task"]["id"], low)
+        cards = [r for r in self.cli("brief")["records"] if r["state"] == "agent"]
+        self.assertCountEqual([r["title"] for r in cards], ["worker", "second"])
+        self.assertTrue(all(r["lastPoll"] and not r.get("history") for r in cards))
+
+    def test_shared_root_and_legacy_upgrade(self):
+        home = self.base / "home"
+        config = home / ("Library/Application Support" if os.uname().sysname == "Darwin" else ".config")
+        env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config))
+        for k in ["WORKDECK_CATALOG", "WORKDECK_HOME"]:
+            env.pop(k, None)
+        def run(*args):
+            return subprocess.check_output([CLI, *args], env=env, text=True)
+        root = home / "Github"
+        root.mkdir(parents=True)
+        (root / "untouched.md").write_text("existing product")
+        legacy = config / "WorkDeck/Workspace"
+        run("--dir", legacy, "init")
+        idea = json.loads(run("--dir", legacy, "inbox", "add", "--body", "迁移和重试"))
+        run("init")
+        paths = json.loads(run("workspace.paths"))
+        self.assertEqual(paths, {"root": str(root), "data": str(root / ".workdeck")})
+        self.assertEqual(json.loads(run("show", idea["id"])), idea)
+        self.assertEqual(json.loads(run("--dir", legacy, "show", idea["id"])), idea)
+        run("inbox", "add", "--body", "新目录独有")
+        run("init")
+        self.assertEqual(len(json.loads(run("brief"))["records"]), 2)
+        self.assertEqual((root / "untouched.md").read_text(), "existing product")
+        other = home / "second"
+        self.assertEqual(json.loads(run("workspace.use", "--path", other))["root"], str(other))
+        self.assertEqual(json.loads(run("workspace.paths"))["data"], str(other / ".workdeck"))
+        self.assertEqual(json.loads(run("brief"))["records"], [])
+        # A redirected data directory cannot escape the chosen root.
+        bad = home / "redirected"
+        bad.mkdir()
+        (bad / ".workdeck").symlink_to(other / ".workdeck", target_is_directory=True)
+        self.assertNotEqual(subprocess.run([CLI, "workspace.use", "--path", bad], env=env,
+                                           capture_output=True).returncode, 0)
+        self.assertEqual(json.loads(run("workspace.paths"))["root"], str(other))
+
     def add(self, *extra):
         return self.cli(
             "add",

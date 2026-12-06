@@ -129,7 +129,7 @@ type Handoff struct {
 	Copy   bool   `json:"copy"`
 }
 
-func handoff(dir string, in Input) (Handoff, error) {
+func handoff(dir, root string, in Input) (Handoff, error) {
 	actor := strings.TrimSpace(in.Actor)
 	if actor == "" {
 		actor = "coordinator"
@@ -163,7 +163,7 @@ func handoff(dir string, in Input) (Handoff, error) {
 	if note != "" {
 		context += "\n" + note
 	}
-	prompt := fmt.Sprintf("你是 WorkDeck 的%s。使用 %s 工作协议。工作区 %q，CLI 为 %q。可用 CLI 的 brief 和 show 查看已有工作。有需要时从应用包的 Resources/skills 阅读角色说明，再与我讨论。%s", role, skill, dir, exe, context)
+	prompt := fmt.Sprintf("你是 WorkDeck 的%s。使用 %s 工作协议。工作数据目录 %q，CLI 为 %q。调用 CLI 时用 --dir 指向该数据目录。可用 CLI 的 brief 和 show 查看已有工作。有需要时从应用包的 Resources/skills 阅读角色说明，再与我讨论。%s", role, skill, dir, exe, context)
 	if in.State == "linked" {
 		v, e := withStore(dir, func(s *Store) (any, error) {
 			for _, r := range s.Records {
@@ -193,11 +193,15 @@ func handoff(dir string, in Input) (Handoff, error) {
 	if in.State != "" && in.State != "codex" {
 		return Handoff{}, errors.New("未知对话宿主")
 	}
-	q := url.Values{"path": {dir}, "prompt": {prompt}}
+	cwd := dir
+	if dir == filepath.Join(root, ".workdeck") {
+		cwd = root
+	}
+	q := url.Values{"path": {cwd}, "prompt": {prompt}}
 	return Handoff{"codex://threads/new?" + q.Encode(), prompt, false}, nil
 }
-func openHandoff(dir string, in Input) (any, error) {
-	h, e := handoff(dir, in)
+func openHandoff(dir, root string, in Input) (any, error) {
+	h, e := handoff(dir, root, in)
 	if e != nil {
 		return nil, e
 	}
@@ -245,17 +249,58 @@ func (s *Store) bindAgent(in Input) (any, error) {
 	if target != "" && !allowedConversation(target) {
 		return nil, errors.New("请输入 Codex、ChatGPT、Claude 或 Gemini 的具体对话链接")
 	}
-	r := Record{ID: id("AGENT"), State: "agent", Title: label, Body: label}
-	for _, v := range s.Records {
-		if v.State == "agent" && strings.EqualFold(v.Title, label) {
-			r = v
-			break
-		}
-	}
+	r := s.agentCard(label)
 	if in.Revision != r.Revision {
 		return nil, errors.New("Agent 信息已变更，请重新打开")
 	}
 	r.URL = target
 	r.log("human", "bind", "")
 	return r, s.save(r)
+}
+
+func (s *Store) agentCard(name string) Record {
+	for _, r := range s.Records {
+		if r.State == "agent" && strings.EqualFold(r.Title, name) {
+			return r
+		}
+	}
+	return Record{ID: id("AGENT"), State: "agent", Title: name, Body: name}
+}
+
+// A repeated timer tick must never start a second run for an existing owner.
+func (s *Store) poll(in Input) (any, error) {
+	if in.Actor == "" || len([]rune(in.Actor)) > 80 || strings.EqualFold(in.Actor, "coordinator") || strings.EqualFold(in.Actor, "human") {
+		return nil, errors.New("请指定独立执行者名称 --actor")
+	}
+	card := s.agentCard(in.Actor)
+	if card.Title != in.Actor {
+		return nil, fmt.Errorf("请使用已登记的名称 %q", card.Title)
+	}
+	card.LastPoll = now()
+	if card.Created == "" {
+		card.Created = card.LastPoll
+	}
+	card.Updated = card.LastPoll
+	card.Revision++
+	batch := []Record{card}
+	result := struct {
+		Status string  `json:"status"`
+		Task   *Record `json:"task,omitempty"`
+	}{Status: "idle"}
+	for _, r := range s.Records {
+		if r.State == "doing" && r.Owner == in.Actor {
+			result.Status = "busy"
+			break
+		}
+	}
+	if result.Status == "idle" {
+		if q := s.queue(in); len(q) > 0 {
+			r := q[0]
+			r.take(in.Actor)
+			r.log(in.Actor, "claim", "")
+			result.Status, result.Task = "claimed", &r
+			batch = append(batch, r)
+		}
+	}
+	return result, s.save(batch...)
 }
