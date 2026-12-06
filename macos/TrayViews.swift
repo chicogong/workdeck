@@ -469,9 +469,8 @@ struct AgentDetail: View {
           value: active.isEmpty ? "当前未领取任务" : active.map(\.title).joined(separator: "\n"))
         DetailText(
           title: "上次检查任务池",
-          value: actor?.lastPoll.flatMap {
-            try? Date($0, strategy: .iso8601.time(includingFractionalSeconds: true))
-          }?.formatted(date: .abbreviated, time: .standard) ?? "尚无检查记录")
+          value: actor?.lastPoll.flatMap(workDate)?.formatted(date: .abbreviated, time: .standard)
+            ?? "尚无检查记录")
         Button("复制定时任务指令") {
           guard let cli = Bundle.main.url(forAuxiliaryExecutable: "workdeck-cli") else { return }
           func quote(_ value: String) -> String {

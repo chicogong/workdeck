@@ -57,7 +57,7 @@ func productShape(text string) string {
 		kind  string
 	}{{[]string{"macos", "桌面", "桌面端"}, "桌面应用"}, {[]string{"ios", "小程序", "移动"}, "移动应用"}, {[]string{"书", "知识库", "知识记录", "笔记"}, "知识产品"}, {[]string{"浏览器", "web", "在线"}, "Web 应用"}} {
 		for _, w := range rule.words {
-			if strings.Contains(strings.ToLower(text), w) {
+			if strings.Contains(low, w) {
 				return rule.kind
 			}
 		}

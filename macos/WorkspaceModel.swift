@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+func workDate(_ value: String) -> Date? {
+  try? Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains(".")).parse(value)
+}
+
 struct WorkEvent: Decodable, Equatable {
   let at, actor, action: String
   let note: String?
@@ -57,7 +61,10 @@ struct DirectoryInfo: Decodable {
   var repos: [RepoInfo] = []
   var legacy: [LegacyInfo] = []
 }
-struct Brief: Decodable { let records: [WorkRecord] }
+struct Brief: Decodable {
+  let snapshot: String
+  let records: [WorkRecord]?
+}
 struct SkillInfo: Decodable, Identifiable {
   let name, scope: String
   let matches: Bool
@@ -139,6 +146,7 @@ struct AgentInfo: Identifiable {
   @Published var message = ""
   @Published var busy = false
   @Published var captureFocus = 0
+  private var snapshot = ""
   private var fetchSerial = 0
   private var messageSerial = 0
   init(endpoint: URL, location: WorkspaceLocation, chooseRoot: @escaping () -> Void) {
@@ -151,12 +159,10 @@ struct AgentInfo: Identifiable {
   var recentDeliveryCount: Int {
     let start = Calendar.current.startOfDay(for: Date())
     let since = Calendar.current.date(byAdding: .day, value: -6, to: start) ?? start
-    let format = ISO8601DateFormatter()
-    format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     return records.filter { r in
       r.isTask
         && (r.history ?? []).contains { e in
-          e.action == "report" && (format.date(from: e.at) ?? .distantPast) >= since
+          e.action == "report" && (workDate(e.at) ?? .distantPast) >= since
         }
     }.count
   }
@@ -376,10 +382,11 @@ struct AgentInfo: Identifiable {
     fetchSerial += 1
     let serial = fetchSerial
     do {
-      let data = try await api.get(Brief.self, "brief")
+      let data = try await api.get(Brief.self, "brief", ["since": snapshot])
       guard serial == fetchSerial else { return }
-      if records != data.records {
-        records = data.records
+      snapshot = data.snapshot
+      if let updated = data.records {
+        records = updated
         chooseFirst()
       }
     } catch { if serial == fetchSerial { notify(error.localizedDescription) } }

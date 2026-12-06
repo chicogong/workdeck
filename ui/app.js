@@ -65,7 +65,7 @@ let records = [],
   current = "",
   selection = null,
   catalogQuery = "",
-  lastData = "",
+  snapshot = "",
   loadSequence = 0;
 let submitEditor = null,
   toastTimer = 0;
@@ -151,24 +151,15 @@ function heading(name, controls = "", date = "") {
 async function refresh(force = false) {
   if (nativePanel) return;
   const n = ++loadSequence,
-    data = await api("brief");
-  if (n !== loadSequence) return;
-  const before = records.find((r) => r.id === current)?.revision;
-  const version = JSON.stringify(data.records.map((r) => [r.id, r.revision]));
+    data = await api("brief", { since: force ? "" : snapshot });
+  if (n !== loadSequence || !data.records) return;
+  snapshot = data.snapshot;
   records = data.records;
-  if (version !== lastData || force) {
-    lastData = version;
-    render();
-    if (
-      current &&
-      !detail.hidden &&
-      editor.hidden &&
-      (force || before !== records.find((r) => r.id === current)?.revision)
-    ) {
-      const scroll = detail.scrollTop;
-      recordDetail(current);
-      detail.scrollTop = scroll;
-    }
+  render();
+  if (current && !detail.hidden && editor.hidden) {
+    const scroll = detail.scrollTop;
+    recordDetail(current);
+    detail.scrollTop = scroll;
   }
 }
 function go(p) {

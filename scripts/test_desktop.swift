@@ -303,6 +303,9 @@ func run() throws {
   _ = try wait("AXButton", "重新打开")
   try press("Agent 对话")
   _ = try wait("AXStaticText", "上次检查任务池")
+  guard let window = (attr(ax, "AXWindows") as? [AXUIElement])?.first,
+    elements(window, role: "AXStaticText", label: "尚无检查记录").isEmpty
+  else { throw Failure("执行者检查时间未显示") }
   try press("工作区设置")
   _ = try wait("AXStaticText", temp.path)
   try click(wait("AXCell", "Skill 安装状态"))

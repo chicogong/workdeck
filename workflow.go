@@ -25,6 +25,7 @@ type Pack struct {
 	Tasks []Proposal `json:"tasks"`
 }
 type Input struct {
+	Since     string   `json:"since,omitempty"`
 	Before    string   `json:"before,omitempty"`
 	Shape     string   `json:"shape"`
 	Blueprint string   `json:"blueprint"`
@@ -166,15 +167,11 @@ func (s *Store) run(in Input) (any, error) {
 			return nil, errors.New("查询领取队列需要 --actor")
 		}
 		return s.queue(in), nil
-	case "brief", "list", "inbox.list", "search":
-		records := s.list()
+	case "brief":
+		return s.brief(), nil
+	case "list", "inbox.list", "search":
 		out := []Record{}
-		counts := map[string]int{}
-		for _, r := range records {
-			if in.Action == "brief" {
-				counts[r.State]++
-				continue
-			}
+		for _, r := range s.list() {
 			if in.Action == "inbox.list" && folder(r.ID) != "inbox" {
 				continue
 			}
@@ -194,9 +191,6 @@ func (s *Store) run(in Input) (any, error) {
 				}
 			}
 			out = append(out, r)
-		}
-		if in.Action == "brief" {
-			return map[string]any{"counts": counts, "records": records, "workspace": s.Dir, "version": strings.TrimSpace(releaseVersion)}, nil
 		}
 		return out, nil
 	case "agent.bind":
@@ -563,4 +557,13 @@ func (s *Store) queue(in Input) []Record {
 		return a.ID < b.ID
 	})
 	return out
+}
+
+func (s *Store) brief() map[string]any {
+	records := s.list()
+	counts := map[string]int{}
+	for _, r := range records {
+		counts[r.State]++
+	}
+	return map[string]any{"counts": counts, "records": records, "workspace": s.Dir, "version": strings.TrimSpace(releaseVersion)}
 }

@@ -1,6 +1,50 @@
 # WorkDeck
 
-一个给人和 Agent 共用的本地工作区。人用 Mac 客户端收想法、看方案、体验成果。协调员和执行者用同一个 CLI 维护 Markdown 文件。
+简体中文 · [English](README.en.md)
+
+[![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=develop)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
+[![Preview](https://img.shields.io/badge/preview-0.4.1--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.4.1-dev.1)
+[![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
+[![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
+
+把随口想到的一件事交给 Agent，几天后打开 Mac，仍能看到是谁接了、做到了哪一步，以及自己该试什么。WorkDeck 把这段过程保存在本机的一组 Markdown 文件里。
+
+![工作托盘显示一张待验收的海岸观察卡、验收证据和体验步骤](docs/images/review.png)
+
+*图中「潮汐手记」、Atlas 和 Finch 均为临时工作区中的虚构示例。*
+
+## 为什么做 WorkDeck
+
+对话适合讨论，代码仓库适合保存实现。但跨几个工具推进同一个产品时，一条语音想法、某次领取和最后一份体验说明往往散在三个地方。隔天回来，最费时间的是重新找出当时决定了什么，还差谁确认。
+
+| 遇到的事 | 在 WorkDeck 里怎么处理 |
+| --- | --- |
+| 随手说了三个想法，只有一个值得现在做 | 先保存原话。协调员提出任务包，你预览后只开放选中的任务。 |
+| 两个工具同时看到了同一项工作 | 它们定时调用同一个 CLI。在同一台机器的同一数据目录，一次领取同时登记所有者；已有任务的执行者跳过本轮。 |
+| 收到一句「做完了」，还得追问怎么试 | 交付时填写结果、证据和体验步骤。你在同一窗口验收、退回或委派独立复核。 |
+| 换了工具，讨论背景和产品方向跟着丢失 | 产品档案关联蓝图、仓库和事项。下一个工具可从相同的文件和编号接手。 |
+
+### 从想法到验收
+
+工作托盘记录原话 → 主 Agent 整理并等待开放 → 执行者领取 → 复杂任务先审方案 → 执行并提交证据 → 人体验并确认。个人待办可以直接勾选完成。
+
+设计上，人做取舍和验收，工具负责执行。已有的 Codex、Claude 或其他宿主继续提供对话和定时任务，两个 Skill 描述角色，Go CLI 负责领取与状态校验。Mac 界面和浏览器界面都读取同一份记录。跨机器使用 Git 或 ZIP 交接，同一时间由一台机器执行。
+
+![Atlas 的工作清单和对话入口](docs/images/worker.png)
+
+## 获取开发版
+
+- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载开发版](https://github.com/chicogong/workdeck/releases/tag/v0.4.1-dev.1)
+- **CLI** 支持 macOS 和 Linux 的 arm64、x86_64。下载同一 Release 的 `workdeck-0.4.1-dev.1.tgz`，运行 `npm install -g ./workdeck-0.4.1-dev.1.tgz`。GitHub Packages 使用名称 `@chicogong/workdeck`，安装私有包需要读取权限。Mac 应用已自带 CLI。[包说明](packaging/npm/README.md)
+
+想先体验，可以直接用临时目录：
+
+```sh
+demo=$(mktemp -d)
+workdeck --dir "$demo" init
+workdeck --dir "$demo" inbox add --body '试试把海岸路线保存到离线地图'
+workdeck --dir "$demo" brief
+```
 
 ## 打开应用
 
@@ -83,7 +127,9 @@ swift scripts/test_desktop.swift
 [首版设计评审](DESIGN.md)
 
 
-## 开发预览版
+## 打包
+
+运行 `./scripts/package-npm.sh` 生成包含四种原生可执行文件的 CLI 安装包。安装 GitHub Packages 版本时，使用有包读取权限的账户运行 `npm install -g @chicogong/workdeck@dev --registry=https://npm.pkg.github.com`。
 
 [GitHub 开发版本](https://github.com/chicogong/workdeck/releases) 提供 Mac 应用 ZIP 和 SHA-256 文件。版本号由 `VERSION` 记录，CLI 的 `--version` 显示完整预览版本。构建机器使用本地 ad-hoc 签名，此开发包尚未经过 Developer ID 签名与 Apple 公证。
 

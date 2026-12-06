@@ -138,16 +138,23 @@ func TestBriefCacheReflectsExternalEditsAndDeletion(t *testing.T) {
 	r := v.(Record)
 	path := filepath.Join(dir, filename(r))
 	cache := new(briefCache)
+	var since string
 	query := func() []Record {
 		t.Helper()
-		out, err := cache.read(dir, Input{Action: "brief"})
+		out, err := cache.read(dir, Input{Action: "brief", Since: since})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return out.(map[string]any)["records"].([]Record)
+		response := out.(map[string]any)
+		since = response["snapshot"].(string)
+		return response["records"].([]Record)
 	}
 	if query()[0].Body != "before" {
 		t.Fatal("missing original")
+	}
+	same, err := cache.read(dir, Input{Action: "brief", Since: since})
+	if err != nil || same.(map[string]string)["snapshot"] != since {
+		t.Fatal("unchanged brief not acknowledged", err)
 	}
 	r.Body = "after"
 	data, err := encode(r)

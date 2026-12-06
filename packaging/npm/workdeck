@@ -1,0 +1,22 @@
+#!/bin/sh
+# npm places a symlink in its bin directory. Follow it to the packaged CLI.
+set -eu
+entry=$0
+while [ -L "$entry" ]; do
+  link=$(readlink "$entry")
+  case "$link" in
+    /*) entry=$link ;;
+    *) entry=$(dirname "$entry")/$link ;;
+  esac
+done
+case "$(uname -s)" in
+  Darwin) platform=darwin ;;
+  Linux) platform=linux ;;
+  *) echo "WorkDeck CLI supports macOS and Linux." >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+  arm64|aarch64) arch=arm64 ;;
+  x86_64|amd64) arch=amd64 ;;
+  *) echo "WorkDeck CLI requires arm64 or x86_64." >&2; exit 1 ;;
+esac
+exec "$(dirname "$entry")/workdeck-$platform-$arch" "$@"
