@@ -1,0 +1,563 @@
+"use strict";
+const names = { today: "工作台", products: "产品", resources: "资料库" };
+let skillStates = [],
+  draftText = "",
+  captureKind = "inbox",
+  scopeFilter = "active";
+let sideTrail = [],
+  sideView = null,
+  sideEpoch = 0;
+const avatar = (name, main = false) =>
+  `<span class="avatar ${main ? "lead" : ""}" aria-hidden="true">${esc(main ? "✳" : Array.from(name.trim())[0]?.toUpperCase() || "A")}</span>`;
+const region = (title, content, controls = "") =>
+  `<section class="region"><div class="section-head"><h2>${esc(title)}</h2>${controls}</div>${content}</section>`;
+const quiet = (str) => `<div class="empty">${esc(str)}</div>`;
+const actionRow = (title, meta, act, arg, symbol = "↗") =>
+  `<button type="button" class="entry" data-act="${esc(act)}" data-arg="${esc(arg)}"><span class="entry-mark">${esc(symbol)}</span><span class="grow"><strong>${esc(title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ""}</span><span class="arrow">›</span></button>`;
+
+function agentActivity() {
+  const agents = new Map(
+    byState("agent")
+      .filter((r) => r.title !== "coordinator")
+      .map((r) => [r.title, { name: r.title, ongoing: [], events: [] }]),
+  );
+  for (const r of tasks()) {
+    for (const event of r.history || []) {
+      const name = event.actor;
+      if (!name || ["human", "workdeck"].includes(name)) continue;
+      const a = agents.get(name) || { name, ongoing: [], events: [] };
+      a.events.push({ ...event, task: r });
+      agents.set(name, a);
+    }
+    for (const name of [r.owner, r.assignee].filter(Boolean))
+      if (!agents.has(name))
+        agents.set(name, { name, ongoing: [], events: [] });
+    if (r.state === "doing" && r.owner) agents.get(r.owner).ongoing.push(r);
+  }
+  for (const a of agents.values())
+    a.events.sort((a, b) => b.at.localeCompare(a.at));
+  return [...agents.values()].sort(
+    (a, b) =>
+      b.ongoing.length - a.ongoing.length ||
+      (b.events[0]?.at || "").localeCompare(a.events[0]?.at || ""),
+  );
+}
+function agentRows() {
+  const people = agentActivity();
+  return (
+    people
+      .map((a) => {
+        const last = a.events[0],
+          task =
+            a.ongoing[0] ||
+            last?.task ||
+            tasks().find((t) => t.assignee === a.name);
+        return `<button class="person" data-act="agent" data-arg="${esc(a.name)}">${avatar(a.name)}<span class="grow"><strong>${esc(a.name)}</strong><small>${esc(a.ongoing.length ? "执行中 · " + a.ongoing.length + " 项" : last ? (eventNames[last.action] || last.action) + " · " + stamp(last.at) : "已指派")}</small>${task ? `<span class="workname">${esc(task.title + (last?.action === "progress" && last.task.id === task.id ? " · " + last.note : ""))}</span>` : ""}</span><span class="arrow">›</span></button>`;
+      })
+      .join("") || quiet("暂无领取或交付记录")
+  );
+}
+function renderOverview() {
+  const skills = skillStates
+    .map(
+      (s) =>
+        `<div class="skill-mini"><span>${s.name === "workspace-coordinator" ? "协调员" : "执行者"}</span><small>${s.scope ? "已安装 · " + esc(s.scope) : "未安装"}</small></div>`,
+    )
+    .join("");
+  $("#overview").innerHTML =
+    `<div class="rail-caption">协作</div><div class="lead-card"><div class="person-title">${avatar("主", true)}<div><h3>主 Agent</h3><small>工作区协调员</small></div>${btn("设置", "agent", "coordinator", "text-btn")}</div>${btn("发起对话 ↗", "chat", "coordinator", "lead-button")}</div>` +
+    region(
+      "Agent 动态",
+      agentRows(),
+      btn("＋ Agent", "registeragent", "", "text-btn"),
+    ) +
+    region("Codex Skills", skills, btn("管理", "skills", "", "text-btn"));
+}
+function navigation() {
+  $("#nav").innerHTML = Object.entries(names)
+    .map(
+      ([k, n]) =>
+        `<button class="nav ${page === k ? "active" : ""}" aria-current="${page === k ? "page" : "false"}" data-act="nav" data-arg="${k}">${n}</button>`,
+    )
+    .join("");
+}
+function composer() {
+  return `<form id="capture-form" class="composer"><textarea aria-label="想法或待办" id="capture-text" placeholder="有什么想法？" rows="2" required>${esc(draftText)}</textarea><div class="composer-tools"><select aria-label="记录类型" id="capture-kind"><option value="inbox" ${captureKind === "inbox" ? "selected" : ""}>想法</option><option value="todo" ${captureKind === "todo" ? "selected" : ""}>个人待办</option></select><button type="submit" class="primary">记下 <span aria-hidden="true">↵</span></button></div></form>`;
+}
+function decisions() {
+  const waiting = byState("review", "verify");
+  if (!waiting.length) return quiet("没有待确认事项");
+  return waiting
+    .map((r) => {
+      const plan = r.state === "review";
+      return `<article class="decision"><div class="decision-label"><i></i>${plan ? "待审方案" : "待验收交付"}<span>${esc(r.product || "")}</span></div><h3>${esc(r.title)}</h3><p>${esc((plan ? r.plan : r.report) || r.body)}</p><div class="decision-actions">${btn(plan ? "批准方案" : "验收通过", plan ? "approve" : "accept", r.id, "primary small")}${btn("退回修改", "reopen", r.id, "secondary small")}${btn(plan ? "读方案 ›" : "看证据与体验步骤 ›", "show", r.id, "text-btn")}</div></article>`;
+    })
+    .join("");
+}
+function todoRow(r) {
+  if (r.id.startsWith("TODO-"))
+    return `<div class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(r.title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><span class="grow">${esc(r.title)}</span><small>个人</small></div>`;
+  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol"></i><span class="grow">${esc(r.title)}<small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></span>${priority(r.priority)}${pill(r.state)}</button>`;
+}
+function deliveryWeek() {
+  const dates = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6 + i);
+    return d;
+  });
+  const counts = dates.map(
+    (d) =>
+      tasks().filter((r) =>
+        r.history?.some(
+          (e) =>
+            e.action === "report" &&
+            new Date(e.at).toDateString() === d.toDateString(),
+        ),
+      ).length,
+  );
+  const total = counts.reduce((a, b) => a + b, 0),
+    peak = Math.max(...counts, 1);
+  return `<div class="weekly"><span>近 7 天交付 <b>${total}</b></span><div class="week-bars" role="img" aria-label="近七日每日交付 ${counts.join("、")}">${counts.map((n, i) => `<i class="level-${Math.ceil((n / peak) * 4)}" title="${esc(dates[i].toLocaleDateString())} · ${n} 项"></i>`).join("")}</div></div>`;
+}
+function dashboard() {
+  const queue = records
+    .filter((r) => r.id.startsWith("TODO-") || r.id.startsWith("TASK-"))
+    .filter(
+      (r) =>
+        scopeFilter === "all" ||
+        (scopeFilter === "done"
+          ? ["completed", "done"].includes(r.state)
+          : !["completed", "done", "verify", "review"].includes(r.state)),
+    );
+  queue.sort(
+    (a, b) =>
+      (a.priority || "P2").localeCompare(b.priority || "P2") ||
+      b.updated.localeCompare(a.updated),
+  );
+  const filters = `<select aria-label="筛选待办" id="queue-filter">${[
+    ["active", "待处理"],
+    ["done", "已完成"],
+    ["all", "全部"],
+  ]
+    .map(
+      ([v, n]) =>
+        `<option value="${v}" ${scopeFilter === v ? "selected" : ""}>${n}</option>`,
+    )
+    .join("")}</select>`;
+  const ideas = byState("inbox", "organized");
+  return (
+    heading(
+      "工作台",
+      deliveryWeek(),
+      new Date().toLocaleDateString("zh-CN", {
+        month: "long",
+        day: "numeric",
+        weekday: "long",
+      }),
+    ) +
+    composer() +
+    region(
+      "待我确认",
+      decisions(),
+      `<small>${byState("review", "verify").length} 项</small>`,
+    ) +
+    region(
+      "待办清单",
+      queue.length
+        ? queue.map(todoRow).join("")
+        : quiet(scopeFilter === "done" ? "暂无已完成事项" : "当前没有待办"),
+      filters + btn("＋ 任务", "newtask", "", "text-btn"),
+    ) +
+    region(
+      "想法",
+      ideas.length
+        ? ideas
+            .map((r) =>
+              actionRow(
+                r.title,
+                (r.state === "organized" ? "已整理 · " : "") + stamp(r.created),
+                "show",
+                r.id,
+                "✧",
+              ),
+            )
+            .join("")
+        : quiet("暂无想法"),
+    )
+  );
+}
+function productList() {
+  const map = new Map();
+  const key = (s) => s.toLocaleLowerCase().trim();
+  for (const p of catalog.products || [])
+    map.set(key(p.name), {
+      ...p,
+      repos: [...new Set([...(p.repo ? [p.repo] : []), ...(p.repos || [])])],
+    });
+  for (const r of byState("product")) {
+    const k = key(r.title),
+      p = map.get(k) || {};
+    map.set(k, {
+      ...p,
+      name: r.title,
+      summary: r.body,
+      shape: r.shape || p.shape,
+      blueprint: r.blueprint,
+      nextStep: r.nextStep,
+      url: r.url || p.url,
+      record: r,
+      repos: [...new Set([...(p.repos || []), ...(r.repos || [])])],
+    });
+  }
+  return [...map.values()];
+}
+function related(p) {
+  const ids = [p.name, ...p.repos.map((x) => x.split("/").pop())].map((x) =>
+    x.toLowerCase(),
+  );
+  return tasks().filter((t) => ids.includes(t.product?.toLowerCase()));
+}
+function productPage() {
+  return (
+    heading("产品", btn("＋ 产品档案", "newproduct", "", "secondary")) +
+    `<input id="catalog-q" class="searchfield" aria-label="筛选产品" placeholder="查找产品" value="${esc(catalogQuery)}"><div id="catalog-results"></div>`
+  );
+}
+function renderCatalog() {
+  const q = catalogQuery.toLowerCase(),
+    items = productList().filter((p) =>
+      [p.name, p.summary, p.shape, ...p.repos].some((x) =>
+        x?.toLowerCase().includes(q),
+      ),
+    );
+  $("#catalog-results").innerHTML =
+    items
+      .map(
+        (p, i) =>
+          `<button class="product-entry" data-act="product" data-arg="${esc(p.name)}"><span class="product-glyph tone-${i % 4}" aria-hidden="true">${esc(p.name.slice(0, 1))}</span><span class="grow"><span class="product-name">${esc(p.name)} <small>${esc(p.shape || "")}</small></span><span class="description">${esc(p.summary || "定位待补充")}</span>${p.nextStep ? `<span class="meta">下一步 · ${esc(p.nextStep)}</span>` : ""}</span><span class="arrow">›</span></button>`,
+      )
+      .join("") || quiet("没有匹配的产品");
+}
+function showProduct(name) {
+  const p = productList().find((x) => x.name === name);
+  if (!p) return;
+  const linked = related(p),
+    next =
+      p.nextStep ||
+      linked.find((t) => !["done", "verify"].includes(t.state))?.title;
+  current = "";
+  openDetail(
+    modalHead(p.name, p.shape || "产品档案") +
+      section("产品定位", p.summary) +
+      section("蓝图", p.blueprint) +
+      (p.guide
+        ? actionRow(
+            p.guide.endsWith("README.md") ? "产品说明" : "阅读产品蓝图",
+            p.guide,
+            "guide",
+            p.guide,
+            "▧",
+          )
+        : "") +
+      section("下一步", next || (p.gate ? null : "尚未登记")) +
+      section("组合快照" + (p.asOf ? " · " + p.asOf : ""), p.stage) +
+      section("快照中的下一步", p.gate) +
+      section("目录", p.repos.join("\n")) +
+      p.repos
+        .filter((path) => catalog.repos.some((r) => r.path === path))
+        .map((path) =>
+          actionRow(
+            path.split("/").pop(),
+            "Git、PR 和 Issue",
+            "repo",
+            path,
+            "⌘",
+          ),
+        )
+        .join("") +
+      link("产品链接", p.url) +
+      region("关联工作", rows(linked, "暂无关联任务")) +
+      btn("编辑产品档案", "editproduct", p.name),
+  );
+}
+function productForm(name) {
+  const p = productList().find((x) => x.name === name) || { repos: [] };
+  showEditor(
+    name ? "编辑产品档案" : "新建产品档案",
+    field("产品名", "title", "text", p.name) +
+      field("定位", "body", "area", p.summary) +
+      field("产品形态", "shape", "text", p.shape, false) +
+      field("蓝图", "blueprint", "area", p.blueprint, false) +
+      field("下一步", "nextStep", "text", p.nextStep, false) +
+      field("仓库目录 · 每行一个", "repos", "area", p.repos.join("\n"), false) +
+      field("产品链接", "path", "url", p.url, false),
+    async (f) => {
+      if (p.name && f.title !== p.name) throw Error("已登记产品请保留原名称");
+      await api("product.save", {
+        ...f,
+        id: p.record?.id,
+        revision: p.record?.revision,
+        repos: f.repos
+          .split("\n")
+          .map((x) => x.trim())
+          .filter(Boolean),
+      });
+      await refresh(true);
+      showProduct(f.title);
+    },
+  );
+}
+function library() {
+  const groups = Map.groupBy
+    ? Map.groupBy(catalog.resources, (x) => x.category)
+    : catalog.resources.reduce(
+        (m, x) => m.set(x.category, [...(m.get(x.category) || []), x]),
+        new Map(),
+      );
+  return (
+    heading("资料库", btn("＋ 资源", "newresource", "", "secondary")) +
+    [...groups]
+      .map(([k, docs]) =>
+        region(
+          k,
+          docs
+            .map((g) => actionRow(g.title, g.path, "guide", g.path, "▧"))
+            .join(""),
+        ),
+      )
+      .join("") +
+    region("我的资源", rows(byState("resource"), "暂无自建资源")) +
+    `<details class="region"><summary>仓库目录 · ${catalog.repos.length}</summary>${catalog.repos.map((r) => actionRow(r.name, r.path, "repo", r.path, "⌘")).join("")}</details><details class="region"><summary>指挥中心事项 · ${catalog.legacy.length}</summary>${catalog.legacy.map((x) => section(x.title, x.next || x.state)).join("")}</details>`
+  );
+}
+function markSelection() {
+  const trail = sideView ? [...sideTrail, sideView] : [];
+  for (const row of $main.querySelectorAll("[data-act]")) {
+    const selected = trail.some(
+      (v) => v.a === row.dataset.act && v.arg === row.dataset.arg,
+    );
+    row.classList.toggle("selected", selected);
+    if (selected) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+  }
+}
+function render() {
+  const capture = $("#capture-form");
+  if (capture) draftText = capture.querySelector("textarea").value;
+  const active = document.activeElement,
+    wasTyping = active?.id === "capture-text",
+    cursor = wasTyping ? [active.selectionStart, active.selectionEnd] : null;
+  navigation();
+  $main.innerHTML =
+    page === "today"
+      ? dashboard()
+      : page === "products"
+        ? productPage()
+        : library();
+  if (capture && page === "today") $("#capture-form").replaceWith(capture);
+  if (page === "products") renderCatalog();
+  renderOverview();
+  markSelection();
+  if (wasTyping && $("#capture-text")) {
+    $("#capture-text").focus({ preventScroll: true });
+    $("#capture-text").setSelectionRange(...cursor);
+  }
+}
+function showAgent(name) {
+  current = "";
+  const a = agentActivity().find((x) => x.name === name);
+  const bound = byState("agent").find((r) => r.title === name);
+  const host = bound?.url ? "linked" : defaultHost(name);
+  openDetail(
+    modalHead(name === "coordinator" ? "主 Agent" : name, "Agent 对话") +
+      `<div class="section"><label for="agent-note">消息</label><textarea id="agent-note" placeholder="讨论什么？"></textarea><label for="agent-host">对话宿主</label><select id="agent-host">${[...(bound?.url ? [["linked", "已关联对话"]] : []), ["codex", "Codex 桌面端"], ["claude", "Claude"], ["chatgpt", "ChatGPT"], ["gemini", "Gemini"]].map(([key, label]) => `<option value="${key}" ${key === host ? "selected" : ""}>${label}</option>`).join("")}</select><div class="actions">${btn("打开对话 ↗", "chat", name, "primary")}${btn("关联对话", "bindagent", name, "text-btn")}</div></div>` +
+      (a
+        ? region("正在执行", rows(a.ongoing, "未领取任务")) +
+          region(
+            "最近工作",
+            a.events
+              .slice(0, 10)
+              .map((h) =>
+                actionRow(
+                  h.task.title,
+                  (eventNames[h.action] || h.action) + " · " + stamp(h.at),
+                  "show",
+                  h.task.id,
+                  "·",
+                ),
+              )
+              .join("") || quiet("暂无记录"),
+          )
+        : ""),
+  );
+}
+function defaultHost(name) {
+  const n = name.toLowerCase();
+  return n.includes("claude")
+    ? "claude"
+    : n.includes("gemini")
+      ? "gemini"
+      : "codex";
+}
+function showSkills() {
+  current = "";
+  openDetail(
+    modalHead("Codex Skills", "安装位置") +
+      skillStates
+        .map(
+          (s) =>
+            `<div class="skill-item"><h3>${esc(s.name)}</h3><p>${esc(s.scope ? (s.matches ? "已安装" : "已安装 · 版本不同") + " · " + s.scope : "未安装")}</p>${s.path ? `<small>${esc(s.path)}</small>` : btn("安装到当前工作区", "install", s.name)}</div>`,
+        )
+        .join(""),
+  );
+}
+async function deskAction(a, arg) {
+  switch (a) {
+    case "product":
+      showProduct(arg);
+      return true;
+    case "editproduct":
+      productForm(arg);
+      return true;
+    case "agent":
+      showAgent(arg);
+      return true;
+    case "registeragent":
+    case "bindagent": {
+      const bound = byState("agent").find((r) => r.title === arg);
+      showEditor(
+        a === "registeragent" ? "添加 Agent" : "关联现有对话",
+        (a === "registeragent" ? field("名称", "actor") : "") +
+          field("对话链接", "path", "text", bound?.url || "", false),
+        async (f) => {
+          const actor = f.actor?.trim() || arg;
+          await api("agent.bind", {
+            actor,
+            path: f.path,
+            revision: bound?.revision || 0,
+          });
+          await refresh(true);
+          sideView = { a: "agent", arg: actor };
+          showAgent(actor);
+        },
+      );
+      return true;
+    }
+
+    case "chat": {
+      const inAgentPanel =
+        !detail.hidden && sideView?.a === "agent" && sideView.arg === arg;
+      const bound = byState("agent").find((r) => r.title === arg)?.url;
+      const host = inAgentPanel
+        ? $("#agent-host").value
+        : bound
+          ? "linked"
+          : defaultHost(arg);
+      const taskContext =
+        !detail.hidden && sideView?.a === "show" ? current : undefined;
+      const message = inAgentPanel
+        ? $("#agent-note").value
+        : taskContext
+          ? ""
+          : $("#capture-text")?.value || "";
+      const result = await api("agent.open", {
+        actor: arg,
+        state: host,
+        note: message,
+        id: taskContext,
+      });
+      toast(
+        result.copied
+          ? "已复制上下文，请在对话中粘贴"
+          : host === "linked"
+            ? "已打开关联对话"
+            : "已打开 Codex 对话草稿",
+      );
+      return true;
+    }
+    case "skills":
+      skillStates = await api("skills.status");
+      showSkills();
+      return true;
+    case "install":
+      skillStates = await api("skills.install", { title: arg });
+      renderOverview();
+      showSkills();
+      toast("已安装到当前工作区");
+      return true;
+    case "toggle": {
+      const r = records.find((x) => x.id === arg);
+      await api("todo.set", {
+        id: arg,
+        state: r.state === "completed" ? "todo" : "completed",
+        revision: r.revision,
+      });
+      await refresh();
+      return true;
+    }
+  }
+  return false;
+}
+function sideVisibility(show) {
+  detail.hidden = show !== "detail";
+  editor.hidden = show !== "editor";
+  $("#overview").hidden = Boolean(show);
+  document.body.classList.toggle("reading", Boolean(show));
+}
+function closeSide() {
+  sideEpoch++;
+  if (!editor.hidden && sideView) {
+    sideVisibility("detail");
+    return;
+  }
+  current = "";
+  sideView = null;
+  sideTrail = [];
+  sideVisibility("");
+  renderOverview();
+}
+document.addEventListener("input", (e) => {
+  if (e.target.id === "capture-text") draftText = e.target.value;
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "capture-kind") captureKind = e.target.value;
+  if (e.target.id === "queue-filter") {
+    scopeFilter = e.target.value;
+    render();
+  }
+});
+async function captureSubmit(form) {
+  const b = form.querySelector("button[type=submit]");
+  if (b.disabled) return;
+  b.disabled = true;
+  try {
+    const input = $("#capture-text"),
+      body = input.value.trim();
+    if (!body) return;
+    await api(captureKind === "todo" ? "todo.add" : "inbox.add", { body });
+    if (input.value.trim() === body) {
+      draftText = "";
+      input.value = "";
+    }
+    await refresh(true);
+    $("#capture-text")?.focus();
+    toast(captureKind === "todo" ? "已加入待办" : "已记下");
+  } catch (e) {
+    fail(e);
+  } finally {
+    b.disabled = false;
+  }
+}
+async function boot() {
+  try {
+    [catalog, skillStates] = await Promise.all([
+      api("catalog"),
+      api("skills.status"),
+    ]);
+    await refresh(true);
+  } catch (e) {
+    $main.innerHTML =
+      heading("工作区暂不可用") + section("读取失败", e.message);
+  }
+}
+boot();

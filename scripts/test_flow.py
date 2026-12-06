@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Exercise the compiled CLI, multiple real workers, imports, and transfer."""
+
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import zipfile
+
+CLI = Path(__file__).resolve().parents[1] / "build/workdeck"
+
+
+class Flow(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.data = self.base / "data"
+        self.cli("init")
+
+    def cli(self, *args, ok=True, dest=None):
+        p = subprocess.run(
+            [CLI, "--dir", dest or self.data, *args], text=True, capture_output=True
+        )
+        if not ok:
+            self.assertNotEqual(p.returncode, 0, args)
+            return p.stderr
+        self.assertEqual(p.returncode, 0, p.stderr)
+        try:
+            return json.loads(p.stdout)
+        except ValueError:
+            return p.stdout.strip()
+
+    def add(self, *extra):
+        return self.cli(
+            "add",
+            "--title",
+            "交付",
+            "--body",
+            "目标",
+            "--criterion",
+            "验证构建",
+            *extra,
+        )["id"]
+
+    def test_plan_gate_rework_and_independent_verification(self):
+        task = self.add("--review", "--assignee", "worker")
+
+        def act(cmd, actor, *args, ok=True):
+            return self.cli(cmd, task, "--actor", actor, *args, ok=ok)
+
+        act("ready", "human")
+        self.assertEqual([], self.cli("next", "--agent", "other"))
+        act("claim", "other", ok=False)
+        act("claim", "worker")
+        act("check", "worker", "--index", "1", ok=False)
+        act("plan", "worker", "--note", "验收 CLI")
+        act("approve", "worker", ok=False)
+        act("approve", "human")
+        act("claim", "worker")
+        act("check", "other", "--index", "1", ok=False)
+        act("report", "worker", "--note", "完成", ok=False)
+        act("check", "worker", "--index", "1")
+        act("report", "worker", "--note", "完成", ok=False)
+        report = ("--note", "完成", "--evidence", "用例通过", "--steps", "打开工作台")
+        act("report", "worker", *report)
+        child = act("delegate", "human")
+        self.assertEqual(child["id"], act("delegate", "human")["id"])
+        self.cli("claim", child["id"], "--actor", "worker", ok=False)
+        self.cli("claim", child["id"], "--actor", "qa")
+        act("accept", "worker", ok=False)
+        act("reopen", "human", "--note", "体验入口须修改")
+        act("claim", "worker")
+        act("check", "worker", "--index", "1")
+        act("report", "worker", *report)
+        self.assertNotEqual(child["id"], act("delegate", "human")["id"])
+        self.assertEqual("done", act("accept", "human")["state"])
+
+    def test_concurrent_claim(self):
+        t = self.add()
+        self.cli("ready", t, "--actor", "human")
+
+        def claim(i):
+            return subprocess.run(
+                [CLI, "--dir", self.data, "claim", t, "--actor", str(i)],
+                capture_output=True,
+            ).returncode
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            codes = list(pool.map(claim, range(24)))
+        self.assertEqual(1, codes.count(0))
+        task = self.cli("show", t)
+        self.assertEqual("doing", task["state"])
+        self.assertEqual(1, sum(e["action"] == "claim" for e in task["history"]))
+
+    def test_pack_dedup_retry_recovery_and_export(self):
+        idea = self.cli("inbox", "add", "--body", "先保留我的原话")["id"]
+        pack = self.base / "pack.json"
+        proposal = {
+            "title": "整理事项",
+            "body": "范围",
+            "criteria": ["可核验"],
+            "priority": "P2",
+        }
+        pack.write_text(json.dumps({"idea": idea, "tasks": [proposal]}))
+        self.assertEqual(
+            "create", self.cli("inbox", "preview", idea, "--file", pack)[0]["mode"]
+        )
+        self.cli("inbox", "apply", idea, "--file", pack)
+        self.assertEqual(
+            "exists", self.cli("inbox", "apply", idea, "--file", pack)[0]["mode"]
+        )
+        t = self.cli("list")[0]["id"]
+        other = self.cli("inbox", "add", "--body", "再提一次")["id"]
+        pack.write_text(json.dumps({"idea": other, "tasks": [proposal]}))
+        self.assertEqual(
+            "link", self.cli("inbox", "apply", other, "--file", pack)[0]["mode"]
+        )
+        self.assertEqual({idea, other}, set(self.cli("show", t)["source"]))
+        self.cli("ready", t, "--actor", "human")
+        active = self.cli("claim", t, "--actor", "worker")
+        # Emulate interruption after journal fsync, before record rename.
+        (self.data / ".workdeck-pending.json").write_text(json.dumps([active]))
+        self.assertEqual("doing", self.cli("show", t)["state"])
+        self.assertFalse((self.data / ".workdeck-pending.json").exists())
+        (self.data / ".env").write_text("fixture only")
+        archive = self.base / "copy.zip"
+        self.cli("export", "--path", archive)
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(4, len(z.namelist()))
+            self.assertNotIn(".env", z.namelist())
+        dest = self.base / "copy"
+        self.cli("init", dest=dest)
+        self.assertEqual(
+            3, self.cli("import", "--path", archive, dest=dest)["restored"]
+        )
+        restored = self.cli("show", t, dest=dest)
+        self.assertEqual("blocked", restored["state"])
+        self.assertFalse(restored.get("owner"))
+        self.cli("import", "--path", archive, dest=dest, ok=False)
+
+    def test_invalid_pack_is_atomic_and_stale_ui_fails(self):
+        idea = self.cli("inbox", "add", "--body", "原文")["id"]
+        pack = self.base / "bad.json"
+        pack.write_text(
+            json.dumps(
+                {
+                    "idea": idea,
+                    "tasks": [
+                        {"title": "A", "body": "B", "criteria": ["C"]},
+                        {"title": "错"},
+                    ],
+                }
+            )
+        )
+        self.cli("inbox", "apply", idea, "--file", pack, ok=False)
+        self.assertEqual([], self.cli("list"))
+        self.assertEqual("inbox", self.cli("show", idea)["state"])
+        t = self.add("--priority", "P4", "--assignee", "agent")
+        self.cli("update", t, "--priority", "P4", "--actor", "human")
+        self.assertEqual("agent", self.cli("show", t)["assignee"])
+        self.cli("ready", t, "--revision", "1", "--actor", "human", ok=False)
+        self.cli("ready", t, "--actor", "human")
+        self.assertEqual([], self.cli("next", "--actor", "agent"))
+        self.assertEqual(t, self.cli("next", "--actor", "agent", "--idle")[0]["id"])
+
+    def test_storage_boundaries(self):
+        name = self.base / "personal/notes"
+        self.cli("init", dest=name, ok=False)
+        self.assertFalse(name.exists())
+        trash = self.base / "invalid.zip"
+        with zipfile.ZipFile(trash, "w") as z:
+            z.writestr("../intruder", "outside")
+        self.cli("import", "--path", trash, ok=False)
+        self.assertFalse((self.base / "intruder").exists())
+        outside = self.base / "outside"
+        outside.mkdir()
+        (self.data / "tasks").rmdir()
+        (self.data / "tasks").symlink_to(outside)
+        self.cli("brief", ok=False)
+        self.assertEqual([], list(outside.iterdir()))
+
+    def test_git_sync_private_fixture(self):
+        def git(*args, cwd=None):
+            subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+        remote = self.base / "upstream.git"
+        git("init", "--bare", "-b", "main", remote)
+        git("init", "-b", "main", self.data)
+        git("remote", "add", "origin", remote, cwd=self.data)
+        self.add()
+        self.cli("sync", "pull", ok=False)
+        git("add", ".", cwd=self.data)
+        git(
+            "-c",
+            "user.name=WorkDeck Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "fixture",
+            cwd=self.data,
+        )
+        git("push", "-u", "origin", "main", cwd=self.data)
+        peer = self.base / "peer"
+        git("clone", remote, peer)
+        self.cli("inbox", "add", "--body", "另一台机器的想法", dest=peer)
+        git("add", ".", cwd=peer)
+        git(
+            "-c",
+            "user.name=WorkDeck Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "handoff",
+            cwd=peer,
+        )
+        self.cli("sync", "push", dest=peer)
+        self.cli("sync", "pull")
+        self.assertEqual(1, len(self.cli("inbox", "list")))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

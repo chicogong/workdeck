@@ -1,0 +1,127 @@
+package main
+
+import (
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSkillInstallIsScopedAndLeavesExistingFilesIntact(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	if e := initDir(dir); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := installSkill(dir, roles[0]); e != nil {
+		t.Fatal(e)
+	}
+	status := skillStatus(dir)
+	if status[0].Scope != "当前工作区" || !status[0].Matches || status[1].Scope != "" {
+		t.Fatal(status)
+	}
+	if _, e := installSkill(dir, roles[0]); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(status[0].Path, []byte("existing local version"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := installSkill(dir, roles[0]); e == nil {
+		t.Fatal("overwrote existing skill")
+	}
+	if b, _ := os.ReadFile(status[0].Path); string(b) != "existing local version" {
+		t.Fatal(string(b))
+	}
+	files, _ := os.ReadDir(home)
+	if len(files) != 0 {
+		t.Fatal("installer changed user scope")
+	}
+}
+
+func TestHandoffAndPortableTodo(t *testing.T) {
+	dir := t.TempDir()
+	if e := initDir(dir); e != nil {
+		t.Fatal(e)
+	}
+	run := func(in Input) Record {
+		t.Helper()
+		out, e := dispatch(dir, dir, in)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return out.(Record)
+	}
+	todo := run(Input{Action: "todo.add", Proposal: Proposal{Body: "验收工作台"}})
+	run(Input{Action: "todo.set", ID: todo.ID, State: "completed", Revision: todo.Revision})
+	if _, e := dispatch(dir, dir, Input{Action: "claim", ID: todo.ID, Actor: "worker"}); e == nil {
+		t.Fatal("personal todo used as agent task")
+	}
+	target := "https://claude.ai/chat/12345-abc"
+	run(Input{Action: "agent.bind", Actor: "designer", Path: target})
+	h, e := handoff(dir, Input{Actor: "designer", State: "linked", ID: todo.ID})
+	if e != nil || h.URL != target || !h.Copy || !strings.Contains(h.Prompt, todo.Title) {
+		t.Fatal(h, e)
+	}
+	h, e = handoff(dir, Input{Actor: "coordinator", ID: todo.ID, Note: "a&b ? 你好"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	u, e := url.Parse(h.URL)
+	if e != nil || u.Scheme != "codex" || u.Host != "threads" || u.Path != "/new" || u.Query().Get("path") != dir || !strings.Contains(u.Query().Get("prompt"), "a&b ? 你好") {
+		t.Fatal(h, e)
+	}
+	if _, e = dispatch(dir, dir, Input{Action: "agent.bind", Actor: "bad", Path: "https://claude.ai.example/chat/id"}); e == nil {
+		t.Fatal("accepted unknown chat host")
+	}
+	zip := filepath.Join(t.TempDir(), "data.zip")
+	_, e = withStore(dir, func(s *Store) (any, error) { return s.export(zip) })
+	if e != nil {
+		t.Fatal(e)
+	}
+	restored := t.TempDir()
+	if e = initDir(restored); e != nil {
+		t.Fatal(e)
+	}
+	_, e = withStore(restored, func(s *Store) (any, error) { return s.restore(zip) })
+	if e != nil {
+		t.Fatal(e)
+	}
+	out, e := dispatch(restored, dir, Input{Action: "show", ID: todo.ID})
+	if e != nil || out.(Record).State != "completed" {
+		t.Fatal(out, e)
+	}
+}
+
+func TestProductDocsJoinSnapshotWithoutReplacingPositioning(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, body string) {
+		t.Helper()
+		p := filepath.Join(root, path)
+		if e := os.MkdirAll(filepath.Dir(p), 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(p, []byte(body), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write("workspace/workspace-repos.tsv", "products/desk\thttps://github.com/example/desk.git\tmanaged\tproducts\n")
+	write("products/README.md", "| `desk/` | Desk（桌面） | 本地桌面工作区 |\n")
+	write("workspace/team/strategy/PORTFOLIO.md", "> 当前快照 2026-09-12\n## 当前组合\n| Desk | 录入 | Jane | 验证 | 完成体验 |\n")
+	write("products/desk/ROADMAP.md", "# 路线图\n")
+	c := catalog(root)
+	for _, p := range c.Products {
+		if p.Repo == "products/desk" {
+			if p.Summary != "本地桌面工作区" || p.Stage != "验证" || p.AsOf != "2026-09-12" || p.Guide != "products/desk/ROADMAP.md" {
+				t.Fatal(p)
+			}
+			if _, e := resource(root, p.Guide); e != nil {
+				t.Fatal(e)
+			}
+			return
+		}
+	}
+	t.Fatal("missing product")
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>WorkDeck · 工作区</title>
+    <link rel="icon" href="/mark.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/markdown.js"></script>
+    <script defer src="/app.js"></script>
+    <script defer src="/workspace.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="/mark.png" width="36" height="36" alt="" />WorkDeck
+      </div>
+      <nav id="nav" aria-label="主导航"></nav>
+      <button id="search-button" aria-label="搜索工作区">
+        搜索 <kbd>⌘ K</kbd>
+      </button>
+    </header>
+    <div class="layout">
+      <main id="main" tabindex="-1"></main>
+      <aside id="rail" aria-label="工作区侧栏">
+        <div id="overview"></div>
+        <section id="detail" hidden><div id="detail-content"></div></section>
+        <section id="editor" hidden><div id="editor-content"></div></section>
+      </aside>
+    </div>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>
