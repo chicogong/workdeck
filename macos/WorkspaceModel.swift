@@ -15,6 +15,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let order: Int?
   let product, priority, owner, assignee, plan, report, evidence, steps, issues, planBy,
     reportBy: String?
+  let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
   let repos, source: [String]?
   let checks: [WorkCheck]?
@@ -102,7 +103,10 @@ struct TrayRow: Equatable {
   var state = ""
   var revision = 0
 }
-enum DeskArea: String, CaseIterable {
+enum DeskArea: String {
+  static let workspaceAreas: [Self] = [.tray, .products, .library]
+  case agent = "协作"
+  case settings = "工作区设置"
   case tray = "工作托盘"
   case products = "产品"
   case library = "资料库"
@@ -115,8 +119,13 @@ struct AgentInfo: Identifiable {
 
 @MainActor final class WorkspaceModel: ObservableObject {
   let api: WorkspaceAPI
-  let directory: URL
-  @Published var records: [WorkRecord] = []
+  let root, directory: URL
+  let chooseRoot: () -> Void
+  @Published private(set) var agentName = "coordinator"
+  @Published private(set) var records: [WorkRecord] = [] {
+    didSet { agents = agentActivity() }
+  }
+  private(set) var agents: [AgentInfo] = []
   @Published var catalog = DirectoryInfo()
   @Published var skills: [SkillInfo] = []
   @Published var area: DeskArea = .tray
@@ -132,9 +141,11 @@ struct AgentInfo: Identifiable {
   @Published var captureFocus = 0
   private var fetchSerial = 0
   private var messageSerial = 0
-  init(endpoint: URL, directory: URL) {
+  init(endpoint: URL, location: WorkspaceLocation, chooseRoot: @escaping () -> Void) {
     api = WorkspaceAPI(endpoint: endpoint)
-    self.directory = directory
+    directory = URL(fileURLWithPath: location.data)
+    root = URL(fileURLWithPath: location.root)
+    self.chooseRoot = chooseRoot
   }
 
   var recentDeliveryCount: Int {
@@ -165,7 +176,7 @@ struct AgentInfo: Identifiable {
     }
     return result
   }
-  var agents: [AgentInfo] {
+  private func agentActivity() -> [AgentInfo] {
     var entries: [String: AgentInfo] = [:]
     for r in records where r.state == "agent" { entries[r.title] = AgentInfo(id: r.title) }
     for r in records where r.isTask {
@@ -229,6 +240,29 @@ struct AgentInfo: Identifiable {
       result.append(contentsOf: visible)
     }
     switch area {
+    case .settings:
+      return [
+        TrayRow(id: "paths", title: "目录位置", subtitle: root.path, symbol: "folder"),
+        TrayRow(id: "skills", title: "Skill 安装状态", subtitle: "", symbol: "puzzlepiece.extension"),
+      ].filter { matches($0.title + " " + $0.subtitle) }
+    case .agent:
+      if agentName == "coordinator" {
+        group("ideas", "待整理想法", records.filter { $0.state == "inbox" }.map(workRow))
+        group("backlog", "待安排", records.filter { $0.state == "backlog" }.map(workRow))
+        group(
+          "review", "待我确认", records.filter { ["review", "verify"].contains($0.state) }.map(workRow))
+      } else {
+        let worker = agents.first { $0.id == agentName }
+        let pending = records.filter { $0.state == "ready" && $0.assignee == agentName }
+        let active = worker?.active ?? []
+        group("active", "正在执行", active.map(workRow))
+        group("assigned", "已指派", pending.map(workRow))
+        var seen = Set((pending + active).map(\.id))
+        let recent = (worker?.recent ?? []).compactMap {
+          seen.insert($0.0.id).inserted ? $0.0 : nil
+        }
+        group("recent", "最近工作", recent.map(workRow))
+      }
     case .tray:
       group(
         "review", "待我确认", records.filter { ["review", "verify"].contains($0.state) }.map(workRow))
@@ -284,6 +318,10 @@ struct AgentInfo: Identifiable {
     }
     return result
   }
+  func showAgent(_ name: String) {
+    agentName = name
+    navigate(.agent)
+  }
   func navigate(_ a: DeskArea) {
     area = a
     search = ""
@@ -292,13 +330,16 @@ struct AgentInfo: Identifiable {
     chooseFirst()
   }
   func chooseFirst() {
+    if area == .agent && selected == nil { return }
     let all = rows().filter { !$0.section }
     if !all.contains(where: { $0.id == selected }), selected != all.first?.id {
-      selected = all.first?.id
+      selected = area == .agent ? nil : all.first?.id
     }
   }
   func reveal(_ record: WorkRecord) {
-    if record.state == "product" {
+    if area == .agent && rows().contains(where: { $0.id == record.id }) {
+      select(record.id)
+    } else if record.state == "product" {
       navigate(.products)
       selected = "product:" + record.title
     } else if record.state == "resource" {
@@ -326,10 +367,8 @@ struct AgentInfo: Identifiable {
   }
   func load() async {
     do {
-      async let directory = api.get(DirectoryInfo.self, "catalog")
-      async let installed = api.get([SkillInfo].self, "skills.status")
-      catalog = try await directory
-      skills = try await installed
+      catalog = try await api.get(DirectoryInfo.self, "catalog")
+      chooseFirst()
     } catch { notify(error.localizedDescription) }
     await refresh()
   }
@@ -339,8 +378,10 @@ struct AgentInfo: Identifiable {
     do {
       let data = try await api.get(Brief.self, "brief")
       guard serial == fetchSerial else { return }
-      if records != data.records { records = data.records }
-      chooseFirst()
+      if records != data.records {
+        records = data.records
+        chooseFirst()
+      }
     } catch { if serial == fetchSerial { notify(error.localizedDescription) } }
   }
   func mutate(
@@ -349,12 +390,13 @@ struct AgentInfo: Identifiable {
   ) {
     guard !busy else { return }
     busy = true
+    let initialArea = area
     Task {
       defer { busy = false }
       do {
         let row = try await api.get(WorkRecord.self, action, fields)
         await refresh()
-        if selectResult {
+        if selectResult && area == initialArea {
           search = ""
           selected = row.id
           route = nil

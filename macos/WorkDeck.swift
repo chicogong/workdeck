@@ -1,13 +1,16 @@
 import AppKit
 import SwiftUI
 
+struct WorkspaceLocation: Decodable {
+  let root, data: String
+}
+
 @MainActor final class Desktop: NSObject, NSApplicationDelegate {
   private var window: NSWindow!
   private var desk: DeskWindow?
   private var startRequest = 0
   private var worker: Process?
   private var parentPipe: Pipe?
-  private var workspace: URL?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     window = NSWindow(
@@ -24,14 +27,21 @@ import SwiftUI
     window.makeKeyAndOrderFront(nil)
     makeMenus()
     NSApp.activate(ignoringOtherApps: true)
-    let configured =
-      ProcessInfo.processInfo.environment["WORKDECK_HOME"]
-      ?? UserDefaults.standard.string(forKey: "workspace")
-    let initial =
-      configured.map { URL(fileURLWithPath: $0) }
-      ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("WorkDeck/Workspace")
-    start(initial)
+    do {
+      let env = ProcessInfo.processInfo.environment
+      let support = FileManager.default.urls(
+        for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(
+          "WorkDeck")
+      let old = UserDefaults.standard.string(forKey: "workspace")
+      if env["WORKDECK_HOME"] == nil, env["WORKDECK_CATALOG"] == nil,
+        !FileManager.default.fileExists(atPath: support.appendingPathComponent("root.json").path),
+        let old, old != support.appendingPathComponent("Workspace").path
+      {
+        try openRoot(URL(fileURLWithPath: old))
+      } else {
+        start(try location(["workspace.paths"]))
+      }
+    } catch { errorMessage(error.localizedDescription) }
   }
 
   private func makeMenus() {
@@ -44,6 +54,7 @@ import SwiftUI
       return result
     }
     let app = menu("WorkDeck")
+    app.addItem(withTitle: "工作区设置…", action: #selector(settings), keyEquivalent: ",").target = self
     app.addItem(
       withTitle: "退出 WorkDeck", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     let file = menu("文件")
@@ -87,17 +98,27 @@ import SwiftUI
     panel.canChooseFiles = false
     panel.canCreateDirectories = true
     panel.prompt = "打开工作区"
-    if panel.runModal() == .OK, let url = panel.url { start(url) }
+    panel.directoryURL = desk?.model.root
+    if panel.runModal() == .OK, let url = panel.url {
+      do { try openRoot(url) } catch { errorMessage(error.localizedDescription) }
+    }
   }
+  private func openRoot(_ url: URL) throws {
+    start(try location(["workspace.use", "--path", url.path]))
+  }
+  @objc private func settings() { desk?.model.navigate(.settings) }
   @objc private func addAgent() { desk?.model.panel("registeragent") }
   @objc private func toggleSource() { desk?.toggleSidebar(nil) }
   @objc private func newIdea() { desk?.newIdea() }
   @objc private func findItems() { desk?.findItems() }
   @objc private func reveal() {
-    if let workspace { NSWorkspace.shared.open(workspace) }
+    if let root = desk?.model.root { NSWorkspace.shared.open(root) }
   }
 
-  private func runCLI(_ args: [String]) throws {
+  private func location(_ args: [String]) throws -> WorkspaceLocation {
+    try JSONDecoder().decode(WorkspaceLocation.self, from: runCLI(args))
+  }
+  @discardableResult private func runCLI(_ args: [String]) throws -> Data {
     guard let cli = Bundle.main.url(forAuxiliaryExecutable: "workdeck-cli") else {
       throw NSError(domain: "WorkDeck", code: 1, userInfo: [NSLocalizedDescriptionKey: "找不到内置 CLI"])
     }
@@ -105,7 +126,7 @@ import SwiftUI
     let errorPipe = Pipe()
     p.executableURL = cli
     p.arguments = args
-    p.standardOutput = FileHandle.nullDevice
+    p.standardOutput = errorPipe
     p.standardError = errorPipe
     try p.run()
     let diagnostic = errorPipe.fileHandleForReading.readDataToEndOfFile()
@@ -115,10 +136,11 @@ import SwiftUI
         domain: "WorkDeck", code: Int(p.terminationStatus),
         userInfo: [NSLocalizedDescriptionKey: String(decoding: diagnostic, as: UTF8.self)])
     }
+    return diagnostic
   }
 
   @objc private func exportBackup() {
-    guard let workspace else { return }
+    guard let workspace = desk?.model.directory else { return }
     let panel = NSSavePanel()
     panel.nameFieldStringValue =
       "WorkDeck-" + ISO8601DateFormatter().string(from: Date()).prefix(10) + ".zip"
@@ -143,11 +165,11 @@ import SwiftUI
     do {
       try runCLI(["--dir", dest.path, "init"])
       try runCLI(["--dir", dest.path, "import", "--path", zip.path])
-      start(dest)
+      try openRoot(dest)
     } catch { errorMessage(error.localizedDescription) }
   }
 
-  private func start(_ url: URL) {
+  private func start(_ location: WorkspaceLocation) {
     startRequest += 1
     let request = startRequest
     guard let cli = Bundle.main.url(forAuxiliaryExecutable: "workdeck-cli") else {
@@ -156,7 +178,9 @@ import SwiftUI
     }
     let child = Process()
     child.executableURL = cli
-    child.arguments = ["serve", "--parent", "--dir", url.path]
+    child.arguments = [
+      "serve", "--parent", "--dir", location.data, "--catalog-root", location.root,
+    ]
     var env = ProcessInfo.processInfo.environment
     env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin"
     child.environment = env
@@ -192,12 +216,10 @@ import SwiftUI
         self.stop()
         self.worker = child
         self.parentPipe = input
-        self.workspace = url
-        let desk = DeskWindow(model: WorkspaceModel(endpoint: endpoint, directory: url))
+        let desk = DeskWindow(
+          model: WorkspaceModel(
+            endpoint: endpoint, location: location, chooseRoot: self.chooseWorkspace))
         self.desk = desk
-        if ProcessInfo.processInfo.environment["WORKDECK_HOME"] == nil {
-          UserDefaults.standard.set(url.path, forKey: "workspace")
-        }
         desk.attach(to: self.window)
       }
     }

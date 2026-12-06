@@ -30,6 +30,7 @@ type Event struct {
 	Note   string `json:"note,omitempty"`
 }
 type Record struct {
+	LastPoll         string   `json:"lastPoll,omitempty"`
 	Order            int      `json:"order,omitempty"`
 	Shape            string   `json:"shape,omitempty"`
 	Blueprint        string   `json:"blueprint,omitempty"`
@@ -234,10 +235,6 @@ const manifest = "WorkDeck/1\n"
 
 var fm = "workdeck.version"
 
-func defaultDir() string {
-	base, _ := os.UserConfigDir()
-	return filepath.Join(base, "WorkDeck", "Workspace")
-}
 func validateLocation(path string) error {
 	p, e := filepath.Abs(path)
 	if e != nil {
@@ -266,8 +263,19 @@ func validateLocation(path string) error {
 	}
 	return nil
 }
+func validateDataDir(dir string) error {
+	if filepath.Base(dir) == ".workdeck" {
+		if st, err := os.Lstat(dir); err == nil && !st.IsDir() {
+			return fmt.Errorf("数据目录不能重定向到其他位置：%s", dir)
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return validateLocation(dir)
+}
+
 func initDir(dir string) error {
-	if err := validateLocation(dir); err != nil {
+	if err := validateDataDir(dir); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -330,7 +338,11 @@ type Store struct {
 }
 
 func withStore(dir string, f func(*Store) (any, error)) (any, error) {
-	if e := validateLocation(dir); e != nil {
+	return readStore(dir, decode, f)
+}
+
+func readStore(dir string, parse func([]byte) (Record, error), f func(*Store) (any, error)) (any, error) {
+	if e := validateDataDir(dir); e != nil {
 		return nil, e
 	}
 	if e := regular(dir, fm); e != nil {
@@ -383,7 +395,7 @@ func withStore(dir string, f func(*Store) (any, error)) (any, error) {
 			if e != nil {
 				return nil, e
 			}
-			r, e := decode(b)
+			r, e := parse(b)
 			if e != nil {
 				return nil, fmt.Errorf("%s: %w", p, e)
 			}
@@ -457,15 +469,6 @@ func (s *Store) list() []Record {
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated > out[j].Updated })
-	return out
-}
-func textLines(s string) []string {
-	var out []string
-	for _, l := range strings.Split(s, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-		}
-	}
 	return out
 }
 func readLines(path string) ([]string, error) {

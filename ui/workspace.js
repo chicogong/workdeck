@@ -1,6 +1,7 @@
 "use strict";
 const names = { today: "工作台", products: "产品", resources: "资料库" };
-let skillStates = [],
+let selectedAgent = "",
+  skillStates = [],
   draftText = "",
   captureKind = "inbox",
   scopeFilter = "active";
@@ -52,7 +53,7 @@ function agentRows() {
             a.ongoing[0] ||
             last?.task ||
             tasks().find((t) => t.assignee === a.name);
-        return `<button class="person" data-act="agent" data-arg="${esc(a.name)}">${avatar(a.name)}<span class="grow"><strong>${esc(a.name)}</strong><small>${esc(a.ongoing.length ? "执行中 · " + a.ongoing.length + " 项" : last ? (eventNames[last.action] || last.action) + " · " + stamp(last.at) : "已指派")}</small>${task ? `<span class="workname">${esc(task.title + (last?.action === "progress" && last.task.id === task.id ? " · " + last.note : ""))}</span>` : ""}</span><span class="arrow">›</span></button>`;
+        return `<button class="person" data-act="agent" data-arg="${esc(a.name)}">${avatar(a.name)}<span class="grow"><strong>${esc(a.name)}</strong><small>${esc(a.ongoing.length ? "执行中 · " + a.ongoing.length + " 项" : last ? (eventNames[last.action] || last.action) + " · " + stamp(last.at) : task ? "已指派" : "当前未领取任务")}</small>${task ? `<span class="workname">${esc(task.title + (last?.action === "progress" && last.task.id === task.id ? " · " + last.note : ""))}</span>` : ""}</span><span class="arrow">›</span></button>`;
       })
       .join("") || quiet("暂无领取或交付记录")
   );
@@ -313,6 +314,7 @@ function productForm(name) {
           .map((x) => x.trim())
           .filter(Boolean),
       });
+      if (nativePanel) return;
       await refresh(true);
       showProduct(f.title);
     },
@@ -360,7 +362,9 @@ function render() {
     cursor = wasTyping ? [active.selectionStart, active.selectionEnd] : null;
   navigation();
   $main.innerHTML =
-    page === "today"
+    page === "agent"
+      ? agentPage(selectedAgent)
+      : page === "today"
       ? dashboard()
       : page === "products"
         ? productPage()
@@ -380,32 +384,34 @@ function render() {
     $("#capture-text").setSelectionRange(...cursor);
   }
 }
+function agentPage(name) {
+  if (name === "coordinator")
+    return heading("主 Agent") + region("待整理想法", rows(byState("inbox"))) +
+      region("待安排", rows(byState("backlog"))) + region("待我确认", rows(byState("review", "verify")));
+  const activity = agentActivity().find((a) => a.name === name);
+  const active = activity?.ongoing || [];
+  const pending = tasks().filter((r) => r.assignee === name && r.state === "ready");
+  const seen = new Set([...active, ...pending].map((r) => r.id));
+  const recent = (activity?.events || []).flatMap(({task}) => {
+    if (seen.has(task.id)) return [];
+    seen.add(task.id);
+    return [task];
+  });
+  return heading(name) + region("正在执行", rows(active, "当前未领取任务")) +
+    region("已指派", rows(pending)) + region("最近工作", rows(recent));
+}
 function showAgent(name) {
   current = "";
-  const a = agentActivity().find((x) => x.name === name);
+  selectedAgent = name;
+  page = "agent";
+  sideTrail = [];
+  render();
   const bound = byState("agent").find((r) => r.title === name);
   const host = bound?.url ? "linked" : defaultHost(name);
   openDetail(
     modalHead(name === "coordinator" ? "主 Agent" : name, "Agent 对话") +
       `<div class="section"><label for="agent-note">消息</label><textarea id="agent-note" placeholder="讨论什么？"></textarea><label for="agent-host">对话宿主</label><select id="agent-host">${[...(bound?.url ? [["linked", "已关联对话"]] : []), ["codex", "Codex 桌面端"], ["claude", "Claude"], ["chatgpt", "ChatGPT"], ["gemini", "Gemini"]].map(([key, label]) => `<option value="${key}" ${key === host ? "selected" : ""}>${label}</option>`).join("")}</select><div class="actions">${btn("打开对话 ↗", "chat", name, "primary")}${btn("关联对话", "bindagent", name, "text-btn")}</div></div>` +
-      (a
-        ? region("正在执行", rows(a.ongoing, "未领取任务")) +
-          region(
-            "最近工作",
-            a.events
-              .slice(0, 10)
-              .map((h) =>
-                actionRow(
-                  h.task.title,
-                  (eventNames[h.action] || h.action) + " · " + stamp(h.at),
-                  "show",
-                  h.task.id,
-                  "·",
-                ),
-              )
-              .join("") || quiet("暂无记录"),
-          )
-        : ""),
+      (name === "coordinator" ? "" : section("上次检查任务池", bound?.lastPoll ? stamp(bound.lastPoll) : "尚无检查记录")),
   );
 }
 function defaultHost(name) {
@@ -453,6 +459,7 @@ async function deskAction(a, arg) {
             path: f.path,
             revision: bound?.revision || 0,
           });
+          if (nativePanel) return;
           await refresh(true);
           sideView = { a: "agent", arg: actor };
           showAgent(actor);
@@ -571,18 +578,23 @@ async function captureSubmit(form) {
 }
 async function boot() {
   try {
-    [catalog, skillStates] = await Promise.all([
-      api("catalog"),
-      api("skills.status"),
-    ]);
-    await refresh(true);
-    if (nativePanel) {
-      const args = new URLSearchParams(location.search),
-        action = args.get("panel"),
-        id = args.get("arg") || "";
-      current = id;
-      await dispatch(action, id, null);
+    if (!nativePanel) {
+      [catalog, skillStates] = await Promise.all([api("catalog"), api("skills.status")]);
+      await refresh(true);
+      return;
     }
+    const args = new URLSearchParams(location.search), action = args.get("panel"), id = args.get("arg") || "";
+    if (["editproduct", "repo"].includes(action)) {
+      const [directory, brief] = await Promise.all([api("catalog"), api("brief")]);
+      catalog = directory;
+      records = brief.records;
+    } else if (action === "bindagent" || action === "registeragent") {
+      records = (await api("brief")).records;
+    } else if (["reopen", "delegate", "edit", "reclaim"].includes(action)) {
+      records = [await api("show", {id})];
+    }
+    current = id;
+    await dispatch(action, id, null);
   } catch (e) {
     if (nativePanel) {
       openDetail(section("打开失败", e.message));

@@ -159,7 +159,14 @@ func (s *Store) run(in Input) (any, error) {
 	in.Note = strings.TrimSpace(in.Note)
 	in.Actor = strings.TrimSpace(in.Actor)
 	switch in.Action {
-	case "brief", "list", "inbox.list", "search", "next":
+	case "poll":
+		return s.poll(in)
+	case "next":
+		if in.Actor == "" {
+			return nil, errors.New("查询领取队列需要 --actor")
+		}
+		return s.queue(in), nil
+	case "brief", "list", "inbox.list", "search":
 		records := s.list()
 		out := []Record{}
 		counts := map[string]int{}
@@ -171,7 +178,7 @@ func (s *Store) run(in Input) (any, error) {
 			if in.Action == "inbox.list" && folder(r.ID) != "inbox" {
 				continue
 			}
-			if (in.Action == "list" || in.Action == "next") && folder(r.ID) != "tasks" {
+			if in.Action == "list" && folder(r.ID) != "tasks" {
 				continue
 			}
 			if in.State != "" && r.State != in.State {
@@ -186,24 +193,10 @@ func (s *Store) run(in Input) (any, error) {
 					continue
 				}
 			}
-			if in.Action == "next" && (r.State != "ready" || !eligible(r, in.Actor) || (!in.Idle && r.Priority == "P4")) {
-				continue
-			}
 			out = append(out, r)
 		}
 		if in.Action == "brief" {
 			return map[string]any{"counts": counts, "records": records, "workspace": s.Dir, "version": strings.TrimSpace(releaseVersion)}, nil
-		}
-		if in.Action == "next" {
-			if in.Actor == "" {
-				return nil, errors.New("查询领取队列需要 --actor")
-			}
-			sort.SliceStable(out, func(i, j int) bool {
-				if out[i].Priority == out[j].Priority {
-					return out[i].Created < out[j].Created
-				}
-				return out[i].Priority < out[j].Priority
-			})
 		}
 		return out, nil
 	case "agent.bind":
@@ -398,8 +391,7 @@ func (s *Store) run(in Input) (any, error) {
 		if !eligible(r, in.Actor) {
 			return nil, errors.New("此任务与领取人不匹配")
 		}
-		r.Owner = in.Actor
-		r.State = "doing"
+		r.take(in.Actor)
 	case "reclaim":
 		if e = need("doing"); e != nil {
 			return nil, e
@@ -545,4 +537,30 @@ func who(s string) string {
 }
 func eligible(r Record, actor string) bool {
 	return (r.Assignee == "" || r.Assignee == actor) && (r.Exclude == "" || r.Exclude != actor)
+}
+
+func (r *Record) take(actor string) {
+	r.Owner = actor
+	r.State = "doing"
+}
+
+func (s *Store) queue(in Input) []Record {
+	out := []Record{}
+	for _, r := range s.Records {
+		if r.State == "ready" && eligible(r, in.Actor) && (in.Idle || r.Priority != "P4") &&
+			(in.Product == "" || strings.EqualFold(r.Product, in.Product)) && (in.State == "" || in.State == r.State) {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Priority != b.Priority {
+			return a.Priority < b.Priority
+		}
+		if a.Created != b.Created {
+			return a.Created < b.Created
+		}
+		return a.ID < b.ID
+	})
+	return out
 }

@@ -49,13 +49,6 @@ var guides = []Resource{
 	{"开发工作台", "workspace/team/operations/WORKBENCH.md", "工作看板"}, {"产品组合", "workspace/team/strategy/PORTFOLIO.md", "产品蓝图"}, {"产品蓝图入口", "product-center/README.md", "产品蓝图"}, {"产品矩阵", "aimake/README.md", "产品蓝图"}, {"云资源台账", "workspace/team/operations/CLOUD_RESOURCES_2026-12-04.md", "基础设施"}, {"域名台账", "workspace/team/operations/DOMAINS.md", "基础设施"}, {"Vercel 资产", "workspace/team/operations/VERCEL_ASSET_REGISTER.md", "基础设施"}, {"代码托管站点", "workspace/team/operations/GITHUB_PAGES.md", "基础设施"}, {"指挥中心状态快照", "command-center/reports/current-status.md", "工作看板"}, {"跨仓交接", "command-center/HANDOFF.md", "工作看板"},
 }
 
-func defaultCatalog() string {
-	if p := os.Getenv("WORKDECK_CATALOG"); p != "" {
-		return p
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Github")
-}
 func safeMember(root, rel string) (string, error) {
 	if !filepath.IsLocal(rel) || rel == "." {
 		return "", errors.New("目录指针无效")
@@ -179,14 +172,15 @@ func resource(root, path string) (any, error) {
 	if path == blueprintPath {
 		return map[string]string{"title": "WorkDeck 产品蓝图", "body": workdeckBlueprint}, nil
 	}
-	for _, g := range catalog(root).Resources {
+	resources := catalog(root).Resources
+	for _, g := range resources {
 		if g.Path == path {
 			p, e := safeMember(root, path)
 			if e != nil {
 				return nil, e
 			}
 			b, e := os.ReadFile(p)
-			return map[string]string{"title": g.Title, "body": string(b)}, e
+			return map[string]any{"title": g.Title, "body": string(b), "resources": resources}, e
 		}
 	}
 	return nil, errors.New("未知资源")
