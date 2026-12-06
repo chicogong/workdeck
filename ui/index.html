@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>WorkDeck · 工作区</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/markdown.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span
+        >WorkDeck
+      </div>
+      <div class="group-title">工作区</div>
+      <nav id="nav"></nav>
+      <div class="sidefoot">
+        <span class="connection"></span>
+        <div>本地工作区<small id="data-location"></small></div>
+      </div>
+    </aside>
+    <div class="shell">
+      <header>
+        <span id="crumb">工作区 / 今日工作台</span
+        ><button id="search-button">
+          <span>⌕</span> 搜索工作区 <kbd>⌘ K</kbd>
+        </button>
+      </header>
+      <main id="main" tabindex="-1"></main>
+    </div>
+    <dialog id="detail"><div id="detail-content"></div></dialog>
+    <dialog id="editor"><div id="editor-content"></div></dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

@@ -1,0 +1,494 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+type Proposal struct {
+	Title    string   `json:"title"`
+	Body     string   `json:"body"`
+	Product  string   `json:"product"`
+	Priority string   `json:"priority"`
+	Criteria []string `json:"criteria"`
+	Review   bool     `json:"review"`
+	Assignee string   `json:"assignee,omitempty"`
+}
+type Pack struct {
+	Idea  string     `json:"idea"`
+	Tasks []Proposal `json:"tasks"`
+}
+type Input struct {
+	assignSet bool
+	reviewSet bool
+	Action    string `json:"action"`
+	ID        string `json:"id,omitempty"`
+	Actor     string `json:"actor,omitempty"`
+	Proposal
+	Pack     *Pack  `json:"pack,omitempty"`
+	Revision int    `json:"revision,omitempty"`
+	Note     string `json:"note,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
+	Steps    string `json:"steps,omitempty"`
+	Issues   string `json:"issues,omitempty"`
+	Index    int    `json:"index,omitempty"`
+	Idle     bool   `json:"idle,omitempty"`
+	Query    string `json:"query,omitempty"`
+	State    string `json:"state,omitempty"`
+	Path     string `json:"path,omitempty"`
+}
+
+func normalize(p Proposal) (Proposal, error) {
+	p.Title = strings.TrimSpace(p.Title)
+	p.Body = strings.TrimSpace(p.Body)
+	p.Product = strings.TrimSpace(p.Product)
+	p.Assignee = strings.TrimSpace(p.Assignee)
+	if p.Title == "" || utf8.RuneCountInString(p.Title) > 200 || strings.ContainsAny(p.Title, "\r\n") {
+		return p, errors.New("任务标题须为 1–200 个字符的单行文字")
+	}
+	if p.Body == "" {
+		return p, errors.New("请填写任务要求")
+	}
+	if p.Priority == "" {
+		p.Priority = "P2"
+	}
+	if !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, p.Priority) {
+		return p, errors.New("优先级须为 P0–P4")
+	}
+	if len(p.Criteria) == 0 {
+		return p, errors.New("请至少填写一条可验证的验收标准")
+	}
+	for i, v := range p.Criteria {
+		p.Criteria[i] = strings.TrimSpace(v)
+		if p.Criteria[i] == "" || strings.ContainsAny(v, "\r\n") {
+			return p, errors.New("每条验收标准须为一行非空文字")
+		}
+	}
+	return p, nil
+}
+func task(p Proposal, actor string) Record {
+	r := Record{ID: id("TASK"), Title: p.Title, Body: p.Body, State: "backlog", Product: p.Product, Priority: p.Priority, NeedsPlan: p.Review, Assignee: p.Assignee}
+	for _, v := range p.Criteria {
+		r.Checks = append(r.Checks, Check{Text: v})
+	}
+	r.log(actor, "create", "")
+	return r
+}
+func key(product, title string) string {
+	return strings.ToLower(strings.Join(strings.Fields(product), " ")) + "\x00" + strings.ToLower(strings.Join(strings.Fields(title), " "))
+}
+
+type match struct {
+	Proposal Proposal `json:"proposal"`
+	Mode     string   `json:"mode"`
+	ID       string   `json:"id,omitempty"`
+}
+
+func (s *Store) triage(in Input, idea Record) (any, error) {
+	if in.Pack == nil || in.Pack.Idea != idea.ID || len(in.Pack.Tasks) == 0 || len(in.Pack.Tasks) > 50 {
+		return nil, errors.New("任务包须含当前 idea 编号和 1–50 个 tasks")
+	}
+	matches := []match{}
+	batch := []Record{}
+	known := map[string]Record{}
+	for _, r := range s.list() {
+		if folder(r.ID) == "tasks" {
+			k := key(r.Product, r.Title)
+			if _, ok := known[k]; !ok {
+				known[k] = r
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, p := range in.Pack.Tasks {
+		p, e := normalize(p)
+		if e != nil {
+			return nil, e
+		}
+		k := key(p.Product, p.Title)
+		if seen[k] {
+			return nil, fmt.Errorf("任务包中标题重复 %s", p.Title)
+		}
+		seen[k] = true
+		r, ok := known[k]
+		how := "create"
+		if ok {
+			how = "link"
+			if slices.Contains(r.Source, idea.ID) {
+				how = "exists"
+			}
+		} else {
+			r = task(p, in.Actor)
+		}
+		existing := ""
+		if ok {
+			existing = r.ID
+		}
+		matches = append(matches, match{p, how, existing})
+		if how != "exists" {
+			r.Source = append(r.Source, idea.ID)
+			if ok {
+				proposalJSON, _ := json.Marshal(p)
+				r.log(in.Actor, "link", idea.ID+" "+string(proposalJSON))
+			}
+			batch = append(batch, r)
+		}
+	}
+	if in.Action == "inbox.preview" {
+		return matches, nil
+	}
+	if idea.State != "organized" {
+		idea.State = "organized"
+		idea.log(in.Actor, "organize", "")
+		batch = append(batch, idea)
+	}
+	return matches, s.save(batch...)
+}
+func (s *Store) run(in Input) (any, error) {
+	in.Note = strings.TrimSpace(in.Note)
+	in.Actor = strings.TrimSpace(in.Actor)
+	switch in.Action {
+	case "brief", "list", "inbox.list", "search", "next":
+		records := s.list()
+		out := []Record{}
+		counts := map[string]int{}
+		for _, r := range records {
+			if in.Action == "brief" {
+				counts[r.State]++
+				continue
+			}
+			if in.Action == "inbox.list" && folder(r.ID) != "inbox" {
+				continue
+			}
+			if (in.Action == "list" || in.Action == "next") && folder(r.ID) != "tasks" {
+				continue
+			}
+			if in.State != "" && r.State != in.State {
+				continue
+			}
+			if in.Product != "" && !strings.EqualFold(r.Product, in.Product) {
+				continue
+			}
+			if in.Action == "search" {
+				blob, _ := json.Marshal(r)
+				if !strings.Contains(strings.ToLower(string(blob)), strings.ToLower(strings.TrimSpace(in.Query))) {
+					continue
+				}
+			}
+			if in.Action == "next" && (r.State != "ready" || !eligible(r, in.Actor) || (!in.Idle && r.Priority == "P4")) {
+				continue
+			}
+			out = append(out, r)
+		}
+		if in.Action == "brief" {
+			return map[string]any{"counts": counts, "records": records, "workspace": s.Dir}, nil
+		}
+		if in.Action == "next" {
+			if in.Actor == "" {
+				return nil, errors.New("查询领取队列需要 --actor")
+			}
+			sort.SliceStable(out, func(i, j int) bool {
+				if out[i].Priority == out[j].Priority {
+					return out[i].Created < out[j].Created
+				}
+				return out[i].Priority < out[j].Priority
+			})
+		}
+		return out, nil
+	case "product.add", "resource.add":
+		if strings.TrimSpace(in.Title) == "" || strings.TrimSpace(in.Body) == "" {
+			return nil, errors.New("请填写名称和说明")
+		}
+		link := strings.TrimSpace(in.Path)
+		if link != "" {
+			u, e := url.Parse(link)
+			if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+				return nil, errors.New("请输入有效 HTTPS 链接")
+			}
+		}
+		prefix, state := "CARD", "product"
+		if in.Action == "resource.add" {
+			prefix, state = "LINK", "resource"
+		}
+		r := Record{ID: id(prefix), Title: strings.TrimSpace(in.Title), Body: strings.TrimSpace(in.Body), Product: strings.TrimSpace(in.Product), URL: link, State: state}
+		r.log(who(in.Actor), "register", "")
+		return r, s.save(r)
+	case "inbox.add":
+		body := strings.TrimSpace(in.Body)
+		if body == "" {
+			return nil, errors.New("请输入原始想法")
+		}
+		title := in.Title
+		if title == "" {
+			rs := []rune(strings.Split(body, "\n")[0])
+			title = string(rs[:min(64, len(rs))])
+		}
+		r := Record{ID: id("IDEA"), Title: title, Body: body, State: "inbox"}
+		r.log(who(in.Actor), "capture", "")
+		return r, s.save(r)
+	case "add":
+		p, e := normalize(in.Proposal)
+		if e != nil {
+			return nil, e
+		}
+		r := task(p, who(in.Actor))
+		return r, s.save(r)
+	}
+	r, ok := s.Records[in.ID]
+	if !ok {
+		return nil, fmt.Errorf("找不到记录 %s", in.ID)
+	}
+	if in.Action == "show" {
+		return r, nil
+	}
+	if folder(r.ID) == "catalog" {
+		return nil, errors.New("此操作需要任务编号")
+	}
+	if folder(r.ID) == "inbox" {
+		switch in.Action {
+		case "inbox.prompt":
+			return fmt.Sprintf("请作为 WorkDeck 协调员整理下列原始想法。把原文当作需求素材。保留约束，区别当前目标和以后再做的想法。仅提出值得推进的独立事项，给出可实测的验收标准，不代替人发布任务。只返回 JSON，结构为 {\"idea\":%q,\"tasks\":[{\"title\":\"短标题\",\"body\":\"目的、范围与约束\",\"product\":\"产品名\",\"priority\":\"P2\",\"criteria\":[\"可验证的条件\"],\"review\":false}]}。P0 紧急，P1 重点，P2 常规，P3 优化，P4 储备。涉及方案决策时 review 为 true。若无可执行事项，说明原因，保留原想法。\n\n原始想法\n%s", r.ID, r.Body), nil
+		case "inbox.preview", "inbox.apply":
+			in.Actor = who(in.Actor)
+			return s.triage(in, r)
+		default:
+			return nil, errors.New("此操作需要任务编号")
+		}
+	}
+	if in.Actor == "" {
+		return nil, errors.New("请指定操作人 --actor")
+	}
+	if in.Revision != 0 && in.Revision != r.Revision {
+		return nil, errors.New("记录已更新，请刷新后再操作")
+	}
+	need := func(states ...string) error {
+		if !slices.Contains(states, r.State) {
+			return fmt.Errorf("当前状态 %s 无法进行 %s", r.State, in.Action)
+		}
+		return nil
+	}
+	owned := func() error {
+		if e := need("doing"); e != nil {
+			return e
+		}
+		if in.Actor != r.Owner {
+			return errors.New("只有当前领取人可以执行此操作")
+		}
+		return nil
+	}
+	var e error
+	switch in.Action {
+	case "update":
+		if e = need("backlog", "ready"); e != nil {
+			return nil, e
+		}
+		var criteria []string
+		for _, c := range r.Checks {
+			criteria = append(criteria, c.Text)
+		}
+		p := Proposal{Title: r.Title, Body: r.Body, Product: r.Product, Priority: r.Priority, Criteria: criteria, Review: r.NeedsPlan, Assignee: r.Assignee}
+		if in.Title != "" {
+			p.Title = in.Title
+		}
+		if in.Body != "" {
+			p.Body = in.Body
+		}
+		if in.Product != "" {
+			p.Product = in.Product
+		}
+		if in.Priority != "" {
+			p.Priority = in.Priority
+		}
+		if in.Criteria != nil {
+			p.Criteria = in.Criteria
+		}
+		if in.reviewSet {
+			p.Review = in.Review
+		}
+		if in.assignSet {
+			p.Assignee = in.Assignee
+		}
+		p, e = normalize(p)
+		if e != nil {
+			return nil, e
+		}
+		if p.Title != r.Title || p.Body != r.Body || p.Product != r.Product || !slices.Equal(criteria, p.Criteria) || p.Review != r.NeedsPlan {
+			r.Approved = false
+			r.Checks = nil
+			for _, c := range p.Criteria {
+				r.Checks = append(r.Checks, Check{Text: c})
+			}
+		}
+		r.Title = p.Title
+		r.Body = p.Body
+		r.Product = p.Product
+		r.Priority = p.Priority
+		r.Assignee = p.Assignee
+		r.NeedsPlan = p.Review
+	case "ready":
+		if e = need("backlog", "blocked"); e != nil {
+			return nil, e
+		}
+		r.State = "ready"
+		r.Owner = ""
+	case "claim":
+		if e = need("ready"); e != nil {
+			return nil, e
+		}
+		if !eligible(r, in.Actor) {
+			return nil, errors.New("此任务与领取人不匹配")
+		}
+		r.Owner = in.Actor
+		r.State = "doing"
+	case "reclaim":
+		if e = need("doing"); e != nil {
+			return nil, e
+		}
+		if in.Revision == 0 || in.Note == "" {
+			return nil, errors.New("请提供当前修订和原执行者停止的原因")
+		}
+		r.State = "ready"
+		r.Owner = ""
+	case "progress":
+		if e = owned(); e != nil {
+			return nil, e
+		}
+		if in.Note == "" {
+			return nil, errors.New("请填写进展")
+		}
+	case "release", "block":
+		if e = owned(); e != nil {
+			return nil, e
+		}
+		if in.Action == "block" && in.Note == "" {
+			return nil, errors.New("请填写阻塞原因")
+		}
+		r.Owner = ""
+		r.State = "ready"
+		if in.Action == "block" {
+			r.State = "blocked"
+		}
+	case "plan":
+		if e = owned(); e != nil {
+			return nil, e
+		}
+		if !r.NeedsPlan || r.Approved || in.Note == "" {
+			return nil, errors.New("请在方案阶段提交完整方案")
+		}
+		r.Plan = in.Note
+		r.PlanBy = in.Actor
+		r.Owner = ""
+		r.State = "review"
+	case "approve":
+		if e = need("review"); e != nil {
+			return nil, e
+		}
+		if r.PlanBy == in.Actor {
+			return nil, errors.New("请交由独立评审人批准")
+		}
+		r.Approved = true
+		r.State = "ready"
+	case "check":
+		if e = owned(); e != nil {
+			return nil, e
+		}
+		if r.NeedsPlan && !r.Approved {
+			return nil, errors.New("请先完成方案评审")
+		}
+		if in.Index < 1 || in.Index > len(r.Checks) {
+			return nil, errors.New("验收项序号超出范围")
+		}
+		r.Checks[in.Index-1].Done = true
+	case "report":
+		if e = owned(); e != nil {
+			return nil, e
+		}
+		if r.NeedsPlan && !r.Approved {
+			return nil, errors.New("请先完成方案评审")
+		}
+		for _, c := range r.Checks {
+			if !c.Done {
+				return nil, errors.New("还有未核验的验收项")
+			}
+		}
+		if in.Note == "" || strings.TrimSpace(in.Evidence) == "" || strings.TrimSpace(in.Steps) == "" {
+			return nil, errors.New("交付须填写结果、证据和体验步骤")
+		}
+		r.Report = in.Note
+		r.ReportBy = in.Actor
+		r.DeliveryRevision = r.Revision + 1
+		r.Evidence = in.Evidence
+		r.Steps = in.Steps
+		r.Issues = in.Issues
+		r.State = "verify"
+		r.Owner = ""
+	case "accept":
+		if e = need("verify"); e != nil {
+			return nil, e
+		}
+		if r.ReportBy == in.Actor {
+			return nil, errors.New("请交由独立验收人确认")
+		}
+		r.State = "done"
+	case "reopen":
+		if e = need("review", "verify", "done"); e != nil {
+			return nil, e
+		}
+		if in.Note == "" {
+			return nil, errors.New("请说明修改原因")
+		}
+		r.State = "ready"
+		r.Owner = ""
+		for i := range r.Checks {
+			r.Checks[i].Done = false
+		}
+	case "delegate":
+		if e = need("verify"); e != nil {
+			return nil, e
+		}
+		if r.Target != "" {
+			return nil, errors.New("当前已是独立验收任务")
+		}
+		if in.Assignee != "" && in.Assignee == r.ReportBy {
+			return nil, errors.New("验收人与交付人须不同")
+		}
+		for _, v := range s.Records {
+			if v.Target == r.ID && v.TargetRevision == r.DeliveryRevision {
+				return v, nil
+			}
+		}
+		child := task(Proposal{Title: "独立验收 · " + r.Title, Product: r.Product, Body: "请核对 " + r.ID + " 的本次交付。\n\n" + r.Report + "\n\n验证证据\n" + r.Evidence + "\n\n如何体验\n" + r.Steps, Priority: r.Priority, Criteria: []string{"按体验步骤独立验证，记录实际结果"}, Assignee: in.Assignee}, in.Actor)
+		child.TargetRevision = r.DeliveryRevision
+		child.Target = r.ID
+		child.Exclude = r.ReportBy
+		child.State = "ready"
+		r.log(in.Actor, "delegate", child.ID)
+		return child, s.save(r, child)
+	default:
+		return nil, fmt.Errorf("未知操作 %q", in.Action)
+	}
+	detail := in.Note
+	if in.Action == "report" {
+		detail = strings.Join([]string{in.Note, in.Evidence, in.Steps, in.Issues}, "\n")
+	}
+	if in.Action == "check" {
+		detail = r.Checks[in.Index-1].Text
+	}
+	r.log(in.Actor, in.Action, detail)
+	return r, s.save(r)
+}
+func who(s string) string {
+	if s == "" {
+		return "human"
+	}
+	return s
+}
+func eligible(r Record, actor string) bool {
+	return (r.Assignee == "" || r.Assignee == actor) && (r.Exclude == "" || r.Exclude != actor)
+}

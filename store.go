@@ -1,0 +1,468 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Check struct {
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+}
+type Event struct {
+	At     string `json:"at"`
+	Actor  string `json:"actor"`
+	Action string `json:"action"`
+	Note   string `json:"note,omitempty"`
+}
+type Record struct {
+	URL              string   `json:"url,omitempty"`
+	ID               string   `json:"id"`
+	Title            string   `json:"title"`
+	State            string   `json:"state"`
+	Created          string   `json:"created"`
+	Updated          string   `json:"updated"`
+	Revision         int      `json:"revision"`
+	Product          string   `json:"product,omitempty"`
+	Priority         string   `json:"priority,omitempty"`
+	Source           []string `json:"source,omitempty"`
+	Assignee         string   `json:"assignee,omitempty"`
+	Owner            string   `json:"owner,omitempty"`
+	NeedsPlan        bool     `json:"review,omitempty"`
+	Approved         bool     `json:"approved,omitempty"`
+	PlanBy           string   `json:"planBy,omitempty"`
+	ReportBy         string   `json:"reportBy,omitempty"`
+	DeliveryRevision int      `json:"deliveryRevision,omitempty"`
+	TargetRevision   int      `json:"targetRevision,omitempty"`
+	Target           string   `json:"target,omitempty"`
+	Exclude          string   `json:"exclude,omitempty"`
+	History          []Event  `json:"history,omitempty"`
+	Body             string   `json:"body"`
+	Checks           []Check  `json:"checks,omitempty"`
+	Plan             string   `json:"plan,omitempty"`
+	Report           string   `json:"report,omitempty"`
+	Evidence         string   `json:"evidence,omitempty"`
+	Steps            string   `json:"steps,omitempty"`
+	Issues           string   `json:"issues,omitempty"`
+}
+
+var idPattern = regexp.MustCompile("^(IDEA|TASK|CARD|LINK)-[0-9a-f]{16}$")
+
+func id(prefix string) string {
+	var b [8]byte
+	if _, e := rand.Read(b[:]); e != nil {
+		panic(e)
+	}
+	return fmt.Sprintf("%s-%x", prefix, b)
+}
+func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+func folder(id string) string {
+	if strings.HasPrefix(id, "CARD-") || strings.HasPrefix(id, "LINK-") {
+		return "catalog"
+	}
+	if strings.HasPrefix(id, "IDEA-") {
+		return "inbox"
+	}
+	return "tasks"
+}
+func filename(r Record) string { return filepath.Join(folder(r.ID), r.ID+".md") }
+func (r *Record) log(actor, action, note string) {
+	r.Updated = now()
+	if r.Created == "" {
+		r.Created = r.Updated
+	}
+	r.Revision++
+	r.History = append(r.History, Event{r.Updated, actor, action, note})
+}
+
+const marker = "<!-- workdeck:"
+
+var sections = []string{"body", "checks", "plan", "report", "evidence", "steps", "issues"}
+var labels = []string{"需求或原始想法", "验收清单", "实施方案", "交付结果", "验证证据", "如何体验", "遗留问题"}
+
+func encode(r Record) ([]byte, error) {
+	fields := map[string]any{}
+	raw, e := json.Marshal(r)
+	if e != nil {
+		return nil, e
+	}
+	if e = json.Unmarshal(raw, &fields); e != nil {
+		return nil, e
+	}
+	for _, k := range sections {
+		delete(fields, k)
+	}
+	h, e := yaml.Marshal(fields)
+	if e != nil {
+		return nil, e
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "---\n%s---\n\n", h)
+	var checks []string
+	for _, c := range r.Checks {
+		mark := " "
+		if c.Done {
+			mark = "x"
+		}
+		checks = append(checks, "- ["+mark+"] "+c.Text)
+	}
+	content := []string{r.Body, strings.Join(checks, "\n"), r.Plan, r.Report, r.Evidence, r.Steps, r.Issues}
+	for i, s := range content {
+		if s != "" {
+			if strings.Contains(s, marker) {
+				return nil, errors.New("正文含有保留的 WorkDeck 段落标记")
+			}
+			fmt.Fprintf(&b, "%s%s -->\n## %s\n\n%s\n\n", marker, sections[i], labels[i], s)
+		}
+	}
+	return []byte(b.String()), nil
+}
+func decode(data []byte) (Record, error) {
+	var r Record
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	header, body, ok := strings.Cut(string(data), "\n---\n")
+	if !ok || !strings.HasPrefix(header, "---\n") {
+		return r, errors.New("Markdown 文件头无效")
+	}
+	// JSON tags define the wire and disk field names.
+	var m map[string]any
+	if e := yaml.Unmarshal([]byte(header[4:]), &m); e != nil {
+		return r, e
+	}
+	j, e := json.Marshal(m)
+	if e != nil {
+		return r, e
+	}
+	if e = json.Unmarshal(j, &r); e != nil {
+		return r, e
+	}
+	dest := map[string]*string{"body": &r.Body, "plan": &r.Plan, "report": &r.Report, "evidence": &r.Evidence, "steps": &r.Steps, "issues": &r.Issues}
+	seen := map[string]bool{}
+	for _, chunk := range strings.Split(body, marker) {
+		if strings.TrimSpace(chunk) == "" {
+			continue
+		}
+		key, v, ok := strings.Cut(chunk, " -->\n")
+		if !ok || seen[key] {
+			return r, errors.New("Markdown 段落标记无效")
+		}
+		seen[key] = true
+		_, v, ok = strings.Cut(v, "\n")
+		if !ok {
+			return r, errors.New("缺少段落标题")
+		}
+		v = strings.TrimSpace(v)
+		if key == "checks" {
+			for _, line := range strings.Split(v, "\n") {
+				if !(strings.HasPrefix(line, "- [ ] ") || strings.HasPrefix(line, "- [x] ")) {
+					return r, errors.New("验收清单须使用 Markdown 复选框")
+				}
+				r.Checks = append(r.Checks, Check{line[6:], line[3] == 'x'})
+			}
+		} else if p := dest[key]; p != nil {
+			*p = v
+		} else {
+			return r, fmt.Errorf("未知段落 %q", key)
+		}
+	}
+	if !idPattern.MatchString(r.ID) || r.Revision < 1 || r.Title == "" || r.Body == "" {
+		return r, errors.New("记录缺少有效编号、修订、标题或正文")
+	}
+	switch folder(r.ID) {
+	case "tasks":
+		if !slices.Contains([]string{"backlog", "ready", "doing", "review", "verify", "done", "blocked"}, r.State) || !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, r.Priority) || len(r.Checks) == 0 {
+			return r, errors.New("任务状态、优先级或验收清单无效")
+		}
+		if (r.State == "doing") != (r.Owner != "") {
+			return r, errors.New("任务领取状态与执行人不一致")
+		}
+		if r.State == "review" && (!r.NeedsPlan || r.Plan == "" || r.PlanBy == "") {
+			return r, errors.New("缺少待评审方案")
+		}
+		if r.State == "done" || r.State == "verify" {
+			if r.ReportBy == "" || r.Report == "" || r.Steps == "" || r.Evidence == "" || (r.NeedsPlan && !r.Approved) {
+				return r, errors.New("交付记录缺少报告、评审或证据")
+			}
+			for _, c := range r.Checks {
+				if !c.Done {
+					return r, errors.New("已交付任务仍有未核验的验收项")
+				}
+			}
+		}
+	case "inbox":
+		if r.State != "inbox" && r.State != "organized" {
+			return r, errors.New("想法状态无效")
+		}
+	case "catalog":
+		if (strings.HasPrefix(r.ID, "CARD-") && r.State != "product") || (strings.HasPrefix(r.ID, "LINK-") && r.State != "resource") {
+			return r, errors.New("目录记录类型无效")
+		}
+	}
+	return r, nil
+}
+
+const manifest = "WorkDeck/1\n"
+
+var fm = "workdeck.version"
+
+func defaultDir() string {
+	base, _ := os.UserConfigDir()
+	return filepath.Join(base, "WorkDeck", "Workspace")
+}
+func validateLocation(path string) error {
+	p, e := filepath.Abs(path)
+	if e != nil {
+		return e
+	}
+	if strings.Contains(strings.ToLower(filepath.ToSlash(p))+"/", "/personal/notes/") {
+		return errors.New("此目录属于受保护的笔记域")
+	}
+	for cur := p; ; cur = filepath.Dir(cur) {
+		info, err := os.Lstat(cur)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			real, err := filepath.EvalSymlinks(cur)
+			if err != nil {
+				return err
+			}
+			if real != cur {
+				tail, _ := filepath.Rel(cur, p)
+				return validateLocation(filepath.Join(real, tail))
+			}
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if filepath.Dir(cur) == cur {
+			break
+		}
+	}
+	return nil
+}
+func initDir(dir string) error {
+	if err := validateLocation(dir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if e := regular(dir, fm); e != nil {
+		return e
+	}
+	if b, e := os.ReadFile(filepath.Join(dir, fm)); e == nil && string(b) == manifest {
+		return nil
+	}
+	entries, e := os.ReadDir(dir)
+	if e != nil {
+		return e
+	}
+	for _, x := range entries {
+		if x.Name() != ".git" && x.Name() != ".gitignore" && x.Name() != ".DS_Store" {
+			return errors.New("请选择空目录或已有的 WorkDeck 工作区")
+		}
+	}
+	return atomicWrite(dir, fm, []byte(manifest))
+}
+func atomicWrite(dir, name string, b []byte) error {
+	tmp, e := os.CreateTemp(dir, ".workdeck-write-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(tmp.Name())
+	if _, e = tmp.Write(b); e == nil {
+		e = tmp.Sync()
+	}
+	ce := tmp.Close()
+	if e != nil {
+		return e
+	}
+	if ce != nil {
+		return ce
+	}
+	return os.Rename(tmp.Name(), filepath.Join(dir, name))
+}
+
+// Managed paths never traverse symlinks; an explicit workspace holds only WorkDeck records.
+func regular(dir, name string) error {
+	st, e := os.Lstat(filepath.Join(dir, name))
+	if os.IsNotExist(e) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("工作区文件类型无效 %s", name)
+	}
+	return nil
+}
+
+type Store struct {
+	Dir     string
+	Records map[string]Record
+}
+
+func withStore(dir string, f func(*Store) (any, error)) (any, error) {
+	if e := validateLocation(dir); e != nil {
+		return nil, e
+	}
+	if e := regular(dir, fm); e != nil {
+		return nil, e
+	}
+	b, e := os.ReadFile(filepath.Join(dir, fm))
+	if e != nil || string(b) != manifest {
+		return nil, errors.New("请先运行 workdeck init 初始化数据目录")
+	}
+	// Lock the directory inode. Git and exports never see a lock file.
+	fd, e := os.Open(dir)
+	if e != nil {
+		return nil, e
+	}
+	defer fd.Close()
+	if e = syscall.Flock(int(fd.Fd()), syscall.LOCK_EX); e != nil {
+		return nil, e
+	}
+	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
+	s := &Store{dir, map[string]Record{}}
+	for _, d := range []string{"inbox", "tasks", "catalog"} {
+		p := filepath.Join(dir, d)
+		st, e := os.Lstat(p)
+		if os.IsNotExist(e) {
+			e = os.Mkdir(p, 0700)
+		} else if e == nil && !st.IsDir() {
+			return nil, fmt.Errorf("工作区子目录无效 %s", d)
+		}
+		if e != nil {
+			return nil, e
+		}
+	}
+	if e = s.recover(); e != nil {
+		return nil, e
+	}
+	for _, d := range []string{"inbox", "tasks", "catalog"} {
+		entries, e := os.ReadDir(filepath.Join(dir, d))
+		if e != nil {
+			return nil, e
+		}
+		for _, x := range entries {
+			if filepath.Ext(x.Name()) != ".md" {
+				continue
+			}
+			p := filepath.Join(d, x.Name())
+			if e = regular(dir, p); e != nil {
+				return nil, e
+			}
+			b, e := os.ReadFile(filepath.Join(dir, p))
+			if e != nil {
+				return nil, e
+			}
+			r, e := decode(b)
+			if e != nil {
+				return nil, fmt.Errorf("%s: %w", p, e)
+			}
+			if p != filename(r) {
+				return nil, fmt.Errorf("记录编号与路径不符 %s", p)
+			}
+			s.Records[r.ID] = r
+		}
+	}
+	return f(s)
+}
+
+// Replay all files of an interrupted batch before admitting any reader.
+const journal = ".workdeck-pending.json"
+
+func (s *Store) recover() error {
+	if e := regular(s.Dir, journal); e != nil {
+		return e
+	}
+	b, e := os.ReadFile(filepath.Join(s.Dir, journal))
+	if os.IsNotExist(e) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	var batch []Record
+	if e = json.Unmarshal(b, &batch); e != nil {
+		return e
+	}
+	for _, r := range batch {
+		if !idPattern.MatchString(r.ID) {
+			return errors.New("事务编号无效")
+		}
+		b, e := encode(r)
+		if e != nil {
+			return e
+		}
+		p := filename(r)
+		if e = atomicWrite(filepath.Join(s.Dir, filepath.Dir(p)), filepath.Base(p), b); e != nil {
+			return e
+		}
+	}
+	return os.Remove(filepath.Join(s.Dir, journal))
+}
+func (s *Store) save(batch ...Record) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	for _, r := range batch {
+		b, e := encode(r)
+		if e != nil {
+			return e
+		}
+		if _, e = decode(b); e != nil {
+			return e
+		}
+	}
+	b, e := json.Marshal(batch)
+	if e != nil {
+		return e
+	}
+	if e = atomicWrite(s.Dir, journal, b); e != nil {
+		return e
+	}
+	return s.recover()
+}
+func (s *Store) list() []Record {
+	out := []Record{}
+	for _, r := range s.Records {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Updated > out[j].Updated })
+	return out
+}
+func textLines(s string) []string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+func readLines(path string) ([]string, error) {
+	f, e := os.Open(path)
+	if e != nil {
+		return nil, e
+	}
+	defer f.Close()
+	var rows []string
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		rows = append(rows, sc.Text())
+	}
+	return rows, sc.Err()
+}
