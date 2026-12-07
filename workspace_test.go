@@ -174,3 +174,29 @@ func TestBriefCacheReflectsExternalEditsAndDeletion(t *testing.T) {
 		t.Fatal("deleted item retained")
 	}
 }
+
+func TestPortableWorkerPromptAndBundledSkill(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "workdeck"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	dir := filepath.Join(t.TempDir(), "team's desk")
+	p, err := pollPrompt(dir, filepath.Dir(dir), "worker one")
+	if err != nil || !strings.Contains(p, "workdeck --dir "+shellArg(dir)+" poll --actor 'worker one'") || !strings.Contains(p, "workdeck skills.show --title workspace-worker") {
+		t.Fatal(p, err)
+	}
+	for _, role := range roles {
+		v, err := dispatch(dir, dir, Input{Action: "skills.show", Proposal: Proposal{Title: role}})
+		if err != nil || !strings.Contains(v.(string), "name: "+role) {
+			t.Fatal(role, err)
+		}
+		guide, err := resource(dir, "WorkDeck/skills/"+role+"/SKILL.md")
+		if err != nil || !strings.Contains(v.(string), guide.(map[string]any)["body"].(string)) {
+			t.Fatal(guide, err)
+		}
+	}
+	if _, err := skillText("../unrelated"); err == nil {
+		t.Fatal("unexpected skill name accepted")
+	}
+}

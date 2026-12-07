@@ -83,9 +83,13 @@ func (l Location) prepare() error {
 		return err
 	}
 	if l.Root == filepath.Join(home, "Github") && l.Data == filepath.Join(l.Root, ".workdeck") {
+		if _, err := os.Lstat(l.Data); err == nil {
+			return initDir(l.Data)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
 		_, oldErr := os.Stat(filepath.Join(legacy, fm))
-		_, newErr := os.Lstat(l.Data)
-		if oldErr == nil && os.IsNotExist(newErr) {
+		if oldErr == nil {
 			_, err = withStore(legacy, func(s *Store) (any, error) {
 				if _, err := os.Lstat(l.Data); err == nil {
 					return nil, nil

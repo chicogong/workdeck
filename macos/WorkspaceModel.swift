@@ -249,7 +249,9 @@ struct AgentInfo: Identifiable {
     case .settings:
       return [
         TrayRow(id: "paths", title: "目录位置", subtitle: root.path, symbol: "folder"),
-        TrayRow(id: "skills", title: "Skill 安装状态", subtitle: "", symbol: "puzzlepiece.extension"),
+        TrayRow(
+          id: "skills", title: "Skill 与工作流程", subtitle: "角色说明与安装状态", symbol: "puzzlepiece.extension"
+        ),
       ].filter { matches($0.title + " " + $0.subtitle) }
     case .agent:
       if agentName == "coordinator" {

@@ -27,7 +27,7 @@ workdeck resource|activity --path 清单中的路径
 workdeck export|import --path workspace.zip | sync [status|pull|push]
 workdeck todo.add --body 待办 | todo.set TODO编号 --state completed|todo
 workdeck inbox todo IDEA编号 | todo.move TODO编号 [--before TODO编号]
-workdeck skills.status | skills.install --title workspace-coordinator
+workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
 workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
 workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
 workdeck poll --actor NAME [--idle]
@@ -243,6 +243,12 @@ func entry(args []string) error {
 }
 func dispatch(dir, root string, in Input) (any, error) {
 	switch in.Action {
+	case "workflow":
+		return agentWorkflow, nil
+	case "skills.show":
+		return skillText(in.Title)
+	case "agent.pollPrompt":
+		return pollPrompt(dir, root, in.Actor)
 	case "skills.status":
 		return skillStatus(dir), nil
 	case "skills.install":

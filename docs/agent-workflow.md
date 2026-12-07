@@ -1,0 +1,27 @@
+# Agent 工作流程
+
+## 谁负责什么
+
+主 Agent（Super Agent）是你的协调员，可以由 ChatGPT、Gemini 或其他宿主担任。它读原始想法、查重复事项、提出任务和验收条件。你决定哪些任务可以开放。每个执行者保留自己的工具、上下文和定时设置，使用稳定名称向同一个工作区领取任务。
+
+## 从想法到验收
+
+1. **记录**。在工作托盘记下原话。个人待办可以直接勾选。
+2. **安排**。主 Agent 通过 `inbox preview` 预览整理结果，获准后执行 `inbox apply`。新任务进入待安排，通过 `ready` 开放领取。
+3. **领取**。在执行工具自己的定时任务里运行 `workdeck poll --actor atlas`。同一台机器、同一个数据目录内，选择任务与登记领取人在同一个锁内完成。`claimed` 才开工，`idle` 或 `busy` 结束本轮。
+4. **执行**。需要方案的任务先用 `plan` 提交并等待批准，批准后重新领取。用 `progress` 记进度，遇阻用 `block` 说明原因。
+5. **验收**。执行者逐项 `check`，再用 `report` 提交结果、证据和体验步骤。你可以亲自验收、退回修改，或委派另一个执行者独立复核。
+
+## 读哪份 Skill
+
+先运行 `workdeck workspace.paths` 核对根目录与数据目录。默认分别是 `~/Github` 和 `~/Github/.workdeck`。宿主定时任务应固定同一数据目录。
+
+- 协调员使用 `workdeck skills.show --title workspace-coordinator` 读取随包协议。
+- 执行者使用 `workdeck skills.show --title workspace-worker` 读取随包协议。
+- 在「工作区设置 → Skill 与工作流程」可阅读正文并查看已安装文件的位置及版本差异。安装按钮只写入当前数据目录的 `.agents/skills/`。
+
+## 设计参考
+
+这里的 Super Agent 指主 Agent 协调多个执行者。Anthropic 描述了协调员拆解任务、交给专门执行者并汇总结果的模式。OpenAI 描述了由管理者保持用户对话、把范围明确的工作交给专门 Agent 的做法。WorkDeck 把交接落在持久任务记录上：各工具按自己的节奏领取，执行停止后，人仍能找到负责人、证据和下一步。
+
+[Anthropic · Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) · [OpenAI Agents SDK · Multi-agent orchestration](https://openai.github.io/openai-agents-python/multi_agent/)

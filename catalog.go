@@ -170,7 +170,23 @@ func catalog(root string) Catalog {
 }
 func resource(root, path string) (any, error) {
 	if path == blueprintPath {
-		return map[string]string{"title": "WorkDeck 产品蓝图", "body": workdeckBlueprint}, nil
+		return map[string]any{"title": "WorkDeck 产品蓝图", "body": workdeckBlueprint, "bundled": true}, nil
+	}
+	if path == "WorkDeck/workflow.md" {
+		return map[string]any{"title": "Agent 工作流程", "body": agentWorkflow, "bundled": true}, nil
+	}
+	for _, name := range roles {
+		if path == "WorkDeck/skills/"+name+"/SKILL.md" {
+			source, err := skillText(name)
+			if err != nil {
+				return nil, err
+			}
+			_, body, ok := strings.Cut(source, "\n---\n")
+			if !ok {
+				body = source
+			}
+			return map[string]any{"title": name, "body": strings.TrimSpace(body), "bundled": true}, nil
+		}
 	}
 	resources := catalog(root).Resources
 	for _, g := range resources {

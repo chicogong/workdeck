@@ -6,6 +6,23 @@ private let adaptivePine = Color(
     appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
       ? .systemMint : NSColor(red: 0.07, green: 0.38, blue: 0.30, alpha: 1)
   })
+private struct SidebarLabel: View {
+  let title, symbol: String
+  var detail: String? = nil
+  var body: some View {
+    HStack(alignment: .top, spacing: 7) {
+      Image(systemName: symbol).resizable().scaledToFit().frame(width: 16, height: 16)
+        .frame(width: 20, height: 20).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).lineLimit(1).frame(minHeight: 20)
+        if let detail {
+          Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+    }
+  }
+}
+
 struct SourceColumn: View {
   @ObservedObject var model: WorkspaceModel
   var body: some View {
@@ -32,9 +49,9 @@ struct SourceColumn: View {
       ) {
         Section("工作区") {
           ForEach(DeskArea.workspaceAreas, id: \.rawValue) { area in
-            Label(
-              area.rawValue,
-              systemImage: area == .tray
+            SidebarLabel(
+              title: area.rawValue,
+              symbol: area == .tray
                 ? "tray.full" : area == .products ? "square.stack.3d.up" : "folder"
             )
             .badge(
@@ -45,17 +62,15 @@ struct SourceColumn: View {
           }
         }
         Section("协作") {
-          Label("主 Agent", systemImage: "bubble.left.and.bubble.right").accessibilityLabel(
-            "主 Agent"
-          ).tag("agent:coordinator")
+          SidebarLabel(title: "主 Agent", symbol: "bubble.left.and.bubble.right").tag(
+            "agent:coordinator")
           ForEach(model.agents.filter { $0.id != "coordinator" }) { agent in
-            VStack(alignment: .leading, spacing: 3) {
-              Label(agent.id, systemImage: "person.crop.circle")
-              if let recent = agent.active.first?.title ?? agent.recent.first?.0.title {
-                Text((agent.active.isEmpty ? "最近 · " : "执行中 · ") + recent).font(.caption)
-                  .foregroundStyle(.secondary).lineLimit(1)
-              }
-            }.tag("agent:" + agent.id)
+            let recent = agent.active.first?.title ?? agent.recent.first?.0.title
+            SidebarLabel(
+              title: agent.id, symbol: "person.crop.circle",
+              detail: recent.map { (agent.active.isEmpty ? "最近 · " : "执行中 · ") + $0 }
+            )
+            .tag("agent:" + agent.id)
           }
         }
       }.listStyle(.sidebar).scrollContentBackground(.hidden)
@@ -63,8 +78,10 @@ struct SourceColumn: View {
       Button {
         model.navigate(.settings)
       } label: {
-        Label("工作区设置", systemImage: "gearshape")
-      }.buttonStyle(.plain).padding(14)
+        SidebarLabel(title: "工作区设置", symbol: "gearshape")
+      }.buttonStyle(.plain).accessibilityLabel("工作区设置").frame(
+        maxWidth: .infinity, alignment: .leading
+      ).padding(.horizontal, 16).padding(.vertical, 10)
     }.tint(adaptivePine)
   }
 }
@@ -472,22 +489,15 @@ struct AgentDetail: View {
           value: actor?.lastPoll.flatMap(workDate)?.formatted(date: .abbreviated, time: .standard)
             ?? "尚无检查记录")
         Button("复制定时任务指令") {
-          guard let cli = Bundle.main.url(forAuxiliaryExecutable: "workdeck-cli") else { return }
-          func quote(_ value: String) -> String {
-            "'" + value.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
+          Task {
+            do {
+              let instructions = try await model.api.get(
+                String.self, "agent.pollPrompt", ["actor": name])
+              NSPasteboard.general.clearContents()
+              NSPasteboard.general.setString(instructions, forType: .string)
+              model.notify("已复制，可粘贴到工具的定时任务")
+            } catch { model.notify(error.localizedDescription) }
           }
-          let command = [cli.path, "--dir", model.directory.path, "poll", "--actor", name].map(
-            quote
-          ).joined(separator: " ")
-          let skill = Bundle.main.resourceURL!.appendingPathComponent(
-            "skills/workspace-worker/SKILL.md")
-          let instructions =
-            "每次触发时运行一次 " + command
-            + "。idle 或 busy 时结束。claimed 时读取 " + skill.path
-            + "，在 " + model.root.path + " 范围内按任务要求工作。"
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(instructions, forType: .string)
-          model.notify("已复制，可粘贴到工具的定时任务")
         }
       }
     }.onAppear {
@@ -517,10 +527,15 @@ struct WorkspaceSettings: View {
 struct SkillDetail: View {
   @ObservedObject var model: WorkspaceModel
   var body: some View {
-    DetailPage(label: "协作设置", title: "Codex Skills", icon: "gearshape") {
+    DetailPage(label: "工作区设置", title: "Skill 与工作流程", icon: "puzzlepiece.extension") {
+      DetailText(title: "从想法到验收", value: "主 Agent 整理需求，执行者领取并交付，由你验收。")
+      Button("阅读工作流程") { model.panel("guide", "WorkDeck/workflow.md") }
+      Divider()
       ForEach(model.skills) { s in
         VStack(alignment: .leading, spacing: 5) {
-          Text(s.name).font(.headline)
+          Text(s.name == "workspace-coordinator" ? "主 Agent · 协调员" : "执行者").font(.headline)
+          Text(s.name).font(.caption.monospaced()).textSelection(.enabled)
+          Button("阅读随包 Skill") { model.panel("guide", "WorkDeck/skills/" + s.name + "/SKILL.md") }
           Text(s.scope.isEmpty ? "未安装" : "已安装 · " + s.scope + (s.matches ? "" : " · 版本不同"))
             .foregroundStyle(.secondary)
           if let path = s.path { Text(path).font(.caption).textSelection(.enabled) }

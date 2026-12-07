@@ -3,7 +3,7 @@ name: workspace-worker
 description: Claim authorized WorkDeck tasks, submit plans and progress, and deliver evidence and hands-on verification steps for review.
 ---
 
-使用稳定的 Agent 名称和指定的 WorkDeck 数据目录。使用 `workdeck`，或产品仓 `build/workdeck`、应用包 `Contents/MacOS/workdeck-cli`。自定义数据目录使用 `WORKDECK_HOME` 或 `--dir`。
+使用稳定的 Agent 名称和指定的 WorkDeck 数据目录。使用 `workdeck`，完整交接流程见 `workdeck workflow`。自定义数据目录使用 `WORKDECK_HOME` 或 `--dir`。
 
 1. 宿主每次触发时运行一次 `workdeck poll --actor NAME`。同一宿主使用稳定名称和数据目录，工作区位置可从 `workdeck workspace.paths` 查看。有空闲工作授权时加 `--idle` 纳入 P4。
 2. 只在 `status` 为 `claimed` 时执行返回的 `task`。此次已原子领取，无需再次 claim。`idle` 或 `busy` 时立即结束本轮。用 `show 任务编号` 阅读原要求、来源和验收项，按目标仓库说明工作。手动检查队列可用 `next --actor NAME`，手动开工前须成功 `claim 任务编号 --actor NAME`。
