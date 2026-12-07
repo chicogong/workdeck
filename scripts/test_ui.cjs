@@ -19,14 +19,19 @@ const env = {
   WORKDECK_HOME: dir,
   WORKDECK_CATALOG: tmp,
 };
-const fixture = path.join(tmp, "workspace/team/operations");
+const fixture = path.join(tmp, "catalog");
+fs.mkdirSync(path.join(tmp, ".workdeck"), { recursive: true });
+fs.writeFileSync(path.join(tmp, ".workdeck/catalog.json"), JSON.stringify({
+  manifest: "catalog/repos.tsv", productsDir: "products",
+  guides: [{title: "开发工作台", path: "catalog/WORKBENCH.md", category: "工作看板"}],
+}));
 fs.mkdirSync(fixture, { recursive: true });
 fs.writeFileSync(
   path.join(fixture, "WORKBENCH.md"),
   "# 开发工作台\n\n| 名称 | 入口 |\n| --- | --- |\n| 测试项目 | 工作台 |",
 );
 fs.writeFileSync(
-  path.join(tmp, "workspace/workspace-repos.tsv"),
+  path.join(tmp, "catalog/repos.tsv"),
   "products/demo\thttps://github.com/example/demo.git\tmanaged\tproducts\n",
 );
 const server = spawn(cli, ["serve", "--parent"], {

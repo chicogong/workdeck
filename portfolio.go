@@ -64,10 +64,10 @@ func productShape(text string) string {
 	}
 	return ""
 }
-func portfolio(root string, c *Catalog) []Product {
+func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 	out := []Product{{Name: "WorkDeck", Shape: "桌面应用", Summary: "让一个人从想法、产品蓝图到 Agent 交付都在同一个工作台里安排。", Guide: blueprintPath}}
 	specs := map[string]Product{}
-	if p, e := safeMember(root, "products/README.md"); e == nil {
+	if p, e := sourceFile(root, filepath.Join(cfg.ProductsDir, "README.md")); cfg.ProductsDir != "" && e == nil {
 		if rows, e := readLines(p); e == nil {
 			for _, l := range rows {
 				cells := strings.Split(strings.Trim(l, " |"), "|")
@@ -80,7 +80,7 @@ func portfolio(root string, c *Catalog) []Product {
 				}
 				desc := strings.TrimSpace(cells[2])
 				name := strings.TrimSpace(cells[1])
-				specs["products/"+rel] = Product{Name: name, Summary: desc, Shape: productShape(name + desc)}
+				specs[filepath.Join(cfg.ProductsDir, rel)] = Product{Name: name, Summary: desc, Shape: productShape(name + desc)}
 			}
 		}
 	}
@@ -92,7 +92,7 @@ func portfolio(root string, c *Catalog) []Product {
 		if p.Name == "" {
 			p.Name = r.Name
 			p.Summary = r.Purpose
-			if file, e := safeMember(root, r.Path+"/README.md"); e == nil {
+			if file, e := sourceFile(root, r.Path+"/README.md"); e == nil {
 				if f, e := os.Open(file); e == nil {
 					scan := bufio.NewScanner(f)
 					for n := 0; n < 20 && scan.Scan(); n++ {
@@ -116,8 +116,12 @@ func portfolio(root string, c *Catalog) []Product {
 		if p.Shape == "" {
 			p.Shape = productShape(p.Name + p.Summary)
 		}
-		for _, rel := range []string{"product-center/" + r.Name + ".md", r.Path + "/BLUEPRINT.md", r.Path + "/docs/ROADMAP.md", r.Path + "/ROADMAP.md", r.Path + "/README.md"} {
-			if _, e := safeMember(root, rel); e == nil {
+		candidates := []string{r.Path + "/BLUEPRINT.md", r.Path + "/docs/ROADMAP.md", r.Path + "/ROADMAP.md", r.Path + "/README.md"}
+		if cfg.ProductGuides != "" {
+			candidates = append([]string{filepath.Join(cfg.ProductGuides, r.Name+".md")}, candidates...)
+		}
+		for _, rel := range candidates {
+			if _, e := sourceFile(root, rel); e == nil {
 				p.Guide = rel
 				c.Resources = append(c.Resources, Resource{Title: p.Name, Path: rel, Category: "产品文档"})
 				break
@@ -140,7 +144,7 @@ func portfolio(root string, c *Catalog) []Product {
 		out = append(out, Product{Name: name})
 		return len(out) - 1
 	}
-	if f, e := safeMember(root, "aimake/README.md"); e == nil {
+	if f, e := sourceFile(root, cfg.Matrix); e == nil {
 		lines, _ := readLines(f)
 		for _, line := range lines {
 			v := tableRow(line)
@@ -156,7 +160,7 @@ func portfolio(root string, c *Catalog) []Product {
 				p.Shape = "创作产品"
 			}
 			if p.Guide == "" {
-				p.Guide = "aimake/README.md"
+				p.Guide = cfg.Matrix
 			}
 			for _, m := range mdURL.FindAllStringSubmatch(v[2], -1) {
 				for _, r := range c.Repos {
@@ -170,7 +174,7 @@ func portfolio(root string, c *Catalog) []Product {
 			}
 		}
 	}
-	if f, e := safeMember(root, "workspace/team/strategy/PORTFOLIO.md"); e == nil {
+	if f, e := sourceFile(root, cfg.Portfolio); e == nil {
 		lines, _ := readLines(f)
 		active := false
 		asOf := ""
@@ -201,12 +205,12 @@ func portfolio(root string, c *Catalog) []Product {
 				p.Shape = productShape(v[0] + v[1])
 			}
 			if p.Guide == "" {
-				p.Guide = "workspace/team/strategy/PORTFOLIO.md"
+				p.Guide = cfg.Portfolio
 			}
 		}
 	}
-	if _, e := safeMember(root, "experiments/workdeck/.git"); e == nil {
-		out[0].Repo = "experiments/workdeck"
+	if _, e := safeMember(root, filepath.Join(cfg.SelfRepo, ".git")); cfg.SelfRepo != "" && e == nil {
+		out[0].Repo = cfg.SelfRepo
 	}
 	sort.SliceStable(out[1:], func(i, j int) bool { return out[i+1].Name < out[j+1].Name })
 	return out

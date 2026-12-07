@@ -25,3 +25,9 @@
 这里的 Super Agent 指主 Agent 协调多个执行者。Anthropic 描述了协调员拆解任务、交给专门执行者并汇总结果的模式。OpenAI 描述了由管理者保持用户对话、把范围明确的工作交给专门 Agent 的做法。WorkDeck 把交接落在持久任务记录上：各工具按自己的节奏领取，执行停止后，人仍能找到负责人、证据和下一步。
 
 [Anthropic · Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) · [OpenAI Agents SDK · Multi-agent orchestration](https://openai.github.io/openai-agents-python/multi_agent/)
+
+## Mac 内嵌对话
+
+选择「主 Agent」直接发送消息，或从想法的「与主 Agent 对话」带入该事项。WorkDeck 启动本机已登录的 `codex app-server`，使用标准输入输出收发消息。右栏可查看流式回复、停止当前轮次，以及处理命令、文件修改和本轮权限请求。初始沙箱为只读，工作目录是当前 WorkDeck 数据目录。使用其他宿主可从右上角对话选项打开。
+
+Codex 按自己的配置保存登录信息与会话历史。WorkDeck 在数据目录中只记录 `coordinator-thread` 编号；重开后核对工作目录再恢复。Git 跨机交接可以忽略这个编号和 `.coordinator-chat.lock`，聊天历史由 Codex 管理。切换工作区会关闭旧连接。接收回复的状态在对话栏显示，任务状态仍由执行者的领取、进度和交付记录决定。

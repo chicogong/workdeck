@@ -148,9 +148,14 @@ func run() throws {
   try cli(
     "report", id, "--actor", "tester", "--note", "已交付", "--evidence", "窗口记录", "--steps", "检查结果")
   try cli("poll", "--actor", "tester")
+  let fixture = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(
+    "scripts/fixtures/chat-server.py")
+  try fm.createSymbolicLink(at: temp.appendingPathComponent("codex"), withDestinationURL: fixture)
   let app = Process()
   app.executableURL = mac.appendingPathComponent("WorkDeck")
-  app.environment = env
+  app.environment = env.merging(["PATH": temp.path + ":" + (env["PATH"] ?? "/usr/bin:/bin")]) {
+    _, new in new
+  }
   try app.run()
   defer {
     if app.isRunning {
@@ -183,7 +188,9 @@ func run() throws {
   func click(_ el: AXUIElement) throws {
     // The external drag source or a web editor can still own the key window.
     if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
-      _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate(options: [.activateAllWindows])
+      _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate(options: [
+        .activateAllWindows
+      ])
       try until("测试窗口未激活") {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
       }
@@ -202,7 +209,40 @@ func run() throws {
     let b = try cli("brief") as! [String: Any]
     return b["records"] as! [[String: Any]]
   }
+  func checkChat() throws {
+    func sendMessage(_ text: String) throws {
+      let entry =
+        try ((try? wait("AXTextArea", "给主 Agent 发消息")) ?? wait("AXTextField", "给主 Agent 发消息"))
+      _ = AXUIElementSetAttributeValue(entry, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      guard
+        AXUIElementSetAttributeValue(entry, kAXValueAttribute as CFString, text as CFString)
+          == .success
+      else { throw Failure("聊天框无法输入") }
+      try press("发送")
+    }
+    try sendMessage("first")
+    _ = try wait("AXStaticText", "reply 1")
+    try sendMessage("command")
+    try press("允许一次")
+    _ = try wait("AXStaticText", "accept")
+    try sendMessage("file")
+    try press("拒绝")
+    _ = try wait("AXStaticText", "decline")
+  }
   _ = try wait("AXTable", "工作清单")
+  _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate(options: [
+    .activateAllWindows
+  ])
+  try until("测试窗口未激活") {
+    NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+  }
+  Thread.sleep(forTimeInterval: 0.4)
+  if CommandLine.arguments.contains("--chat-only") {
+    try click(wait("AXStaticText", "主 Agent"))
+    try checkChat()
+    print("PASS · 原生主 Agent 窗口发送、连续对话、批准和拒绝。")
+    return
+  }
   if let window = (attr(ax, "AXWindows") as? [AXUIElement])?.first {
     let rect = try frame(window)
     let grip = CGPoint(x: rect.minX + rect.width * 0.4, y: rect.minY + 18)
@@ -297,7 +337,8 @@ func run() throws {
   _ = try wait("AXStaticText", "实际测试编辑器回写")
   let coordinator = try wait("AXStaticText", "主 Agent")
   try click(coordinator)
-  _ = try wait("AXButton", "打开对话")
+  _ = try wait("AXButton", "发送")
+  try checkChat()
   let workList = try wait("AXTable", "工作清单")
   guard elements(workList, role: "AXCell", label: "产品目录").isEmpty else {
     throw Failure("选择主 Agent 后仍显示产品目录")
@@ -325,7 +366,7 @@ func run() throws {
   try press("返回")
   try click(products)
   _ = try wait("AXCell", "产品目录")
-  print("PASS · 原生输入回读、想法拖成待办、跨进程读取排序、拖动分栏、外部文字/链接/文件、验收、同页蓝图。")
+  print("PASS · 原生输入回读、想法拖成待办、待办排序、分栏与外部拖入、验收、同页蓝图、主 Agent 对话和审批。")
 }
 if CommandLine.arguments.dropFirst().first == "--drag-source" {
   runSource()

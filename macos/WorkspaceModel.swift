@@ -127,6 +127,7 @@ struct AgentInfo: Identifiable {
 @MainActor final class WorkspaceModel: ObservableObject {
   let api: WorkspaceAPI
   let root, directory: URL
+  let coordinator: CoordinatorChat
   let chooseRoot: () -> Void
   @Published private(set) var agentName = "coordinator"
   @Published private(set) var records: [WorkRecord] = [] {
@@ -153,6 +154,7 @@ struct AgentInfo: Identifiable {
     api = WorkspaceAPI(endpoint: endpoint)
     directory = URL(fileURLWithPath: location.data)
     root = URL(fileURLWithPath: location.root)
+    coordinator = CoordinatorChat(directory: directory)
     self.chooseRoot = chooseRoot
   }
 
@@ -445,6 +447,16 @@ struct AgentInfo: Identifiable {
     act("todo.move", r, ["before": before])
   }
   func openChat(_ name: String, record: WorkRecord? = nil) {
+    if name == "coordinator" {
+      if let record {
+        let context = "关联事项 " + record.id + " · " + record.title + "\n" + record.body
+        if !coordinator.draft.contains(context) {
+          coordinator.draft += (coordinator.draft.isEmpty ? "" : "\n\n") + context
+        }
+      }
+      showAgent(name)
+      return
+    }
     let linked = records.contains { $0.state == "agent" && $0.title == name && $0.url != nil }
     let lower = name.lowercased()
     let host =
