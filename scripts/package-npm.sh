@@ -16,17 +16,8 @@ mkdir -p "$stage/bin" "$stage/notices"
 cp packaging/npm/workdeck "$stage/bin/"
 cp packaging/npm/README.md "$stage/"
 cp -R skills "$stage/"
-go_root=$(go env GOROOT)
-go_license="$go_root/LICENSE"
-if [ ! -f "$go_license" ]; then go_license="$(dirname "$go_root")/LICENSE"; fi
-cp "$go_license" "$stage/notices/Go-LICENSE"
-for lib in crypto net sys text; do
-  cp "$go_root/src/vendor/golang.org/x/$lib/LICENSE" "$stage/notices/x-$lib-LICENSE"
-done
-go mod download
-yaml_dir=$(go list -m -f '{{.Dir}}' gopkg.in/yaml.v3)
-cp "$yaml_dir/LICENSE" "$stage/notices/yaml-LICENSE"
-if [ -f "$yaml_dir/NOTICE" ]; then cp "$yaml_dir/NOTICE" "$stage/notices/yaml-NOTICE"; fi
+cp LICENSE "$stage/"
+./scripts/copy-notices.sh "$stage/notices"
 node - "$stage" "$package" <<'JS'
 const fs = require("node:fs");
 const manifest = JSON.parse(fs.readFileSync("packaging/npm/package.json"));

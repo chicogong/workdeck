@@ -3,7 +3,8 @@
 [简体中文](README.md) · English
 
 [![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=develop)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
-[![Preview](https://img.shields.io/badge/preview-0.4.2--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
+[![License: MIT](https://img.shields.io/badge/license-MIT-146554)](LICENSE)
+[![Preview](https://img.shields.io/badge/preview-0.5.0--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.5.0-dev.1)
 [![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
 [![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
 
@@ -28,13 +29,15 @@ A chat is a good place to explore an idea. A repository is a good place to keep 
 
 Capture → triage → open for work → claim → review a plan when required → deliver evidence → accept. Personal to-dos can be checked off directly.
 
-People decide what is worth doing and whether the result works. Your existing tools provide the conversation, execution environment and scheduler. Two skills describe the coordinator and worker roles. The Go CLI enforces task transitions for both the Mac app and local browser interface. Git or ZIP supports handoff between machines with one active machine at a time.
+People decide what is worth doing and whether the result works. The Mac coordinator streams a conversation from your local Codex CLI. Workers use their existing execution environments and schedulers. Two skills describe the coordinator and worker roles. The Go CLI enforces task transitions for both the Mac app and local browser interface. Git or ZIP supports handoff between machines with one active machine at a time.
+
+![The Mac coordinator turns a fictional offline-route idea into a task and two acceptance criteria. The conversation is mock data.](docs/images/coordinator.png)
 
 ![The worker view shows the task Atlas owns and the controls for opening its host conversation](docs/images/worker.png)
 
 ## Get the preview
 
-- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download the preview](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
+- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download the preview](https://github.com/chicogong/workdeck/releases/tag/v0.5.0-dev.1)
 - **CLI.** Run `npm install -g workdeck@dev` to install the preview from the public npm registry, then check `workdeck --version`. The package includes native executables for macOS and Linux on arm64 and x86_64. For offline installation, use the `.tgz` from the same release. [Public npm package](https://www.npmjs.com/package/workdeck) · [Package guide](packaging/npm/README.md)
 
 Try the CLI with fictional data in a temporary directory:
@@ -50,7 +53,7 @@ workdeck --dir "$demo" brief
 
 The work tray puts pending decisions first. Type an idea and press Return, or drag in text, a link or a file reference. Drag an idea into personal to-dos to keep a link to its source. Drag to reorder to-dos and use the checkbox to complete them. ⌘N focuses capture and ⌘F searches the current list.
 
-Select a product to read its purpose, blueprint, next step and associated repositories. The library opens Markdown in the detail pane. Select the coordinator or a worker to see its queue or start a conversation. The Mac app can hand a draft to Codex or copy context for Claude, Gemini or ChatGPT. Finder and host-opening actions require macOS.
+Select a product to read its purpose, blueprint, next step and associated repositories. The library opens Markdown in the detail pane. Select the coordinator or a worker to see its queue or start a conversation. Select the coordinator to chat directly with a signed-in local Codex CLI. Stream replies, interrupt a turn, and review command, file and permission requests in the detail pane. The session starts with a read-only sandbox in the data directory. Codex stores the conversation; WorkDeck keeps its thread ID and resumes it on the same machine. Other hosts remain available in the conversation menu. Finder and host-opening actions require macOS.
 
 The default root is `~/Github`. Working records live in `~/Github/.workdeck/`. Use Workspace Settings (⌘,) or `workdeck workspace.paths` to see both paths. `workdeck workspace.use --path /path/to/root` changes the shared selection. `--dir` or `WORKDECK_HOME` selects an explicit data directory. Catalog overrides use `--catalog-root` or `WORKDECK_CATALOG`. On upgrade, stop older workers and the older app before opening the default root. The first migration retains the original store.
 
@@ -94,3 +97,9 @@ swift scripts/test_desktop.swift
 ```
 
 The web test uses Playwright and Chrome. The desktop test needs Accessibility permission for the test host. Both run against temporary records. Use `./scripts/package-dev.sh` for the Mac ZIP and `./scripts/package-npm.sh` for the standalone CLI package. The release version comes from `VERSION`. [Product blueprint (Chinese)](BLUEPRINT.md) · [Design review (Chinese)](DESIGN.md)
+
+## Catalog and license
+
+Use the optional root-relative `.workdeck/catalog.json` to connect existing repositories and documents. [Catalog configuration](docs/catalog.md)
+
+WorkDeck code, documentation and bundled artwork are licensed under the [MIT License](LICENSE). Identify the publisher when using the WorkDeck name or logo. Both the Mac and npm distributions include third-party notices.

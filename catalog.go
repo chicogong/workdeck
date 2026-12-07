@@ -45,8 +45,31 @@ type Catalog struct {
 	Notices   []string   `json:"notices"`
 }
 
-var guides = []Resource{
-	{"开发工作台", "workspace/team/operations/WORKBENCH.md", "工作看板"}, {"产品组合", "workspace/team/strategy/PORTFOLIO.md", "产品蓝图"}, {"产品蓝图入口", "product-center/README.md", "产品蓝图"}, {"产品矩阵", "aimake/README.md", "产品蓝图"}, {"云资源台账", "workspace/team/operations/CLOUD_RESOURCES_2026-12-04.md", "基础设施"}, {"域名台账", "workspace/team/operations/DOMAINS.md", "基础设施"}, {"Vercel 资产", "workspace/team/operations/VERCEL_ASSET_REGISTER.md", "基础设施"}, {"代码托管站点", "workspace/team/operations/GITHUB_PAGES.md", "基础设施"}, {"指挥中心状态快照", "command-center/reports/current-status.md", "工作看板"}, {"跨仓交接", "command-center/HANDOFF.md", "工作看板"},
+// Sources are configured per workspace. Every path is relative to its root.
+type CatalogSources struct {
+	Manifest, RepoIndex, WorkItems, ProductsDir, ProductGuides, Matrix, Portfolio, SelfRepo string
+	RepoDirs                                                                                []string
+	Guides                                                                                  []Resource
+}
+
+func catalogSources(root string) (CatalogSources, error) {
+	var cfg CatalogSources
+	path, err := safeMember(root, ".workdeck/catalog.json")
+	if os.IsNotExist(err) {
+		return cfg, nil
+	}
+	if err != nil {
+		return cfg, err
+	}
+	if err := regular(filepath.Dir(path), filepath.Base(path)); err != nil {
+		return cfg, err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, err
+	}
+	err = json.Unmarshal(b, &cfg)
+	return cfg, err
 }
 
 func safeMember(root, rel string) (string, error) {
@@ -70,6 +93,17 @@ func safeMember(root, rel string) (string, error) {
 	return p, nil
 }
 
+func sourceFile(root, rel string) (string, error) {
+	p, err := safeMember(root, rel)
+	if err != nil {
+		return "", err
+	}
+	if err = regular(filepath.Dir(p), filepath.Base(p)); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
 var slugPattern = regexp.MustCompile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 func githubURL(raw string) string {
@@ -81,8 +115,13 @@ func githubURL(raw string) string {
 }
 func catalog(root string) Catalog {
 	c := Catalog{Repos: []Repo{}, Resources: []Resource{}, Legacy: []Legacy{}, Notices: []string{}}
+	cfg, err := catalogSources(root)
+	if err != nil {
+		c.Notices = append(c.Notices, "无法读取 .workdeck/catalog.json")
+		cfg = CatalogSources{}
+	}
 	repos := map[string]Repo{}
-	manifest, e := safeMember(root, "workspace/workspace-repos.tsv")
+	manifest, e := sourceFile(root, cfg.Manifest)
 	if e == nil {
 		var rows []string
 		rows, e = readLines(manifest)
@@ -91,14 +130,14 @@ func catalog(root string) Catalog {
 			if len(f) != 4 || !filepath.IsLocal(f[0]) || strings.HasPrefix(line, "#") || slices.Contains([]string{"personal", "handoff", "vault"}, f[3]) || strings.HasPrefix(f[0], "personal/") || strings.HasPrefix(f[0], "archive/") {
 				continue
 			}
-			repos[f[0]] = Repo{filepath.Base(f[0]), f[0], f[3], githubURL(f[1]), strings.HasPrefix(f[0], "products/"), ""}
+			repos[f[0]] = Repo{filepath.Base(f[0]), f[0], f[3], githubURL(f[1]), cfg.ProductsDir != "" && strings.HasPrefix(f[0], cfg.ProductsDir+"/"), ""}
 		}
 	}
-	if e != nil {
+	if cfg.Manifest != "" && e != nil {
 		c.Notices = append(c.Notices, "仓库恢复清单不可用")
 	}
 	// New products can precede their entry in the restoration manifest.
-	for _, base := range []string{"products", "products/open-source"} {
+	for _, base := range cfg.RepoDirs {
 		p, e := safeMember(root, base)
 		if e != nil {
 			continue
@@ -121,7 +160,7 @@ func catalog(root string) Catalog {
 		Repositories []struct{ Name, Category, Local, Github, Purpose string }
 	}
 	readYAML := func(file string, target any) error {
-		p, e := safeMember(root, file)
+		p, e := sourceFile(root, file)
 		if e != nil {
 			return e
 		}
@@ -131,9 +170,9 @@ func catalog(root string) Catalog {
 		}
 		return yaml.Unmarshal(b, target)
 	}
-	if e = readYAML("command-center/catalog/repositories.yaml", &managed); e == nil {
+	if e = readYAML(cfg.RepoIndex, &managed); e == nil {
 		for _, item := range managed.Repositories {
-			rel := strings.TrimPrefix(item.Local, "~/Github/")
+			rel := strings.TrimPrefix(strings.TrimPrefix(item.Local, root+"/"), "~/"+filepath.Base(root)+"/")
 			r, ok := repos[rel]
 			if !ok {
 				continue
@@ -149,22 +188,22 @@ func catalog(root string) Catalog {
 		c.Repos = append(c.Repos, r)
 	}
 	sort.Slice(c.Repos, func(i, j int) bool { return c.Repos[i].Path < c.Repos[j].Path })
-	for _, g := range guides {
-		if _, e := safeMember(root, g.Path); e == nil {
+	for _, g := range cfg.Guides {
+		if _, e := sourceFile(root, g.Path); e == nil {
 			c.Resources = append(c.Resources, g)
 		}
 	}
 	var old struct{ Items []Legacy }
-	if e := readYAML("command-center/catalog/work-items.yaml", &old); e == nil {
+	if e := readYAML(cfg.WorkItems, &old); e == nil {
 		for _, v := range old.Items {
 			if !strings.Contains(v.Domain, "notes") {
 				c.Legacy = append(c.Legacy, v)
 			}
 		}
-	} else {
-		c.Notices = append(c.Notices, "指挥中心历史事项不可用")
+	} else if cfg.WorkItems != "" {
+		c.Notices = append(c.Notices, "历史事项不可用")
 	}
-	c.Products = portfolio(root, &c)
+	c.Products = portfolio(root, &c, cfg)
 	c.Resources = append(c.Resources, Resource{"WorkDeck 产品蓝图", blueprintPath, "产品蓝图"})
 	return c
 }
@@ -191,7 +230,7 @@ func resource(root, path string) (any, error) {
 	resources := catalog(root).Resources
 	for _, g := range resources {
 		if g.Path == path {
-			p, e := safeMember(root, path)
+			p, e := sourceFile(root, path)
 			if e != nil {
 				return nil, e
 			}

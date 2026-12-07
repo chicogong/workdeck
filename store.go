@@ -292,6 +292,9 @@ func initDir(dir string) error {
 		return e
 	}
 	for _, x := range entries {
+		if filepath.Base(dir) == ".workdeck" && x.Name() == "catalog.json" && x.Type().IsRegular() {
+			continue
+		}
 		if x.Name() != ".git" && x.Name() != ".gitignore" && x.Name() != ".DS_Store" {
 			return errors.New("请选择空目录或已有的 WorkDeck 工作区")
 		}

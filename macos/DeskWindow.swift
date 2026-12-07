@@ -66,7 +66,10 @@ import SwiftUI
       }
     }
   }
-  func stop() { polling?.cancel() }
+  func stop() {
+    polling?.cancel()
+    model.coordinator.stop()
+  }
   deinit { polling?.cancel() }
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, searchItem.itemIdentifier]

@@ -222,7 +222,11 @@ struct DetailColumn: View {
           empty
         }
       } else if model.area == .agent {
-        AgentDetail(model: model, name: model.agentName).id(model.agentName)
+        if model.agentName == "coordinator" {
+          CoordinatorChatView(chat: model.coordinator, model: model)
+        } else {
+          AgentDetail(model: model, name: model.agentName).id(model.agentName)
+        }
       } else {
         empty
       }
@@ -475,29 +479,24 @@ struct AgentDetail: View {
       }
       Button("关联已有对话") { model.panel("bindagent", name) }.buttonStyle(.link)
       Divider()
-      if name == "coordinator" {
-        Text("整理想法、安排任务，提交给你确认。").foregroundStyle(.secondary)
-        Button("添加执行者…") { model.panel("registeragent") }
-      } else {
-        let actor = model.records.first { $0.state == "agent" && $0.title == name }
-        let active = model.agents.first { $0.id == name }?.active ?? []
-        DetailText(
-          title: "任务状态",
-          value: active.isEmpty ? "当前未领取任务" : active.map(\.title).joined(separator: "\n"))
-        DetailText(
-          title: "上次检查任务池",
-          value: actor?.lastPoll.flatMap(workDate)?.formatted(date: .abbreviated, time: .standard)
-            ?? "尚无检查记录")
-        Button("复制定时任务指令") {
-          Task {
-            do {
-              let instructions = try await model.api.get(
-                String.self, "agent.pollPrompt", ["actor": name])
-              NSPasteboard.general.clearContents()
-              NSPasteboard.general.setString(instructions, forType: .string)
-              model.notify("已复制，可粘贴到工具的定时任务")
-            } catch { model.notify(error.localizedDescription) }
-          }
+      let actor = model.records.first { $0.state == "agent" && $0.title == name }
+      let active = model.agents.first { $0.id == name }?.active ?? []
+      DetailText(
+        title: "任务状态",
+        value: active.isEmpty ? "当前未领取任务" : active.map(\.title).joined(separator: "\n"))
+      DetailText(
+        title: "上次检查任务池",
+        value: actor?.lastPoll.flatMap(workDate)?.formatted(date: .abbreviated, time: .standard)
+          ?? "尚无检查记录")
+      Button("复制定时任务指令") {
+        Task {
+          do {
+            let instructions = try await model.api.get(
+              String.self, "agent.pollPrompt", ["actor": name])
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(instructions, forType: .string)
+            model.notify("已复制，可粘贴到工具的定时任务")
+          } catch { model.notify(error.localizedDescription) }
         }
       }
     }.onAppear {
