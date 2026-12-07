@@ -44,39 +44,50 @@ struct CoordinatorChatView: View {
       }.padding(16)
       Divider()
       ScrollViewReader { proxy in
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 14) {
-            if chat.lines.isEmpty {
-              Text(
-                chat.provider == .codex ? "发送第一条消息后，即可在 Codex 打开同一对话。" : "OpenCode 使用本机配置的模型和权限。"
-              ).foregroundStyle(.secondary)
+        GeometryReader { viewport in
+          ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+              if chat.lines.isEmpty {
+                Text(
+                  chat.provider == .codex ? "发送第一条消息后，即可在 Codex 打开同一对话。" : "OpenCode 使用本机配置的模型和权限。"
+                ).foregroundStyle(.secondary)
+              }
+              ForEach(chat.lines) { line in
+                ChatEntry(line: line)
+              }
+              Color.clear.frame(height: 1).id("bottom")
+            }.padding(16).background {
+              GeometryReader { content in
+                Color.clear.preference(
+                  key: TranscriptBottom.self,
+                  value: content.frame(in: .named("transcript")).maxY)
+              }
             }
-            ForEach(chat.lines) { line in
-              ChatEntry(line: line)
+          }.coordinateSpace(name: "transcript")
+            .onPreferenceChange(TranscriptBottom.self) { bottom in
+              let atBottom = bottom <= viewport.size.height + 24
+              if followsTail != atBottom { followsTail = atBottom }
+            }.onChange(of: chat.lines.count) { _ in
+              if followsTail || chat.lines.last?.user == true {
+                proxy.scrollTo("bottom", anchor: .bottom)
+              }
             }
-            Color.clear.frame(height: 1).id("bottom").onAppear { followsTail = true }.onDisappear {
-              followsTail = false
+            .onChange(
+              of: (chat.lines.last?.text.utf8.count ?? 0)
+                + (chat.lines.last?.detail.utf8.count ?? 0)
+            ) { _ in
+              if followsTail { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-          }.padding(16)
-        }.onChange(of: chat.lines.count) { _ in
-          if followsTail || chat.lines.last?.user == true {
-            proxy.scrollTo("bottom", anchor: .bottom)
-          }
-        }
-        .onChange(
-          of: (chat.lines.last?.text.utf8.count ?? 0) + (chat.lines.last?.detail.utf8.count ?? 0)
-        ) { _ in
-          if followsTail { proxy.scrollTo("bottom", anchor: .bottom) }
-        }
-        .overlay(alignment: .bottomTrailing) {
-          if !followsTail && !chat.lines.isEmpty {
-            Button {
-              followsTail = true
-              proxy.scrollTo("bottom", anchor: .bottom)
-            } label: {
-              Image(systemName: "arrow.down.circle.fill")
-            }.buttonStyle(.borderless).help("回到最新消息").accessibilityLabel("回到最新消息").padding(8)
-          }
+            .overlay(alignment: .bottomTrailing) {
+              if !followsTail && !chat.lines.isEmpty {
+                Button {
+                  followsTail = true
+                  proxy.scrollTo("bottom", anchor: .bottom)
+                } label: {
+                  Image(systemName: "arrow.down.circle.fill")
+                }.buttonStyle(.borderless).help("回到最新消息").accessibilityLabel("回到最新消息").padding(8)
+              }
+            }
         }
       }
       if let a = chat.approvals.first {
@@ -144,6 +155,11 @@ struct CoordinatorChatView: View {
       } catch { model.notify(error.localizedDescription) }
     }
   }
+}
+
+private struct TranscriptBottom: PreferenceKey {
+  static let defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct ChatEntry: View {

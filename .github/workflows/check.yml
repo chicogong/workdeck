@@ -19,6 +19,7 @@ jobs:
       - run: python3 scripts/test_flow.py
 
   mac-chat:
+    timeout-minutes: 20
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7.0.1
