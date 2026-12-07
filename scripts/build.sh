@@ -9,11 +9,14 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 export MACOSX_DEPLOYMENT_TARGET=13.0
 go build -trimpath -o build/workdeck .
 cp build/workdeck "$app/Contents/MacOS/workdeck-cli"
-swiftc -parse-as-library -target "$(uname -m)-apple-macosx13.0" -swift-version 5 -O macos/*.swift -o "$app/Contents/MacOS/WorkDeck" -framework AppKit -framework WebKit
+swift build -c release --product WorkDeck --disable-automatic-resolution
+swift_bin=$(swift build -c release --show-bin-path)
+cp "$swift_bin/WorkDeck" "$app/Contents/MacOS/WorkDeck"
 cp macos/WorkDeck.icns "$app/Contents/Resources/"
 cp macos/Info.plist "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/"
 ./scripts/copy-notices.sh "$app/Contents/Resources/notices"
+cp .build/checkouts/swift-acp/LICENSE "$app/Contents/Resources/notices/swift-acp-LICENSE"
 cp -R skills "$app/Contents/Resources/"
 codesign --force --sign - "$app/Contents/MacOS/workdeck-cli"
 codesign --force --sign - "$app"

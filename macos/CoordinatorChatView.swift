@@ -7,8 +7,17 @@ struct CoordinatorChatView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
-        Label("主 Agent", systemImage: "bubble.left.and.bubble.right").font(
-          .title3.weight(.semibold))
+        Picker(
+          "对话工具",
+          selection: Binding(
+            get: { chat.provider },
+            set: { next in
+              Task { await chat.selectProvider(next) }
+            })
+        ) {
+          ForEach(ChatProvider.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }.pickerStyle(.menu).labelsHidden().accessibilityLabel("对话工具").fixedSize().disabled(
+          chat.busy)
         Spacer()
         if let url = chat.desktopURL {
           Button("在 Codex 打开") {
@@ -38,7 +47,9 @@ struct CoordinatorChatView: View {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 14) {
             if chat.lines.isEmpty {
-              Text("发送第一条消息后，即可在 Codex 打开同一对话。").foregroundStyle(.secondary)
+              Text(
+                chat.provider == .codex ? "发送第一条消息后，即可在 Codex 打开同一对话。" : "OpenCode 使用本机配置的模型和权限。"
+              ).foregroundStyle(.secondary)
             }
             ForEach(chat.lines) { line in
               ChatEntry(line: line)
@@ -75,9 +86,16 @@ struct CoordinatorChatView: View {
             Text(a.detail).font(.callout.monospaced()).textSelection(.enabled).frame(
               maxWidth: .infinity, alignment: .leading)
           }.frame(maxHeight: 120)
-          HStack {
-            Button(a.permissions == nil ? "允许一次" : "允许本轮") { chat.decide(a, allow: true) }
-            Button("拒绝") { chat.decide(a, allow: false) }
+          if chat.provider == .openCode {
+            ViewThatFits(in: .horizontal) {
+              HStack { permissionChoices(a) }
+              VStack(alignment: .leading) { permissionChoices(a) }
+            }
+          } else {
+            HStack {
+              Button(a.permissions == nil ? "允许一次" : "允许本轮") { chat.decide(a, allow: true) }
+              Button("拒绝") { chat.decide(a, allow: false) }
+            }
           }
         }.padding(12).background(Color(nsColor: .controlBackgroundColor))
       }
@@ -110,6 +128,10 @@ struct CoordinatorChatView: View {
       ) { _ in
         Task { await chat.restore() }
       }
+  }
+  @ViewBuilder private func permissionChoices(_ a: ChatApproval) -> some View {
+    ForEach(a.choices) { choice in Button(choice.title) { chat.choose(a, option: choice.id) } }
+    Button("取消请求") { chat.choose(a, option: nil) }
   }
   private func send() { Task { await chat.send() } }
   private func external(_ host: String) {

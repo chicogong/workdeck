@@ -8,44 +8,60 @@ struct ChatFailure: LocalizedError {
   init(_ message: String) { errorDescription = message }
 }
 
-/// One Codex App Server process per connected workspace. Only the UI actor
+enum ChatProvider: String, CaseIterable {
+  case codex = "Codex"
+  case openCode = "OpenCode"
+
+  var executable: String { rawValue.lowercased() }
+  var arguments: [String] { self == .codex ? ["app-server", "--listen", "stdio://"] : ["acp"] }
+}
+
+/// One stdio process per connected workspace. Only the UI actor
 /// mutates request state. A serial pipe reader preserves notification order.
-@MainActor final class CodexConnection {
+@MainActor final class AgentConnection {
+  let provider: ChatProvider
+  init(_ provider: ChatProvider) { self.provider = provider }
   private let process = Process()
   private let input = Pipe()
   private let output = Pipe()
-  private let writer = DispatchQueue(label: "WorkDeck.Codex.send")
+  private let writer = DispatchQueue(label: "WorkDeck.Agent.send")
   private var nextID = 0
   private var pending: [Int: CheckedContinuation<RPCObject, Error>] = [:]
   private(set) var closed = false
   var onEvent: ((RPCObject) -> Void)?
   var onClose: ((String) -> Void)?
 
-  func start(in directory: URL) throws {
-    var environment = ProcessInfo.processInfo.environment
+  func start(in directory: URL, environmentOverrides: [String: String] = [:]) throws {
+    var environment = ProcessInfo.processInfo.environment.merging(environmentOverrides) { _, new in
+      new
+    }
     let paths =
       (environment["PATH"] ?? "").split(separator: ":").map(String.init)
       + [
         "/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin", "/usr/bin",
         "/bin",
       ]
-    let absolute = paths.filter { $0.hasPrefix("/") }
+    let candidates = paths + (provider == .openCode ? [NSHomeDirectory() + "/.opencode/bin"] : [])
+    let absolute = candidates.filter { $0.hasPrefix("/") }
     guard
-      let exe = absolute.map({ URL(fileURLWithPath: $0).appendingPathComponent("codex") })
-        .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
+      let exe = absolute.map({
+        URL(fileURLWithPath: $0).appendingPathComponent(provider.executable)
+      })
+      .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
     else {
-      throw ChatFailure("找不到 Codex CLI。安装 codex 并运行 codex login 后重试。")
+      throw ChatFailure("找不到 \(provider.rawValue) CLI。请安装 \(provider.executable) 后重试。")
     }
     environment["PATH"] = absolute.joined(separator: ":")
     process.environment = environment
     process.currentDirectoryURL = directory
     process.executableURL = exe
-    process.arguments = ["app-server", "--listen", "stdio://"]
+    process.arguments = provider.arguments
     process.standardInput = input
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice
     _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
     try process.run()
+    let name = provider.rawValue
     let stream = output.fileHandleForReading
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       var buffer = Data()
@@ -61,24 +77,28 @@ struct ChatFailure: LocalizedError {
         }
         if buffer.count > 16 * 1024 * 1024 { break }
       }
-      DispatchQueue.main.async { [weak self] in self?.close("Codex 连接已断开，可重试并恢复对话。") }
+      DispatchQueue.main.async { [weak self] in self?.close("\(name) 连接已断开，可重试并恢复对话。") }
     }
   }
 
   private func write(_ value: RPCObject) throws {
-    guard !closed else { throw ChatFailure("Codex 连接已关闭。") }
-    var bytes = try JSONSerialization.data(withJSONObject: value)
+    guard !closed else { throw ChatFailure("会话连接已关闭。") }
+    var envelope = value
+    if provider == .openCode { envelope["jsonrpc"] = "2.0" }
+    var bytes = try JSONSerialization.data(withJSONObject: envelope)
     bytes.append(10)
     let handle = input.fileHandleForWriting
     let packet = bytes
     writer.async { [weak self] in
       do { try handle.write(contentsOf: packet) } catch {
-        DispatchQueue.main.async { [weak self] in self?.close("发送到 Codex 失败。") }
+        DispatchQueue.main.async { [weak self] in self?.close("发送到 Agent 失败。") }
       }
     }
   }
 
-  func request(_ method: String, _ params: RPCObject) async throws -> RPCObject {
+  func request(_ method: String, _ params: RPCObject, timeout: TimeInterval? = 45) async throws
+    -> RPCObject
+  {
     nextID += 1
     let id = nextID
     return try await withCheckedThrowingContinuation { continuation in
@@ -87,12 +107,15 @@ struct ChatFailure: LocalizedError {
         pending.removeValue(forKey: id)?.resume(throwing: error)
         return
       }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in
-        if self?.pending[id] != nil { self?.close("Codex 请求超时，可重试并恢复对话。") }
+      guard let timeout else { return }
+      DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
+        if self?.pending[id] != nil { self?.close("Agent 请求超时，可重试并恢复对话。") }
       }
     }
   }
-  func notify(_ method: String) throws { try write(["method": method, "params": [:]]) }
+  func notify(_ method: String, _ params: RPCObject = [:]) throws {
+    try write(["method": method, "params": params])
+  }
   func reply(_ id: Any, result: RPCObject) { try? write(["id": id, "result": result]) }
   func unsupported(_ id: Any) {
     try? write(["id": id, "error": ["code": -32601, "message": "Unsupported client request"]])
@@ -100,7 +123,7 @@ struct ChatFailure: LocalizedError {
   private func receive(_ data: Data) {
     guard !closed else { return }
     guard let msg = (try? JSONSerialization.jsonObject(with: data)) as? RPCObject else {
-      close("Codex 返回了无法识别的消息。")
+      close("Agent 返回了无法识别的消息。")
       return
     }
     if msg["method"] != nil {
@@ -109,11 +132,11 @@ struct ChatFailure: LocalizedError {
     }
     guard let id = msg["id"] as? Int, let c = pending.removeValue(forKey: id) else { return }
     if let error = msg["error"] as? RPCObject {
-      c.resume(throwing: ChatFailure(error["message"] as? String ?? "Codex 请求失败。"))
+      c.resume(throwing: ChatFailure(error["message"] as? String ?? "Agent 请求失败。"))
     } else if let result = msg["result"] as? RPCObject {
       c.resume(returning: result)
     } else {
-      c.resume(throwing: ChatFailure("无法识别 Codex 响应。"))
+      c.resume(throwing: ChatFailure("无法识别 Agent 响应。"))
     }
   }
 

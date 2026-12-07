@@ -151,6 +151,25 @@ func run() throws {
   let fixture = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(
     "scripts/fixtures/chat-server.py")
   try fm.createSymbolicLink(at: temp.appendingPathComponent("codex"), withDestinationURL: fixture)
+  let model = Process()
+  if let realAgent = env["WORKDECK_TEST_OPENCODE"] {
+    let ready = Pipe()
+    model.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    model.arguments = [
+      fixture.deletingLastPathComponent().appendingPathComponent("opencode-model.py").path,
+      temp.path, temp.appendingPathComponent("opencode").path,
+      temp.appendingPathComponent("account").path, realAgent,
+    ]
+    model.standardOutput = ready
+    try model.run()
+    guard !ready.fileHandleForReading.availableData.isEmpty else { throw Failure("测试模型未启动") }
+  }
+  defer {
+    if model.isRunning {
+      model.terminate()
+      model.waitUntilExit()
+    }
+  }
   let app = Process()
   app.executableURL = mac.appendingPathComponent("WorkDeck")
   app.environment = env.merging([
@@ -172,12 +191,19 @@ func run() throws {
     let end = Date().addingTimeInterval(9)
     repeat {
       for w in attr(ax, "AXWindows") as? [AXUIElement] ?? [] {
-        let hits = elements(w, role: role, label: label)
+        let hits = (role == "chatInput" ? ["AXTextArea", "AXTextField"] : [role]).flatMap { elements(w, role: $0, label: label) }
         if hits.indices.contains(index) { return hits[index] }
       }
       Thread.sleep(forTimeInterval: 0.10)
     } while Date() < end && app.isRunning
-    throw Failure("未找到 \(role) \(label)")
+    let controls = (attr(ax, "AXWindows") as? [AXUIElement] ?? []).flatMap { window in
+      (elements(window, role: "AXButton") + elements(window, role: "AXStaticText")).compactMap {
+        attr($0, "AXTitle") as? String ?? attr($0, "AXValue") as? String ?? attr($0, "AXDescription") as? String
+      }
+    }
+    let windows = (attr(ax, "AXWindows") as? [AXUIElement] ?? []).count
+    let info = app.isRunning ? "running, windows=\(windows)" : "terminated \(app.terminationStatus)"
+    throw Failure("未找到 \(role) \(label) (\(info)) · " + controls.suffix(20).joined(separator: " / "))
   }
   func until(_ name: String, _ verify: () throws -> Bool) throws {
     let end = Date().addingTimeInterval(5)
@@ -213,13 +239,16 @@ func run() throws {
   }
   func checkChat() throws {
     func sendMessage(_ text: String) throws {
+      _ = try wait("AXButton", "发送")
       let entry =
-        try ((try? wait("AXTextArea", "给主 Agent 发消息")) ?? wait("AXTextField", "给主 Agent 发消息"))
+        try wait("chatInput", "给主 Agent 发消息")
       _ = AXUIElementSetAttributeValue(entry, kAXFocusedAttribute as CFString, kCFBooleanTrue)
       guard
         AXUIElementSetAttributeValue(entry, kAXValueAttribute as CFString, text as CFString)
           == .success
       else { throw Failure("聊天框无法输入") }
+      let send = try wait("AXButton", "发送")
+      try until("发送按钮未启用") { attr(send, "AXEnabled") as? Bool == true }
       try press("发送")
     }
     try sendMessage("first")
@@ -237,6 +266,34 @@ func run() throws {
     try sendMessage("file")
     try press("拒绝")
     _ = try wait("AXStaticText", "decline")
+
+    func chooseProvider(_ initial: CGKeyCode) throws {
+      let picker = try wait("AXPopUpButton", "对话工具")
+      try click(picker)
+      // Native macOS menus support type-selection, followed by Return.
+      Thread.sleep(forTimeInterval: 0.2)
+      for key in [initial, 36] as [CGKeyCode] {
+        for down in [true, false] {
+          CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)?.postToPid(
+            app.processIdentifier)
+        }
+      }
+    }
+    try chooseProvider(31)  // O
+    _ = try wait("AXStaticText", "OpenCode 使用本机")
+    if model.isRunning {
+      try sendMessage("REMEMBER_seashell")
+      _ = try wait("AXStaticText", "hello from fixture")
+      try sendMessage("CHECK_PERMISSION")
+      try press("取消请求")
+      _ = try wait("AXButton", "发送")
+      guard !fm.fileExists(atPath: temp.appendingPathComponent("approved-fixture.txt").path) else {
+        throw Failure("取消后仍执行了工具")
+      }
+    }
+    try chooseProvider(8)  // C
+    _ = try wait("AXButton", "在 Codex 打开")
+    _ = try wait("AXStaticText", "reply 1")
   }
   _ = try wait("AXTable", "工作清单")
   _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate(options: [
