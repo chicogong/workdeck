@@ -35,7 +35,7 @@
 ## 获取开发版
 
 - **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载开发版](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
-- **CLI** 支持 macOS 和 Linux 的 arm64、x86_64。下载同一 Release 的 `workdeck-0.4.2-dev.1.tgz`，运行 `npm install -g ./workdeck-0.4.2-dev.1.tgz`。GitHub Packages 使用名称 `@chicogong/workdeck`，安装私有包需要读取权限。Mac 应用已自带 CLI。[包说明](packaging/npm/README.md)
+- **CLI** 支持 macOS 和 Linux 的 arm64、x86_64。运行 `npm install -g workdeck@dev` 安装公共 npm 开发版，再用 `workdeck --version` 核对版本。离线安装可使用同一 Release 的 `.tgz`。Mac 应用已自带 CLI。[公共 npm 包](https://www.npmjs.com/package/workdeck) · [包说明](packaging/npm/README.md)
 
 想先体验，可以直接用临时目录：
 
