@@ -15,7 +15,46 @@ import (
 
 //go:embed skills/*/SKILL.md
 var skillFiles embed.FS
+
+//go:embed docs/agent-workflow.md
+var agentWorkflow string
+
 var roles = []string{"workspace-coordinator", "workspace-worker"}
+
+func skillText(name string) (string, error) {
+	if name != roles[0] && name != roles[1] {
+		return "", errors.New("未知 Skill")
+	}
+	data, err := skillFiles.ReadFile("skills/" + name + "/SKILL.md")
+	return string(data), err
+}
+
+// User-facing commands use the installed CLI when available. Standalone Mac
+// installs can still hand off the bundled executable to a local worker.
+func commandName() (string, error) {
+	if _, err := exec.LookPath("workdeck"); err == nil {
+		return "workdeck", nil
+	}
+	return os.Executable()
+}
+
+func shellArg(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+}
+
+func pollPrompt(dir, root, actor string) (string, error) {
+	if strings.TrimSpace(actor) == "" {
+		return "", errors.New("请指定执行者名称")
+	}
+	cli, err := commandName()
+	if err != nil {
+		return "", err
+	}
+	if cli != "workdeck" {
+		cli = shellArg(cli)
+	}
+	return fmt.Sprintf("每次触发时运行以下命令：\n%s --dir %s poll --actor %s\n\nidle 或 busy 时结束。claimed 时运行 %s skills.show --title workspace-worker，在 %s 内按该协议处理返回的任务。", cli, shellArg(dir), shellArg(actor), cli, root), nil
+}
 
 type SkillState struct {
 	Name    string `json:"name"`
@@ -134,7 +173,7 @@ func handoff(dir, root string, in Input) (Handoff, error) {
 	if actor == "" {
 		actor = "coordinator"
 	}
-	exe, e := os.Executable()
+	exe, e := commandName()
 	if e != nil {
 		return Handoff{}, e
 	}
@@ -163,7 +202,7 @@ func handoff(dir, root string, in Input) (Handoff, error) {
 	if note != "" {
 		context += "\n" + note
 	}
-	prompt := fmt.Sprintf("你是 WorkDeck 的%s。使用 %s 工作协议。工作数据目录 %q，CLI 为 %q。调用 CLI 时用 --dir 指向该数据目录。可用 CLI 的 brief 和 show 查看已有工作。有需要时从应用包的 Resources/skills 阅读角色说明，再与我讨论。%s", role, skill, dir, exe, context)
+	prompt := fmt.Sprintf("你是 WorkDeck 的%s。使用 %s 工作协议。工作数据目录 %q，CLI 为 %q。调用 CLI 时用 --dir 指向该数据目录。可用 CLI 的 brief 和 show 查看已有工作。用该 CLI 的 skills.show --title %s 阅读角色说明，再与我讨论。%s", role, skill, dir, exe, skill, context)
 	if in.State == "linked" {
 		v, e := withStore(dir, func(s *Store) (any, error) {
 			for _, r := range s.Records {

@@ -425,11 +425,11 @@ function defaultHost(name) {
 function showSkills() {
   current = "";
   openDetail(
-    modalHead("Codex Skills", "安装位置") +
+    modalHead("Skill 与工作流程", "协作") + btn("阅读工作流程", "guide", "WorkDeck/workflow.md") +
       skillStates
         .map(
           (s) =>
-            `<div class="skill-item"><h3>${esc(s.name)}</h3><p>${esc(s.scope ? (s.matches ? "已安装" : "已安装 · 版本不同") + " · " + s.scope : "未安装")}</p>${s.path ? `<small>${esc(s.path)}</small>` : btn("安装到当前工作区", "install", s.name)}</div>`,
+            `<div class="skill-item"><h3>${esc(s.name)}</h3>${btn("阅读随包 Skill", "guide", "WorkDeck/skills/" + s.name + "/SKILL.md")}<p>${esc(s.scope ? (s.matches ? "已安装" : "已安装 · 版本不同") + " · " + s.scope : "未安装")}</p>${s.path ? `<small>${esc(s.path)}</small>` : btn("安装到当前工作区", "install", s.name)}</div>`,
         )
         .join(""),
   );

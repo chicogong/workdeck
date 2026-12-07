@@ -181,6 +181,13 @@ func run() throws {
     throw Failure(name)
   }
   func click(_ el: AXUIElement) throws {
+    // The external drag source or a web editor can still own the key window.
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+      _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate(options: [.activateAllWindows])
+      try until("测试窗口未激活") {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+      }
+    }
     let p = try frame(el).middle
     mouse(.mouseMoved, p)
     mouse(.leftMouseDown, p)
@@ -308,8 +315,14 @@ func run() throws {
   else { throw Failure("执行者检查时间未显示") }
   try press("工作区设置")
   _ = try wait("AXStaticText", temp.path)
-  try click(wait("AXCell", "Skill 安装状态"))
+  try click(wait("AXCell", "Skill 与工作流程"))
   _ = try wait("AXStaticText", "未安装")
+  try press("阅读工作流程")
+  _ = try wait("AXHeading", "从想法到验收")
+  try press("返回")
+  try press("阅读随包 Skill")
+  _ = try wait("AXHeading", "workspace-coordinator")
+  try press("返回")
   try click(products)
   _ = try wait("AXCell", "产品目录")
   print("PASS · 原生输入回读、想法拖成待办、跨进程读取排序、拖动分栏、外部文字/链接/文件、验收、同页蓝图。")

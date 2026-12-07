@@ -3,7 +3,7 @@
 [简体中文](README.md) · English
 
 [![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=develop)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
-[![Preview](https://img.shields.io/badge/preview-0.4.1--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.4.1-dev.1)
+[![Preview](https://img.shields.io/badge/preview-0.4.2--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
 [![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
 [![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
 
@@ -34,8 +34,8 @@ People decide what is worth doing and whether the result works. Your existing to
 
 ## Get the preview
 
-- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download the preview](https://github.com/chicogong/workdeck/releases/tag/v0.4.1-dev.1)
-- **CLI.** Download `workdeck-0.4.1-dev.1.tgz` from the same release and run `npm install -g ./workdeck-0.4.1-dev.1.tgz`. The package includes native executables for macOS and Linux on arm64 and x86_64. With GitHub Packages read access, install with `npm install -g @chicogong/workdeck@dev --registry=https://npm.pkg.github.com`. [Package guide](packaging/npm/README.md)
+- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download the preview](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
+- **CLI.** Download `workdeck-0.4.2-dev.1.tgz` from the same release and run `npm install -g ./workdeck-0.4.2-dev.1.tgz`. The package includes native executables for macOS and Linux on arm64 and x86_64. With GitHub Packages read access, install with `npm install -g @chicogong/workdeck@dev --registry=https://npm.pkg.github.com`. [Package guide](packaging/npm/README.md)
 
 Try the CLI with fictional data in a temporary directory:
 
@@ -55,6 +55,8 @@ Select a product to read its purpose, blueprint, next step and associated reposi
 The default root is `~/Github`. Working records live in `~/Github/.workdeck/`. Use Workspace Settings (⌘,) or `workdeck workspace.paths` to see both paths. `workdeck workspace.use --path /path/to/root` changes the shared selection. `--dir` or `WORKDECK_HOME` selects an explicit data directory. Catalog overrides use `--catalog-root` or `WORKDECK_CATALOG`. On upgrade, stop older workers and the older app before opening the default root. The first migration retains the original store.
 
 ## Connect a worker
+
+Here **Super Agent** means the coordinator role. It turns your intent into scoped tasks and acceptance criteria. Workers use their own hosts and schedules, and you decide whether to accept a delivery. Read the workflow and both bundled role skills under Workspace Settings → Skills and workflow, or run `workdeck workflow` and `workdeck skills.show --title workspace-worker`. Once the CLI is installed, use `workdeck` in your terminal. The Mac app includes a matching executable for standalone use. [Workflow and design references (Chinese)](docs/agent-workflow.md) · [Coordinator skill](skills/workspace-coordinator/SKILL.md) · [Worker skill](skills/workspace-worker/SKILL.md)
 
 In Workspace Settings, view the installed status and file location of each skill. Installing a bundled skill from the app writes the chosen skill into the data directory’s `.agents/skills/`. Choose a worker and copy the polling instruction into its host scheduler. Each invocation of `poll` records a check-in. Start work on `claimed`; stop the tick on `idle` or `busy`.
 

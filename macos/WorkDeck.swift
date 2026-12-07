@@ -214,6 +214,9 @@ struct WorkspaceLocation: Decodable {
           return
         }
         self.stop()
+        if env["WORKDECK_HOME"] == nil, env["WORKDECK_CATALOG"] == nil {
+          UserDefaults.standard.removeObject(forKey: "workspace")
+        }
         self.worker = child
         self.parentPipe = input
         let desk = DeskWindow(

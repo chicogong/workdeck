@@ -486,7 +486,7 @@ async function dispatch(a, arg, el) {
       current = "";
       openDetail(
         modalHead(g.title, arg) +
-          (arg === "WorkDeck/BLUEPRINT.md"
+          (g.bundled
             ? ""
             : btn("打开原文件", "open.guide", arg)) +
           guideMarkup(

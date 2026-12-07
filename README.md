@@ -3,7 +3,7 @@
 简体中文 · [English](README.en.md)
 
 [![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=develop)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
-[![Preview](https://img.shields.io/badge/preview-0.4.1--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.4.1-dev.1)
+[![Preview](https://img.shields.io/badge/preview-0.4.2--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
 [![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
 [![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
 
@@ -34,8 +34,8 @@
 
 ## 获取开发版
 
-- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载开发版](https://github.com/chicogong/workdeck/releases/tag/v0.4.1-dev.1)
-- **CLI** 支持 macOS 和 Linux 的 arm64、x86_64。下载同一 Release 的 `workdeck-0.4.1-dev.1.tgz`，运行 `npm install -g ./workdeck-0.4.1-dev.1.tgz`。GitHub Packages 使用名称 `@chicogong/workdeck`，安装私有包需要读取权限。Mac 应用已自带 CLI。[包说明](packaging/npm/README.md)
+- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载开发版](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
+- **CLI** 支持 macOS 和 Linux 的 arm64、x86_64。下载同一 Release 的 `workdeck-0.4.2-dev.1.tgz`，运行 `npm install -g ./workdeck-0.4.2-dev.1.tgz`。GitHub Packages 使用名称 `@chicogong/workdeck`，安装私有包需要读取权限。Mac 应用已自带 CLI。[包说明](packaging/npm/README.md)
 
 想先体验，可以直接用临时目录：
 
@@ -59,7 +59,7 @@ workdeck brief
 
 默认工作区是 `~/Github`。产品和资料从根目录的清单读取，想法、待办、任务和 Agent 记录集中在 `~/Github/.workdeck/`。打开「工作区设置」（⌘,）查看两个完整路径，或选择另一个根目录。CLI 的 `workdeck workspace.paths` 显示同一选择，`workdeck workspace.use --path /path/to/root` 切换它。显式传入 `--dir` 或 `WORKDECK_HOME` 仍可直接使用独立的数据目录。
 
-从旧版升级时，先退出旧版 App 和执行者。首次打开默认根目录会在目录锁内复制原默认工作区，保留原件和记录编号。目标已有工作区时直接使用它。已有自选数据目录可以继续打开。网页模式运行 `workdeck serve`，在本机浏览器打开终端输出的完整地址；退出该进程即关闭服务。
+从旧版升级时，先退出旧版 App 和执行者。首次打开默认根目录会在目录锁内复制原默认工作区，保留原件和记录编号。目标已有工作区时直接使用它。旧默认位置 `~/Library/Application Support/WorkDeck/Workspace` 作为升级备份保留。切换自定义根目录时，WorkDeck 在 Application Support 中用 `root.json` 记住选择。已有自选数据目录可以继续打开。网页模式运行 `workdeck serve`，在本机浏览器打开终端输出的完整地址；退出该进程即关闭服务。
 
 ## 使用 Mac 工作托盘
 
@@ -75,7 +75,9 @@ workdeck brief
 
 ### Agent 接入
 
-「工作区设置 → Skill 安装状态」检查当前工作区、所属 Git 项目及用户和系统目录中的安装文件，并与包内版本比较。点击「安装到当前工作区」只在该数据目录的 `.agents/skills/<名称>/SKILL.md` 安装选中的 Skill。已有不同版本会保留。安装状态表示磁盘文件的检测结果，宿主启用状态以其自身设置为准。每个执行工具可以设置自己的定时任务。选中执行者后点「复制定时任务指令」，在宿主中指定周期。每次 `poll` 同时记录检查时间并尝试领取一项。返回 `claimed` 才开工，`idle` 表示没有符合条件的任务，`busy` 表示该名称已有执行中的任务。工具意外退出时，核对后可在托盘收回领取。
+这里的 Super Agent 指协调角色。主 Agent 和你讨论方向，把工作整理成有验收条件的任务；每个执行工具按自己的周期领取并交付。打开「工作区设置 → Skill 与工作流程」可直接读到完整流程和两个随包 Skill。终端使用 `workdeck workflow`、`workdeck skills.show --title workspace-coordinator` 或 `workdeck skills.show --title workspace-worker`。安装 CLI 后，日常命令使用 `workdeck`，独立 Mac 应用仍自带匹配版本。[工作流程与设计参考](docs/agent-workflow.md) · [协调员 Skill](skills/workspace-coordinator/SKILL.md) · [执行者 Skill](skills/workspace-worker/SKILL.md)
+
+「工作区设置 → Skill 与工作流程」检查当前工作区、所属 Git 项目及用户和系统目录中的安装文件，并与包内版本比较。点击「安装到当前工作区」只在该数据目录的 `.agents/skills/<名称>/SKILL.md` 安装选中的 Skill。已有不同版本会保留。安装状态表示磁盘文件的检测结果，宿主启用状态以其自身设置为准。每个执行工具可以设置自己的定时任务。选中执行者后点「复制定时任务指令」，在宿主中指定周期。每次 `poll` 同时记录检查时间并尝试领取一项。返回 `claimed` 才开工，`idle` 表示没有符合条件的任务，`busy` 表示该名称已有执行中的任务。工具意外退出时，核对后可在托盘收回领取。
 
 ```sh
 workdeck inbox add --body '先把登录体验走通，视觉改版以后再做。'
