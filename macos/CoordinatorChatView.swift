@@ -10,12 +10,16 @@ struct CoordinatorChatView: View {
         Label("主 Agent", systemImage: "bubble.left.and.bubble.right").font(
           .title3.weight(.semibold))
         Spacer()
-        Text("Codex").foregroundStyle(.secondary)
+        if let url = chat.desktopURL {
+          Button("在 Codex 打开") {
+            if NSWorkspace.shared.open(url) { chat.stop() } else { model.notify("无法打开 Codex 桌面端") }
+          }.disabled(chat.busy)
+        }
         Menu {
           Button("新对话") { Task { await chat.newChat() } }.disabled(chat.busy)
           Button("添加执行者…") { model.panel("registeragent") }
           Menu("在其他宿主打开") {
-            ForEach(["codex", "claude", "chatgpt", "gemini"], id: \.self) { host in
+            ForEach(["claude", "chatgpt", "gemini"], id: \.self) { host in
               Button(host == "chatgpt" ? "ChatGPT" : host.capitalized) { external(host) }
             }
             if model.records.contains(where: {
@@ -34,7 +38,7 @@ struct CoordinatorChatView: View {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 14) {
             if chat.lines.isEmpty {
-              Text("和主 Agent 整理想法、安排任务或检查交付。对话由本机 Codex 保存。").foregroundStyle(.secondary)
+              Text("发送第一条消息后，即可在 Codex 打开同一对话。").foregroundStyle(.secondary)
             }
             ForEach(chat.lines) { line in
               VStack(alignment: .leading, spacing: 4) {
@@ -94,6 +98,11 @@ struct CoordinatorChatView: View {
         }
       }.padding(12)
     }.task { await chat.restore() }
+      .onReceive(
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+      ) { _ in
+        Task { await chat.restore() }
+      }
   }
   private func send() { Task { await chat.send() } }
   private func external(_ host: String) {

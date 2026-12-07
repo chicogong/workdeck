@@ -222,6 +222,7 @@ func run() throws {
     }
     try sendMessage("first")
     _ = try wait("AXStaticText", "reply 1")
+    _ = try wait("AXButton", "在 Codex 打开")
     try sendMessage("command")
     try press("允许一次")
     _ = try wait("AXStaticText", "accept")

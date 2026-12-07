@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Scripted Codex stdio peer for the macOS client contract tests, with synthetic data only."""
 import json
-import os
 import sys
 import time
 import uuid
@@ -48,13 +47,19 @@ for line in sys.stdin:
     elif method == "thread/start":
         assert p["sandbox"] == "read-only" and p["approvalPolicy"] == "on-request"
         thread_id = str(uuid.uuid4())
-        history[thread_id] = {"id": thread_id, "cwd": os.getcwd(), "turns": []}
+        history[thread_id] = {"id": thread_id, "cwd": p["cwd"], "threadSource": p["threadSource"], "turns": []}
         reply(r, thread=history[thread_id], sandbox={"type":"readOnly"}, approvalsReviewer="user")
+    elif method == "thread/name/set":
+        history[thread_id]["name"] = p["name"]
+        state.write_text(json.dumps(history))
+        reply(r)
     elif method in ("thread/resume", "thread/read"):
         thread_id = p["threadId"]
         if thread_id not in history:
             send({"id":r["id"], "error":{"code":-32602,"message":"unknown fixture thread"}})
         else:
+            if method == "thread/resume":
+                assert p["cwd"] == history[thread_id]["cwd"]
             reply(r, thread=history[thread_id], sandbox={"type":"readOnly"}, approvalsReviewer="user")
     elif method == "turn/start":
         assert p["threadId"] == thread_id

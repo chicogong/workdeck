@@ -22,7 +22,7 @@ import Foundation
     let base = fm.temporaryDirectory.appendingPathComponent("workdeck-chat-" + UUID().uuidString)
     try fm.createDirectory(at: base, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: base) }
-    let dir = base.appendingPathComponent("data")
+    let dir = base.appendingPathComponent(".workdeck")
     try fm.createDirectory(at: dir, withIntermediateDirectories: true)
     if !live {
       let fixture = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(
@@ -33,7 +33,7 @@ import Foundation
         "PATH", base.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
         1)
     }
-    let chat = CoordinatorChat(directory: dir)
+    let chat = CoordinatorChat(directory: dir, root: base)
     defer { chat.stop() }
     let nonce = "Harbor-" + String(UUID().uuidString.prefix(6))
     chat.draft =
@@ -47,8 +47,15 @@ import Foundation
       chat.lines.contains { $0.user }
         && chat.lines.last?.text.contains(live ? nonce : "reply 1") == true,
       "first reply or user history missing")
+    let marker = dir.appendingPathComponent("coordinator-thread")
+    let id = try String(contentsOf: marker, encoding: .utf8).trimmingCharacters(
+      in: .whitespacesAndNewlines)
+    try check(
+      chat.desktopURL?.absoluteString == "codex://threads/" + id, "handoff opens a different thread"
+    )
+    if live { print("Live WorkDeck test thread " + id) }
     if !live {
-      let secondWindow = CoordinatorChat(directory: dir)
+      let secondWindow = CoordinatorChat(directory: dir, root: base)
       await secondWindow.restore()
       try check(secondWindow.error.contains("另一个工作台"), "duplicate writer allowed")
       secondWindow.stop()
@@ -69,9 +76,28 @@ import Foundation
       await chat.interrupt()
       try await wait(chat) { !chat.busy }
     }
-    let firstHistory = chat.lines.map { $0.text }
+    var firstHistory = chat.lines.map { $0.text }
     chat.stop()
-    let resumed = CoordinatorChat(directory: dir)
+    let fixtureFile = dir.appendingPathComponent("fixture-history.json")
+    if !live {
+      var fixture =
+        try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureFile))
+        as! [String: RPCObject]
+      try check(
+        fixture[id]?["cwd"] as? String == base.resolvingSymlinksInPath().path, "wrong project")
+      try check(fixture[id]?["name"] as? String == "WorkDeck · first", "missing searchable title")
+      // Simulate another client's completed turn while WorkDeck is disconnected.
+      let outside = "Reply from the desktop client"
+      var turns = fixture[id]!["turns"] as! [RPCObject]
+      turns.append([
+        "id": "desktop-turn", "status": "completed",
+        "items": [["type": "agentMessage", "id": "desktop-reply", "text": outside]],
+      ])
+      fixture[id]?["turns"] = turns
+      try JSONSerialization.data(withJSONObject: fixture).write(to: fixtureFile)
+      firstHistory.append(outside)
+    }
+    let resumed = CoordinatorChat(directory: dir, root: base)
     defer { resumed.stop() }
     await resumed.restore()
     try check(resumed.error.isEmpty, "resume: " + resumed.error)
@@ -83,18 +109,36 @@ import Foundation
     try await wait(resumed) { !resumed.busy }
     try check(
       resumed.lines.count > firstHistory.count
-        && resumed.lines.last?.text.contains(live ? nonce : "reply 6") == true,
+        && resumed.lines.last?.text.contains(live ? nonce : "reply 7") == true,
       "follow-up lost context")
     if !live {
       let other = base.appendingPathComponent("other")
       try fm.createDirectory(at: other, withIntermediateDirectories: false)
       for file in ["coordinator-thread", "fixture-history.json"] {
-        try fm.copyItem(at: dir.appendingPathComponent(file), to: other.appendingPathComponent(file))
+        try fm.copyItem(
+          at: dir.appendingPathComponent(file), to: other.appendingPathComponent(file))
       }
-      let foreign = CoordinatorChat(directory: other)
+      let foreign = CoordinatorChat(directory: other, root: other)
       await foreign.restore()
-      try check(foreign.error.contains("其他工作区") && foreign.lines.isEmpty, "foreign transcript restored")
+      try check(
+        foreign.error.contains("其他工作区") && foreign.lines.isEmpty, "foreign transcript restored")
       foreign.stop()
+      resumed.stop()
+      var fixture =
+        try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureFile))
+        as! [String: RPCObject]
+      fixture[id]?.removeValue(forKey: "threadSource")
+      try JSONSerialization.data(withJSONObject: fixture).write(to: fixtureFile)
+      await resumed.restore()
+      try check(
+        resumed.error.contains("其他工作区") && resumed.desktopURL == nil, "unrelated root chat accepted"
+      )
+      fixture[id]?["cwd"] = dir.resolvingSymlinksInPath().path
+      try JSONSerialization.data(withJSONObject: fixture).write(to: fixtureFile)
+      await resumed.restore()
+      try check(
+        resumed.error.isEmpty && resumed.desktopURL?.lastPathComponent == id,
+        "legacy chat not restored")
       await resumed.newChat()
       try check(resumed.error.isEmpty && resumed.lines.isEmpty, "new chat did not open")
     }
