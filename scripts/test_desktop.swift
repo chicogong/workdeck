@@ -153,7 +153,9 @@ func run() throws {
   try fm.createSymbolicLink(at: temp.appendingPathComponent("codex"), withDestinationURL: fixture)
   let app = Process()
   app.executableURL = mac.appendingPathComponent("WorkDeck")
-  app.environment = env.merging(["PATH": temp.path + ":" + (env["PATH"] ?? "/usr/bin:/bin")]) {
+  app.environment = env.merging([
+    "WORKDECK_TEST_DELTA_DELAY": "1.5", "PATH": temp.path + ":" + (env["PATH"] ?? "/usr/bin:/bin"),
+  ]) {
     _, new in new
   }
   try app.run()
@@ -221,7 +223,14 @@ func run() throws {
       try press("发送")
     }
     try sendMessage("first")
+    let partial = try wait("AXStaticText", "rep")
+    guard attr(partial, "AXValue") as? String == "rep" else {
+      throw Failure("正文尚未完成时未看到流式增量")
+    }
     _ = try wait("AXStaticText", "reply 1")
+    _ = try wait("AXStaticText", "检查资料")
+    _ = try wait("AXStaticText", "workdeck catalog")
+    _ = try wait("AXButton", "在 Codex 打开")
     try sendMessage("command")
     try press("允许一次")
     _ = try wait("AXStaticText", "accept")
@@ -356,6 +365,8 @@ func run() throws {
   else { throw Failure("执行者检查时间未显示") }
   try press("工作区设置")
   _ = try wait("AXStaticText", temp.path)
+  try press("重新扫描工作区")
+  _ = try wait("AXStaticText", "已更新资料库")
   try click(wait("AXCell", "Skill 与工作流程"))
   _ = try wait("AXStaticText", "未安装")
   try press("阅读工作流程")

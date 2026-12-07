@@ -84,6 +84,10 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 			}
 		}
 	}
+	indexedDocs := map[string]bool{}
+	for _, g := range c.Resources {
+		indexedDocs[filepath.Clean(g.Path)] = true
+	}
 	for _, r := range c.Repos {
 		if !r.Product {
 			continue
@@ -92,7 +96,8 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 		if p.Name == "" {
 			p.Name = r.Name
 			p.Summary = r.Purpose
-			if file, e := sourceFile(root, r.Path+"/README.md"); e == nil {
+			readme := filepath.Join(r.Path, "README.md")
+			if file, e := sourceFile(root, readme); e == nil && (!r.discovered || indexedDocs[readme]) {
 				if f, e := os.Open(file); e == nil {
 					scan := bufio.NewScanner(f)
 					for n := 0; n < 20 && scan.Scan(); n++ {
@@ -121,6 +126,10 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 			candidates = append([]string{filepath.Join(cfg.ProductGuides, r.Name+".md")}, candidates...)
 		}
 		for _, rel := range candidates {
+			rel = filepath.Clean(rel)
+			if r.discovered && !indexedDocs[rel] {
+				continue
+			}
 			if _, e := sourceFile(root, rel); e == nil {
 				p.Guide = rel
 				c.Resources = append(c.Resources, Resource{Title: p.Name, Path: rel, Category: "产品文档"})

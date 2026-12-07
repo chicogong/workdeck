@@ -2,10 +2,22 @@ import Darwin
 import Foundation
 import SwiftUI
 
+enum ChatKind: String {
+  case user = "你"
+  case answer = "主 Agent"
+  case summary = "思考摘要"
+  case plan = "计划"
+  case command = "命令"
+  case files = "文件变更"
+  case tool = "工具"
+}
 struct ChatLine: Identifiable {
   let id: String
-  let user: Bool
+  let kind: ChatKind
+  var user: Bool { kind == .user }
   var text: String
+  var detail = ""
+  var state = ""
 }
 struct ChatApproval: Identifiable {
   let rpcID: Any
@@ -16,6 +28,9 @@ struct ChatApproval: Identifiable {
 
 @MainActor final class CoordinatorChat: ObservableObject {
   let directory: URL
+  private let catalogRoot: URL
+  private let project: URL
+  private static let source = "workdeck"
   @Published var draft = ""
   @Published private(set) var lines: [ChatLine] = []
   @Published private(set) var approvals: [ChatApproval] = []
@@ -24,11 +39,19 @@ struct ChatApproval: Identifiable {
   @Published private(set) var error = ""
   @Published private(set) var turnID: String?
   private var connection: CodexConnection?
-  private var threadID: String?
+  @Published private var threadID: String?
+  var desktopURL: URL? { threadID.flatMap { URL(string: "codex://threads/" + $0) } }
   private var lockFD: Int32 = -1
+  private var summaryParts: [String: [Int: String]] = [:]
   private var itemDetails: [String: String] = [:]
   private var marker: URL { directory.appendingPathComponent("coordinator-thread") }
-  init(directory: URL) { self.directory = directory }
+  init(directory: URL, root: URL) {
+    self.directory = directory.resolvingSymlinksInPath().standardizedFileURL
+    let root = root.resolvingSymlinksInPath().standardizedFileURL
+    catalogRoot = root
+    project =
+      self.directory.path == root.appendingPathComponent(".workdeck").path ? root : self.directory
+  }
 
   private func savedThread() throws -> String? {
     let fd = open(marker.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
@@ -83,21 +106,23 @@ struct ChatApproval: Identifiable {
       try c.notify("initialized")
       let cli = Bundle.main.url(forAuxiliaryExecutable: "workdeck-cli")?.path ?? "workdeck"
       let instructions =
-        "你是 WorkDeck 的主 Agent，负责与用户讨论、整理想法和验收。工作数据目录是当前目录。通过 CLI \(cli) --dir 指向当前目录读取 brief 和 show，使用 skills.show --title workspace-coordinator 获取协调协议。只按用户授权开放或修改任务。"
-      var params: RPCObject = [
-        "cwd": directory.path, "sandbox": "read-only", "approvalPolicy": "on-request",
-        "approvalsReviewer": "user",
-        "developerInstructions": instructions,
-      ]
+        "你是 WorkDeck 的主 Agent，负责讨论、整理想法和验收。使用 CLI \(cli.debugDescription)，传入 --dir \(directory.path.debugDescription) 和 --catalog-root \(catalogRoot.path.debugDescription)。通过 skills.show --title workspace-coordinator 读取首次建库与任务协议。首次建库使用 init，要求扫描或刷新时用 catalog.scan，再用 catalog 核对结果。通过 brief 和 show 读取任务。只按用户授权开放或修改任务。"
+      var cwd = project
       if let saved {
-        // Check ownership before resuming: the marker can arrive through Git.
+        // New chats use the project root. Old chats keep their recorded data directory.
         let metadata = try await c.request(
           "thread/read", ["threadId": saved, "includeTurns": false])
-        try checkDirectory(metadata)
-        params["threadId"] = saved
+        cwd = try workspaceDirectory(metadata)
       }
+      var params: RPCObject = [
+        "cwd": cwd.path, "sandbox": "read-only", "approvalPolicy": "on-request",
+        "approvalsReviewer": "user", "developerInstructions": instructions,
+      ]
+      if let saved { params["threadId"] = saved } else { params["threadSource"] = Self.source }
       let result = try await c.request(saved == nil ? "thread/start" : "thread/resume", params)
-      try checkDirectory(result)
+      guard try workspaceDirectory(result).path == cwd.path else {
+        throw ChatFailure("Codex 返回了其他工作目录。")
+      }
       guard (result["sandbox"] as? RPCObject)?["type"] as? String == "readOnly",
         result["approvalsReviewer"] as? String == "user"
       else { throw ChatFailure("当前 Codex 配置无法提供只读沙箱及手动审批，请检查 CLI 配置。") }
@@ -112,6 +137,11 @@ struct ChatApproval: Identifiable {
         for item in turn["items"] as? [RPCObject] ?? [] { receiveItem(item) }
         if turn["status"] as? String == "inProgress" { turnID = turn["id"] as? String }
       }
+      if saved != nil, (thread["name"] as? String ?? "").isEmpty,
+        let first = lines.first(where: { $0.user })
+      {
+        nameChat(c, id: id, message: first.text)
+      }
       return c
     } catch {
       if connection === c { stop() }
@@ -119,13 +149,13 @@ struct ChatApproval: Identifiable {
     }
   }
 
-  private func checkDirectory(_ response: RPCObject) throws {
-    guard let thread = response["thread"] as? RPCObject, let cwd = thread["cwd"] as? String,
-      URL(fileURLWithPath: cwd).resolvingSymlinksInPath().standardizedFileURL.path
-        == directory.resolvingSymlinksInPath().standardizedFileURL.path
-    else {
-      throw ChatFailure("此会话属于其他工作区。可在当前工作区开始新对话。")
+  private func workspaceDirectory(_ response: RPCObject) throws -> URL {
+    if let thread = response["thread"] as? RPCObject, let cwd = thread["cwd"] as? String {
+      let path = URL(fileURLWithPath: cwd).resolvingSymlinksInPath().standardizedFileURL.path
+      if path == directory.path { return directory }
+      if path == project.path, thread["threadSource"] as? String == Self.source { return project }
     }
+    throw ChatFailure("此会话属于其他工作区。可在当前工作区开始新对话。")
   }
 
   func restore() async {
@@ -146,6 +176,7 @@ struct ChatApproval: Identifiable {
     error = ""
     status = "正在连接 Codex"
     do {
+      let isNew = connection == nil && !FileManager.default.fileExists(atPath: marker.path)
       let c = try await connect()
       guard let threadID else { throw ChatFailure("会话未连接。") }
       if turnID != nil {
@@ -154,9 +185,11 @@ struct ChatApproval: Identifiable {
       }
       status = "正在回复"
       let result = try await c.request(
-        "turn/start", ["threadId": threadID, "input": [["type": "text", "text": message]]])
+        "turn/start",
+        ["threadId": threadID, "summary": "auto", "input": [["type": "text", "text": message]]])
       if draft.trimmingCharacters(in: .whitespacesAndNewlines) == message { draft = "" }
       if busy, let turn = result["turn"] as? RPCObject { turnID = turn["id"] as? String }
+      if isNew { nameChat(c, id: threadID, message: message) }
     } catch {
       busy = false
       status = ""
@@ -185,28 +218,67 @@ struct ChatApproval: Identifiable {
       _ = try await c.request("turn/interrupt", ["threadId": threadID, "turnId": turnID])
     } catch { self.error = error.localizedDescription }
   }
-  private func upsert(_ id: String, user: Bool, text: String, append: Bool = false) {
-    if let index = lines.lastIndex(where: { $0.id == id }) {
-      if append { lines[index].text += text } else { lines[index].text = text }
-    } else {
-      lines.append(ChatLine(id: id, user: user, text: text))
+  private func nameChat(_ c: CodexConnection, id: String, message: String) {
+    guard let first = message.split(whereSeparator: { $0.isNewline }).first else { return }
+    Task {
+      _ = try? await c.request(
+        "thread/name/set", ["threadId": id, "name": "WorkDeck · " + String(first.prefix(48))])
     }
   }
-  private func receiveItem(_ item: RPCObject) {
+
+  private func update(_ id: String, _ kind: ChatKind, _ edit: (inout ChatLine) -> Void) {
+    if let index = lines.lastIndex(where: { $0.id == id }) {
+      edit(&lines[index])
+    } else {
+      var row = ChatLine(id: id, kind: kind, text: "")
+      edit(&row)
+      lines.append(row)
+    }
+  }
+
+  private func receiveItem(_ item: RPCObject, completed: Bool = true) {
     guard let id = item["id"] as? String else { return }
+    let status = item["status"] as? String
+    let state = status == "failed" || status == "declined" ? "未完成" : (completed ? "已结束" : "进行中")
     switch item["type"] as? String {
     case "userMessage":
       let text = (item["content"] as? [RPCObject] ?? []).compactMap { $0["text"] as? String }
         .joined(separator: "\n")
-      upsert(id, user: true, text: text)
-    case "agentMessage":
-      if let text = item["text"] as? String, !text.isEmpty { upsert(id, user: false, text: text) }
+      update(id, .user) { $0.text = text }
+    case "agentMessage", "plan":
+      let kind: ChatKind = item["type"] as? String == "plan" ? .plan : .answer
+      if let text = item["text"] as? String, !text.isEmpty { update(id, kind) { $0.text = text } }
+    case "reasoning":
+      let text = (item["summary"] as? [String] ?? []).joined(separator: "\n\n")
+      update(id, .summary) { line in
+        if !text.isEmpty { line.text = text }
+        line.state = state
+      }
+      if completed { summaryParts.removeValue(forKey: id) }
     case "commandExecution":
-      itemDetails[id] = item["command"] as? String
+      let command = item["command"] as? String ?? ""
+      itemDetails[id] = command
+      update(id, .command) { line in
+        line.text = command
+        if let output = item["aggregatedOutput"] as? String {
+          line.detail = String(output.suffix(8192))
+        }
+        line.state = (item["exitCode"] as? Int).map { "退出码 " + String($0) } ?? state
+      }
     case "fileChange":
-      itemDetails[id] = (item["changes"] as? [RPCObject] ?? []).map {
+      let changes = item["changes"] as? [RPCObject] ?? []
+      itemDetails[id] = changes.map {
         [$0["path"] as? String, $0["diff"] as? String].compactMap { $0 }.joined(separator: "\n")
       }.joined(separator: "\n")
+      update(id, .files) {
+        $0.text = changes.compactMap { $0["path"] as? String }.joined(separator: "\n")
+        $0.state = state
+      }
+    case "mcpToolCall", "dynamicToolCall", "webSearch":
+      update(id, .tool) {
+        $0.text = item["tool"] as? String ?? item["query"] as? String ?? "搜索"
+        $0.state = state
+      }
     default: break
     }
   }
@@ -274,15 +346,33 @@ struct ChatApproval: Identifiable {
       turnID = nil
       approvals = []
       itemDetails = [:]
+      summaryParts = [:]
       return
     }
     guard let active = turnID, p["turnId"] as? String == active else { return }
     switch method {
     case "item/started", "item/completed":
-      if let item = p["item"] as? RPCObject { receiveItem(item) }
-    case "item/agentMessage/delta":
+      if let item = p["item"] as? RPCObject {
+        receiveItem(item, completed: method == "item/completed")
+      }
+    case "item/agentMessage/delta", "item/plan/delta":
       if let id = p["itemId"] as? String, let text = p["delta"] as? String {
-        upsert(id, user: false, text: text, append: true)
+        update(id, method == "item/plan/delta" ? .plan : .answer) { $0.text += text }
+      }
+    case "item/reasoning/summaryTextDelta":
+      if let id = p["itemId"] as? String, let index = p["summaryIndex"] as? Int,
+        let delta = p["delta"] as? String
+      {
+        summaryParts[id, default: [:]][index, default: ""] += delta
+        let parts = summaryParts[id] ?? [:]
+        update(id, .summary) {
+          $0.text = parts.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n\n")
+          $0.state = "进行中"
+        }
+      }
+    case "item/commandExecution/outputDelta":
+      if let id = p["itemId"] as? String, let delta = p["delta"] as? String {
+        update(id, .command) { $0.detail = String(($0.detail + delta).suffix(8192)) }
       }
     case "error":
       if p["willRetry"] as? Bool != true {
@@ -312,6 +402,7 @@ struct ChatApproval: Identifiable {
     status = ""
     approvals = []
     itemDetails = [:]
+    summaryParts = [:]
   }
   func stop() {
     let c = connection

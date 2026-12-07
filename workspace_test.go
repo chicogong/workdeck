@@ -112,13 +112,13 @@ func TestProductDocsJoinSnapshotWithoutReplacingPositioning(t *testing.T) {
 	write("products/README.md", "| `desk/` | Desk（桌面） | 本地桌面工作区 |\n")
 	write("catalog/strategy.md", "> 当前快照 2026-09-12\n## 当前组合\n| Desk | 录入 | Jane | 验证 | 完成体验 |\n")
 	write("products/desk/ROADMAP.md", "# 路线图\n")
-	c := catalog(root)
+	c := testCatalogLocation(root).catalog()
 	for _, p := range c.Products {
 		if p.Repo == "products/desk" {
 			if p.Summary != "本地桌面工作区" || p.Stage != "验证" || p.AsOf != "2026-09-12" || p.Guide != "products/desk/ROADMAP.md" {
 				t.Fatal(p)
 			}
-			if _, e := resource(root, p.Guide); e != nil {
+			if _, e := testCatalogLocation(root).resource(p.Guide); e != nil {
 				t.Fatal(e)
 			}
 			return
@@ -192,7 +192,7 @@ func TestPortableWorkerPromptAndBundledSkill(t *testing.T) {
 		if err != nil || !strings.Contains(v.(string), "name: "+role) {
 			t.Fatal(role, err)
 		}
-		guide, err := resource(dir, "WorkDeck/skills/"+role+"/SKILL.md")
+		guide, err := testCatalogLocation(dir).resource("WorkDeck/skills/" + role + "/SKILL.md")
 		if err != nil || !strings.Contains(v.(string), guide.(map[string]any)["body"].(string)) {
 			t.Fatal(guide, err)
 		}
@@ -204,7 +204,7 @@ func TestPortableWorkerPromptAndBundledSkill(t *testing.T) {
 
 func TestCatalogIsOptInAndKeepsSourcesInsideRoot(t *testing.T) {
 	root := t.TempDir()
-	if c := catalog(root); len(c.Resources) != 1 || len(c.Products) != 1 || len(c.Notices) != 0 {
+	if c := testCatalogLocation(root).catalog(); len(c.Resources) != 1 || len(c.Products) != 1 || len(c.Notices) != 0 {
 		t.Fatal("unexpected first-run catalog", c)
 	}
 	dir := filepath.Join(root, ".workdeck")
@@ -224,7 +224,11 @@ func TestCatalogIsOptInAndKeepsSourcesInsideRoot(t *testing.T) {
 	if err := initDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	if c := catalog(root); len(c.Resources) != 1 {
+	if c := testCatalogLocation(root).catalog(); len(c.Resources) != 1 {
 		t.Fatal("redirected source listed", c)
 	}
+}
+
+func testCatalogLocation(root string) Location {
+	return Location{root, filepath.Join(root, ".workdeck")}
 }

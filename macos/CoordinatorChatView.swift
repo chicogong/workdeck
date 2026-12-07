@@ -10,12 +10,16 @@ struct CoordinatorChatView: View {
         Label("主 Agent", systemImage: "bubble.left.and.bubble.right").font(
           .title3.weight(.semibold))
         Spacer()
-        Text("Codex").foregroundStyle(.secondary)
+        if let url = chat.desktopURL {
+          Button("在 Codex 打开") {
+            if NSWorkspace.shared.open(url) { chat.stop() } else { model.notify("无法打开 Codex 桌面端") }
+          }.disabled(chat.busy)
+        }
         Menu {
           Button("新对话") { Task { await chat.newChat() } }.disabled(chat.busy)
           Button("添加执行者…") { model.panel("registeragent") }
           Menu("在其他宿主打开") {
-            ForEach(["codex", "claude", "chatgpt", "gemini"], id: \.self) { host in
+            ForEach(["claude", "chatgpt", "gemini"], id: \.self) { host in
               Button(host == "chatgpt" ? "ChatGPT" : host.capitalized) { external(host) }
             }
             if model.records.contains(where: {
@@ -34,15 +38,10 @@ struct CoordinatorChatView: View {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 14) {
             if chat.lines.isEmpty {
-              Text("和主 Agent 整理想法、安排任务或检查交付。对话由本机 Codex 保存。").foregroundStyle(.secondary)
+              Text("发送第一条消息后，即可在 Codex 打开同一对话。").foregroundStyle(.secondary)
             }
             ForEach(chat.lines) { line in
-              VStack(alignment: .leading, spacing: 4) {
-                Text(line.user ? "你" : "主 Agent").font(.caption.weight(.semibold)).foregroundStyle(
-                  .secondary)
-                Text(line.text).textSelection(.enabled).frame(
-                  maxWidth: .infinity, alignment: .leading)
-              }
+              ChatEntry(line: line)
             }
             Color.clear.frame(height: 1).id("bottom").onAppear { followsTail = true }.onDisappear {
               followsTail = false
@@ -53,8 +52,20 @@ struct CoordinatorChatView: View {
             proxy.scrollTo("bottom", anchor: .bottom)
           }
         }
-        .onChange(of: chat.lines.last?.text.utf8.count) { _ in
+        .onChange(
+          of: (chat.lines.last?.text.utf8.count ?? 0) + (chat.lines.last?.detail.utf8.count ?? 0)
+        ) { _ in
           if followsTail { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+        .overlay(alignment: .bottomTrailing) {
+          if !followsTail && !chat.lines.isEmpty {
+            Button {
+              followsTail = true
+              proxy.scrollTo("bottom", anchor: .bottom)
+            } label: {
+              Image(systemName: "arrow.down.circle.fill")
+            }.buttonStyle(.borderless).help("回到最新消息").accessibilityLabel("回到最新消息").padding(8)
+          }
         }
       }
       if let a = chat.approvals.first {
@@ -94,6 +105,11 @@ struct CoordinatorChatView: View {
         }
       }.padding(12)
     }.task { await chat.restore() }
+      .onReceive(
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+      ) { _ in
+        Task { await chat.restore() }
+      }
   }
   private func send() { Task { await chat.send() } }
   private func external(_ host: String) {
@@ -105,5 +121,46 @@ struct CoordinatorChatView: View {
         model.notify(result["copied"] == true ? "已复制上下文，请在对话中粘贴" : "已打开对话")
       } catch { model.notify(error.localizedDescription) }
     }
+  }
+}
+
+private struct ChatEntry: View {
+  let line: ChatLine
+  @State private var expanded = false
+  private var symbol: String? {
+    switch line.kind {
+    case .summary: return "sparkles"
+    case .command: return "terminal"
+    case .tool: return "wrench"
+    case .files: return "doc.on.doc"
+    case .plan: return "checklist"
+    case .user, .answer: return nil
+    }
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 5) {
+        if let symbol { Image(systemName: symbol) }
+        Text(line.kind == .summary && line.text.isEmpty ? "思考" : line.kind.rawValue)
+        if !line.state.isEmpty { Text(line.state).fontWeight(.regular) }
+      }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      if !line.text.isEmpty {
+        Text(line.text).font(line.kind == .command ? .callout.monospaced() : .body)
+          .lineLimit(line.kind == .command && !expanded ? 3 : nil)
+          .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if !line.detail.isEmpty {
+        DisclosureGroup("输出", isExpanded: $expanded) {
+          Text(line.detail).font(.caption.monospaced()).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      } else if line.kind == .command && line.text.count > 120 {
+        Button(expanded ? "收起命令" : "展开命令") { expanded.toggle() }.buttonStyle(.link)
+      }
+    }
+    .padding(line.user ? 9 : 0)
+    .background(
+      line.user ? Color.accentColor.opacity(0.07) : Color.clear,
+      in: RoundedRectangle(cornerRadius: 8))
   }
 }

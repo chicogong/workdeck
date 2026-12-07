@@ -53,7 +53,7 @@ workdeck --dir "$demo" brief
 
 The work tray puts pending decisions first. Type an idea and press Return, or drag in text, a link or a file reference. Drag an idea into personal to-dos to keep a link to its source. Drag to reorder to-dos and use the checkbox to complete them. ⌘N focuses capture and ⌘F searches the current list.
 
-Select a product to read its purpose, blueprint, next step and associated repositories. The library opens Markdown in the detail pane. Select the coordinator or a worker to see its queue or start a conversation. Select the coordinator to chat directly with a signed-in local Codex CLI. Stream replies, interrupt a turn, and review command, file and permission requests in the detail pane. The session starts with a read-only sandbox in the data directory. Codex stores the conversation; WorkDeck keeps its thread ID and resumes it on the same machine. Other hosts remain available in the conversation menu. Finder and host-opening actions require macOS.
+Select a product to read its purpose, blueprint, next step and associated repositories. The library opens Markdown in the detail pane. Select the coordinator or a worker to see its queue or start a conversation. Select the coordinator to chat directly with a signed-in local Codex CLI. Stream replies, interrupt a turn, and review command, file and permission requests in the detail pane. New chats use a read-only sandbox and appear under the workspace root in the standard layout. After the first message, search Codex for `WorkDeck ·` and words from that message, or select **在 Codex 打开** after the reply to continue the same chat on this Mac. WorkDeck keeps the thread ID. Other hosts remain available in the conversation menu. Finder and host-opening actions require macOS.
 
 The default root is `~/Github`. Working records live in `~/Github/.workdeck/`. Use Workspace Settings (⌘,) or `workdeck workspace.paths` to see both paths. `workdeck workspace.use --path /path/to/root` changes the shared selection. `--dir` or `WORKDECK_HOME` selects an explicit data directory. Catalog overrides use `--catalog-root` or `WORKDECK_CATALOG`. On upgrade, stop older workers and the older app before opening the default root. The first migration retains the original store.
 
@@ -100,6 +100,6 @@ The web test uses Playwright and Chrome. The desktop test needs Accessibility pe
 
 ## Catalog and license
 
-Use the optional root-relative `.workdeck/catalog.json` to connect existing repositories and documents. [Catalog configuration](docs/catalog.md)
+On first initialization, WorkDeck indexes local repositories and their Markdown documents. Run `workdeck catalog.scan` to refresh. The optional `.workdeck/catalog.json` preserves curated sources separately. [Catalog configuration](docs/catalog.md)
 
 WorkDeck code, documentation and bundled artwork are licensed under the [MIT License](LICENSE). Identify the publisher when using the WorkDeck name or logo. Both the Mac and npm distributions include third-party notices.

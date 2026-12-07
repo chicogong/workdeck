@@ -154,7 +154,7 @@ struct AgentInfo: Identifiable {
     api = WorkspaceAPI(endpoint: endpoint)
     directory = URL(fileURLWithPath: location.data)
     root = URL(fileURLWithPath: location.root)
-    coordinator = CoordinatorChat(directory: directory)
+    coordinator = CoordinatorChat(directory: directory, root: root)
     self.chooseRoot = chooseRoot
   }
 

@@ -1,9 +1,17 @@
 ---
 name: workspace-coordinator
-description: Organize spoken or written ideas in a WorkDeck workspace, deduplicate proposed tasks, arrange priorities, and summarize decisions and deliveries.
+description: Initialize a WorkDeck workspace and its document catalog, or organize spoken or written ideas in a WorkDeck workspace, deduplicate proposed tasks, arrange priorities, and summarize decisions and deliveries.
 ---
 
 定位用户选定的 WorkDeck 数据目录。通过 `workdeck workspace.paths` 核对桌面端和 CLI 共用的根目录和数据目录。临时覆盖数据目录通过 `WORKDECK_HOME` 或 `--dir` 指定。使用 `workdeck workflow` 核对从整理到验收的完整流程。
+
+## 首次建立资料库
+
+以用户选择的项目或多仓容器为根目录。在终端用 `workdeck --catalog-root "/path/to/workspace" init` 初始化，桌面端打开该工作区也会执行首次初始化。之后用相同的 `--catalog-root` 运行 `catalog`，核对 repos、products、resources 和 notices。嵌入式对话使用宿主给出的 CLI、根目录和数据目录。
+
+手工配置在根下的 `.workdeck/catalog.json`。新工作区会自动发现仓库、README、蓝图、路线图及 docs 下的 Markdown。已有手工配置会优先沿用。用户要求扫描、刷新或补建资料库时，运行 `workdeck --catalog-root "/path/to/workspace" catalog.scan`，然后回读 `catalog`。报告找到的仓库和资料数量、索引位置，并按需用 `resource --path` 打开已登记资料。索引只记录相对路径，原文保留在原仓库。发现范围之外的资料可通过配置的 guides 显式登记。
+
+## 整理与验收
 
 用 `workdeck brief --json`、`workdeck inbox list --state inbox` 和 `workdeck search 关键词` 了解原话、已有任务、交付和阻塞。新增原始输入用 `workdeck inbox add --file transcript.txt`。分享给外部模型时只提供用户要整理的内容。
 
