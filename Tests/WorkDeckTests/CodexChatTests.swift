@@ -1,9 +1,9 @@
-import Darwin
-// Compile alongside CodexConnection.swift and CoordinatorChat.swift.
-// With --live, only two synthetic messages are sent through the installed Codex CLI.
 import Foundation
+import XCTest
 
-@main struct ChatCheck {
+@testable import WorkDeck
+
+final class CodexChatTests: XCTestCase {
   @MainActor static func wait(_ chat: CoordinatorChat, until condition: () -> Bool) async throws {
     let deadline = Date().addingTimeInterval(120)
     while !condition() {
@@ -16,14 +16,15 @@ import Foundation
   static func check(_ value: Bool, _ reason: String) throws {
     if !value { throw ChatFailure(reason) }
   }
-  @MainActor static func run() async throws {
-    let live = CommandLine.arguments.contains("--live")
+  @MainActor static func run(live: Bool) async throws {
     let fm = FileManager.default
     let base = fm.temporaryDirectory.appendingPathComponent("workdeck-chat-" + UUID().uuidString)
     try fm.createDirectory(at: base, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: base) }
     let dir = base.appendingPathComponent(".workdeck")
     try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    let originalPath = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+    defer { if !live { setenv("PATH", originalPath, 1) } }
     if !live {
       let fixture = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(
         "scripts/fixtures/chat-server.py")
@@ -158,10 +159,9 @@ import Foundation
         : "PASS Codex fixture: streaming, grant/deny, interrupt, single writer, resume and new chat"
     )
   }
-  static func main() async {
-    do { try await run() } catch {
-      fputs("FAIL: " + error.localizedDescription + "\n", stderr)
-      exit(1)
-    }
+  func testProtocol() async throws { try await Self.run(live: false) }
+  func testLiveCodex() async throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["WORKDECK_TEST_LIVE_CODEX"] == "1")
+    try await Self.run(live: true)
   }
 }

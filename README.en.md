@@ -29,7 +29,7 @@ A chat is a good place to explore an idea. A repository is a good place to keep 
 
 Capture → triage → open for work → claim → review a plan when required → deliver evidence → accept. Personal to-dos can be checked off directly.
 
-People decide what is worth doing and whether the result works. The Mac coordinator streams a conversation from your local Codex CLI. Workers use their existing execution environments and schedulers. Two skills describe the coordinator and worker roles. The Go CLI enforces task transitions for both the Mac app and local browser interface. Git or ZIP supports handoff between machines with one active machine at a time.
+People decide what is worth doing and whether the result works. The Mac coordinator streams a conversation from the selected local Codex or OpenCode CLI. Workers use their existing execution environments and schedulers. Two skills describe the coordinator and worker roles. The Go CLI enforces task transitions for both the Mac app and local browser interface. Git or ZIP supports handoff between machines with one active machine at a time.
 
 ![The Mac coordinator turns a fictional offline-route idea into a task and two acceptance criteria. The conversation is mock data.](docs/images/coordinator.png)
 
@@ -53,7 +53,7 @@ workdeck --dir "$demo" brief
 
 The work tray puts pending decisions first. Type an idea and press Return, or drag in text, a link or a file reference. Drag an idea into personal to-dos to keep a link to its source. Drag to reorder to-dos and use the checkbox to complete them. ⌘N focuses capture and ⌘F searches the current list.
 
-Select a product to read its purpose, blueprint, next step and associated repositories. The library opens Markdown in the detail pane. Select the coordinator or a worker to see its queue or start a conversation. Select the coordinator to chat directly with a signed-in local Codex CLI. Stream replies, interrupt a turn, and review command, file and permission requests in the detail pane. New chats use a read-only sandbox and appear under the workspace root in the standard layout. After the first message, search Codex for `WorkDeck ·` and words from that message, or select **在 Codex 打开** after the reply to continue the same chat on this Mac. WorkDeck keeps the thread ID. Other hosts remain available in the conversation menu. Finder and host-opening actions require macOS.
+Select a product to read its purpose, blueprint, next step and associated repositories. The library opens Markdown in the detail pane. Select the coordinator or a worker to see its queue or start a conversation. Use the picker in the coordinator pane to select Codex or OpenCode. Install the chosen CLI and configure its model or account first. Each provider restores its own conversation. Stream replies, interrupt a turn, and review command, file and permission requests in the detail pane. New Codex chats use a read-only sandbox and appear under the workspace root in the standard layout. After the first message, search Codex for `WorkDeck ·` and words from that message, or select **在 Codex 打开** after the reply to continue the same chat on this Mac. WorkDeck keeps the thread ID. Other hosts remain available in the conversation menu. Finder and host-opening actions require macOS.
 
 The default root is `~/Github`. Working records live in `~/Github/.workdeck/`. Use Workspace Settings (⌘,) or `workdeck workspace.paths` to see both paths. `workdeck workspace.use --path /path/to/root` changes the shared selection. `--dir` or `WORKDECK_HOME` selects an explicit data directory. Catalog overrides use `--catalog-root` or `WORKDECK_CATALOG`. On upgrade, stop older workers and the older app before opening the default root. The first migration retains the original store.
 
@@ -92,9 +92,12 @@ open build/WorkDeck.app
 go test -race ./...
 go vet ./...
 python3 scripts/test_flow.py
+WORKDECK_TEST_OPENCODE="$(command -v opencode)" swift test
 NODE_PATH="$(npm root -g)" node scripts/test_ui.cjs
-swift scripts/test_desktop.swift
+WORKDECK_TEST_OPENCODE="$(command -v opencode)" swift scripts/test_desktop.swift
 ```
+
+The OpenCode integration runs the installed CLI (2.4.3 in CI) against a loopback model in a temporary account. Omit `WORKDECK_TEST_OPENCODE` to run the Codex fixture and other regressions on their own.
 
 The web test uses Playwright and Chrome. The desktop test needs Accessibility permission for the test host. Both run against temporary records. Use `./scripts/package-dev.sh` for the Mac ZIP and `./scripts/package-npm.sh` for the standalone CLI package. The release version comes from `VERSION`. [Product blueprint (Chinese)](BLUEPRINT.md) · [Design review (Chinese)](DESIGN.md)
 

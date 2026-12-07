@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "swift-acp",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/wiedymi/swift-acp.git",
+      "state" : {
+        "revision" : "e606d69b06f1af09675fa3a96393b1934f68038c",
+        "version" : "0.1.0"
+      }
+    }
+  ],
+  "version" : 2
+}

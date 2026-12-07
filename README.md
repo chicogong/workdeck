@@ -29,7 +29,7 @@
 
 工作托盘记录原话 → 主 Agent 整理并等待开放 → 执行者领取 → 复杂任务先审方案 → 执行并提交证据 → 人体验并确认。个人待办可以直接勾选完成。
 
-设计上，人做取舍和验收，工具负责执行。本机 Codex 提供内嵌对话，执行工具使用各自的定时任务，两个 Skill 描述角色，Go CLI 负责领取与状态校验。Mac 界面和浏览器界面都读取同一份记录。跨机器使用 Git 或 ZIP 交接，同一时间由一台机器执行。
+设计上，人做取舍和验收，工具负责执行。Mac 右栏通过本机的 Codex 或 OpenCode 提供内嵌对话，执行工具使用各自的定时任务，两个 Skill 描述角色，Go CLI 负责领取与状态校验。Mac 界面和浏览器界面都读取同一份记录。跨机器使用 Git 或 ZIP 交接，同一时间由一台机器执行。
 
 ![在主 Agent 右栏把离线路线的想法整理成任务与验收条件，示例对话使用虚构数据](docs/images/coordinator.png)
 
@@ -71,7 +71,7 @@ workdeck brief
 - **收集**。在记录框输入原话，按 Return 保存。⌘N 聚焦记录，⌘F 搜索当前列表。将选中的文字、链接或 Finder 文件拖入清单也能记录，文件以位置引用保存。
 - **安排**。把想法拖到「个人待办」，或在右栏点「列为待办」。再次转换会定位已有关联待办。将一条个人待办拖到另一条前面可调整顺序，复选框或空格键勾选完成。已处理事项从列表选项查看。
 - **验收**。打开托盘时优先选中待决定的事项。方案或交付正文、体验步骤和证据显示在右栏，批准、验收、退回和独立验收按所选状态提供。
-- **协作**。在左栏选择主 Agent，中栏显示待整理想法、待安排任务和待确认交付。选择执行者后，只显示该执行者的工作。右栏可直接发起对话；阅读任务后点中栏的对话按钮回到该 Agent。可从「文件 → 添加 Agent」登记其他执行者。主 Agent 使用本机 Codex，支持流式回复、停止、审批与重开续聊。先安装 Codex CLI 并完成登录。第一条消息发出后，可在 Codex 搜索 `WorkDeck ·` 和首句关键词，或在回复结束后点「在 Codex 打开」续聊。工作区保存会话编号。其他宿主仍可从对话选项打开。首次使用的数据目录可能触发宿主信任确认。
+- **协作**。在左栏选择主 Agent，中栏显示待整理想法、待安排任务和待确认交付。选择执行者后，只显示该执行者的工作。右栏可直接发起对话；阅读任务后点中栏的对话按钮回到该 Agent。可从「文件 → 添加 Agent」登记其他执行者。主 Agent 右栏可选本机 Codex 或 OpenCode。先安装所选 CLI 并配置模型或登录，再发送消息。两种工具分别保存对话，支持流式回复、停止、审批和重开续聊。使用 Codex 时，第一条消息发出后可在 Codex 搜索 `WorkDeck ·` 和首句关键词，或在回复结束后点「在 Codex 打开」续聊。工作区保存会话编号。其他宿主仍可从对话选项打开。首次使用的数据目录可能触发宿主信任确认。
 - **浏览产品**。选择产品即可查看定位、蓝图、下一步、关联事项和真实仓库路径。资料库支持同页阅读 Markdown；列表选项可展开按工作区分区排列的仓库与历史事项。[WorkDeck 产品蓝图](BLUEPRINT.md)
 
 窗口、分栏、列表、搜索、复选框与主要操作使用 AppKit 和 SwiftUI。Markdown 表格和多字段编辑沿用内嵌 WebKit 阅读器及表单。浏览器工作台仍可通过 `workdeck serve` 打开，也支持文字与链接拖入、想法转待办和待办排序。
@@ -123,9 +123,12 @@ workdeck --dir /path/to/new-workspace import --path workdeck-backup.zip
 go test -race ./...
 go vet ./...
 python3 scripts/test_flow.py
+WORKDECK_TEST_OPENCODE="$(command -v opencode)" swift test
 NODE_PATH="$(npm root -g)" node scripts/test_ui.cjs
-swift scripts/test_desktop.swift
+WORKDECK_TEST_OPENCODE="$(command -v opencode)" swift scripts/test_desktop.swift
 ```
+
+OpenCode 集成测试使用已安装的 CLI（CI 固定为 2.4.3）、临时账户目录和本机模拟模型。省略 `WORKDECK_TEST_OPENCODE` 可只跑 Codex 夹具与其余回归。
 
 网页测试使用 Playwright 和本机 Google Chrome。桌面测试使用 macOS 辅助功能操作独立测试窗口，从应用包内 CLI 回读写入数据，需测试宿主已获辅助功能权限。CLI 测试使用临时目录及本地 bare Git 仓库；界面测试通过真实网页操作和独立 CLI 进程衔接，截图在 `build/ui-smoke.png`。本机模型接口测试使用受控的 Ollama 格式响应。
 

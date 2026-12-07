@@ -19,6 +19,7 @@ jobs:
       - run: python3 scripts/test_flow.py
 
   mac-chat:
+    timeout-minutes: 20
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -26,5 +27,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: ./scripts/build.sh
-      - run: swiftc -parse-as-library -swift-version 5 macos/CodexConnection.swift macos/CoordinatorChat.swift scripts/test_chat.swift -o build/test-chat
-      - run: build/test-chat
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm install --prefix "$RUNNER_TEMP/acp-tools" --no-audit --no-fund @opencode/cli@2.4.3
+      - run: WORKDECK_TEST_OPENCODE="$RUNNER_TEMP/acp-tools/node_modules/.bin/opencode" swift test --disable-automatic-resolution

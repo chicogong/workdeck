@@ -10,18 +10,23 @@ func attr(_ el: AXUIElement, _ key: String) -> CFTypeRef? {
   var v: CFTypeRef?
   return AXUIElementCopyAttributeValue(el, key as CFString, &v) == .success ? v : nil
 }
-func elements(_ el: AXUIElement, role: String, label: String = "", depth: Int = 0) -> [AXUIElement]
-{
-  guard depth < 24 else { return [] }
-  let names = ["AXDescription", "AXTitle", "AXValue"].compactMap { attr(el, $0) as? String }
+func elements(
+  _ el: AXUIElement, role: String, label: String = "", limit: Int = .max, depth: Int = 0
+) -> [AXUIElement] {
+  guard depth < 24, limit > 0 else { return [] }
   var found: [AXUIElement] = []
-  if attr(el, "AXRole") as? String == role
-    && (label.isEmpty || names.contains(where: { $0.contains(label) }))
+  if attr(el, "AXRole") as? String == role,
+    label.isEmpty
+      || ["AXDescription", "AXTitle", "AXValue"].contains(where: {
+        (attr(el, $0) as? String)?.contains(label) == true
+      })
   {
     found.append(el)
   }
-  for c in attr(el, "AXChildren") as? [AXUIElement] ?? [] {
-    found += elements(c, role: role, label: label, depth: depth + 1)
+  if found.count == limit { return found }
+  for child in attr(el, "AXChildren") as? [AXUIElement] ?? [] {
+    found += elements(child, role: role, label: label, limit: limit - found.count, depth: depth + 1)
+    if found.count == limit { break }
   }
   return found
 }
@@ -151,6 +156,25 @@ func run() throws {
   let fixture = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(
     "scripts/fixtures/chat-server.py")
   try fm.createSymbolicLink(at: temp.appendingPathComponent("codex"), withDestinationURL: fixture)
+  let model = Process()
+  if let realAgent = env["WORKDECK_TEST_OPENCODE"] {
+    let ready = Pipe()
+    model.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    model.arguments = [
+      fixture.deletingLastPathComponent().appendingPathComponent("opencode-model.py").path,
+      temp.path, temp.appendingPathComponent("opencode").path,
+      temp.appendingPathComponent("account").path, realAgent,
+    ]
+    model.standardOutput = ready
+    try model.run()
+    guard !ready.fileHandleForReading.availableData.isEmpty else { throw Failure("测试模型未启动") }
+  }
+  defer {
+    if model.isRunning {
+      model.terminate()
+      model.waitUntilExit()
+    }
+  }
   let app = Process()
   app.executableURL = mac.appendingPathComponent("WorkDeck")
   app.environment = env.merging([
@@ -168,16 +192,29 @@ func run() throws {
   let ax = AXUIElementCreateApplication(app.processIdentifier)
   let originalCursor = CGEvent(source: nil)?.location
   defer { if let point = originalCursor { CGWarpMouseCursorPosition(point) } }
-  func wait(_ role: String, _ label: String = "", index: Int = 0) throws -> AXUIElement {
-    let end = Date().addingTimeInterval(9)
+  func wait(_ role: String, _ label: String = "", index: Int = 0, alternative: String? = nil) throws
+    -> AXUIElement
+  {
+    let end = Date().addingTimeInterval(25)
     repeat {
       for w in attr(ax, "AXWindows") as? [AXUIElement] ?? [] {
-        let hits = elements(w, role: role, label: label)
+        let hits = [role, alternative].compactMap { $0 }.flatMap {
+          elements(w, role: $0, label: label, limit: index + 1)
+        }
         if hits.indices.contains(index) { return hits[index] }
       }
       Thread.sleep(forTimeInterval: 0.10)
     } while Date() < end && app.isRunning
-    throw Failure("未找到 \(role) \(label)")
+    let controls = (attr(ax, "AXWindows") as? [AXUIElement] ?? []).flatMap { window in
+      (elements(window, role: "AXButton") + elements(window, role: "AXStaticText")).compactMap {
+        attr($0, "AXTitle") as? String ?? attr($0, "AXValue") as? String ?? attr(
+          $0, "AXDescription") as? String
+      }
+    }
+    let windows = (attr(ax, "AXWindows") as? [AXUIElement] ?? []).count
+    let info = app.isRunning ? "running, windows=\(windows)" : "terminated \(app.terminationStatus)"
+    throw Failure(
+      "未找到 \(role) \(label) (\(info)) · " + controls.suffix(20).joined(separator: " / "))
   }
   func until(_ name: String, _ verify: () throws -> Bool) throws {
     let end = Date().addingTimeInterval(5)
@@ -207,19 +244,33 @@ func run() throws {
       AXUIElementPerformAction(try wait("AXButton", text), kAXPressAction as CFString) == .success
     else { throw Failure(text) }
   }
+  func selectSidebar(_ title: String) throws {
+    let outline = try wait("AXOutline")
+    guard
+      let row = elements(outline, role: "AXRow").first(where: {
+        !elements($0, role: "AXStaticText", label: title, limit: 1).isEmpty
+      })
+    else { throw Failure("侧栏缺少 " + title) }
+    let result = AXUIElementSetAttributeValue(
+      outline, kAXSelectedRowsAttribute as CFString, [row] as CFArray)
+    if result != .success { try click(row) }
+  }
   func records() throws -> [[String: Any]] {
     let b = try cli("brief") as! [String: Any]
     return b["records"] as! [[String: Any]]
   }
   func checkChat() throws {
     func sendMessage(_ text: String) throws {
+      _ = try wait("AXButton", "发送")
       let entry =
-        try ((try? wait("AXTextArea", "给主 Agent 发消息")) ?? wait("AXTextField", "给主 Agent 发消息"))
+        try wait("AXTextArea", "给主 Agent 发消息", alternative: "AXTextField")
       _ = AXUIElementSetAttributeValue(entry, kAXFocusedAttribute as CFString, kCFBooleanTrue)
       guard
         AXUIElementSetAttributeValue(entry, kAXValueAttribute as CFString, text as CFString)
           == .success
       else { throw Failure("聊天框无法输入") }
+      let send = try wait("AXButton", "发送")
+      try until("发送按钮未启用") { attr(send, "AXEnabled") as? Bool == true }
       try press("发送")
     }
     try sendMessage("first")
@@ -237,6 +288,35 @@ func run() throws {
     try sendMessage("file")
     try press("拒绝")
     _ = try wait("AXStaticText", "decline")
+
+    func chooseProvider(_ name: String) throws {
+      let picker = try wait("AXPopUpButton", "对话工具")
+      guard AXUIElementPerformAction(picker, kAXPressAction as CFString) == .success else {
+        throw Failure("无法打开对话工具菜单")
+      }
+      try until("菜单缺少 " + name) {
+        let item =
+          elements(picker, role: "AXMenuItem", label: name, limit: 1).first
+          ?? elements(ax, role: "AXMenuItem", label: name, limit: 1).first
+        guard let item else { return false }
+        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+      }
+    }
+    try chooseProvider("OpenCode")
+    _ = try wait("AXStaticText", "OpenCode 使用本机")
+    if model.isRunning {
+      try sendMessage("REMEMBER_seashell")
+      _ = try wait("AXStaticText", "hello from fixture")
+      try sendMessage("CHECK_PERMISSION")
+      try press("取消请求")
+      _ = try wait("AXButton", "发送")
+      guard !fm.fileExists(atPath: temp.appendingPathComponent("approved-fixture.txt").path) else {
+        throw Failure("取消后仍执行了工具")
+      }
+    }
+    try chooseProvider("Codex")
+    _ = try wait("AXButton", "在 Codex 打开")
+    _ = try wait("AXStaticText", "decline")
   }
   _ = try wait("AXTable", "工作清单")
   _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate(options: [
@@ -247,7 +327,7 @@ func run() throws {
   }
   Thread.sleep(forTimeInterval: 0.4)
   if CommandLine.arguments.contains("--chat-only") {
-    try click(wait("AXStaticText", "主 Agent"))
+    try selectSidebar("主 Agent")
     try checkChat()
     print("PASS · 原生主 Agent 窗口发送、连续对话、批准和拒绝。")
     return
@@ -326,11 +406,7 @@ func run() throws {
   try click(decision)
   try press("验收通过")
   try until("验收未写入") { try (cli("show", id) as? [String: Any])?["state"] as? String == "done" }
-  let sidebar = try wait("AXOutline")
-  guard let products = elements(sidebar, role: "AXStaticText", label: "产品").first else {
-    throw Failure("缺少产品入口")
-  }
-  try click(products)
+  try selectSidebar("产品")
   try press("阅读产品蓝图")
   _ = try wait("AXHeading", "面向谁")
   try press("返回")
@@ -344,16 +420,14 @@ func run() throws {
   try press("保存")
   try until("产品修改未回读") { try records().contains { $0["nextStep"] as? String == "实际测试编辑器回写" } }
   _ = try wait("AXStaticText", "实际测试编辑器回写")
-  let coordinator = try wait("AXStaticText", "主 Agent")
-  try click(coordinator)
-  _ = try wait("AXButton", "发送")
+  try selectSidebar("主 Agent")
   try checkChat()
   let workList = try wait("AXTable", "工作清单")
   guard elements(workList, role: "AXCell", label: "产品目录").isEmpty else {
     throw Failure("选择主 Agent 后仍显示产品目录")
   }
   _ = try wait("AXCell", "待整理想法")
-  try click(wait("AXStaticText", "tester"))
+  try selectSidebar("tester")
   _ = try wait("AXButton", "复制定时任务指令")
   _ = try wait("AXCell", "交付待验收")
   try click(wait("AXCell", "交付待验收"))
@@ -375,7 +449,7 @@ func run() throws {
   try press("阅读随包 Skill")
   _ = try wait("AXHeading", "workspace-coordinator")
   try press("返回")
-  try click(products)
+  try selectSidebar("产品")
   _ = try wait("AXCell", "产品目录")
   print("PASS · 原生输入回读、想法拖成待办、待办排序、分栏与外部拖入、验收、同页蓝图、主 Agent 对话和审批。")
 }
