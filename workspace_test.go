@@ -107,9 +107,10 @@ func TestProductDocsJoinSnapshotWithoutReplacingPositioning(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	write("workspace/workspace-repos.tsv", "products/desk\thttps://github.com/example/desk.git\tmanaged\tproducts\n")
+	write(".workdeck/catalog.json", `{"manifest":"catalog/repos.tsv","productsDir":"products","portfolio":"catalog/strategy.md"}`)
+	write("catalog/repos.tsv", "products/desk\thttps://github.com/example/desk.git\tmanaged\tproducts\n")
 	write("products/README.md", "| `desk/` | Desk（桌面） | 本地桌面工作区 |\n")
-	write("workspace/team/strategy/PORTFOLIO.md", "> 当前快照 2026-09-12\n## 当前组合\n| Desk | 录入 | Jane | 验证 | 完成体验 |\n")
+	write("catalog/strategy.md", "> 当前快照 2026-09-12\n## 当前组合\n| Desk | 录入 | Jane | 验证 | 完成体验 |\n")
 	write("products/desk/ROADMAP.md", "# 路线图\n")
 	c := catalog(root)
 	for _, p := range c.Products {
@@ -198,5 +199,32 @@ func TestPortableWorkerPromptAndBundledSkill(t *testing.T) {
 	}
 	if _, err := skillText("../unrelated"); err == nil {
 		t.Fatal("unexpected skill name accepted")
+	}
+}
+
+func TestCatalogIsOptInAndKeepsSourcesInsideRoot(t *testing.T) {
+	root := t.TempDir()
+	if c := catalog(root); len(c.Resources) != 1 || len(c.Products) != 1 || len(c.Notices) != 0 {
+		t.Fatal("unexpected first-run catalog", c)
+	}
+	dir := filepath.Join(root, ".workdeck")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "catalog.json"), []byte(`{"guides":[{"path":"link.md","title":"wrong"},{"path":"../outside.md","title":"wrong"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "doc.md")
+	if err := os.WriteFile(outside, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if c := catalog(root); len(c.Resources) != 1 {
+		t.Fatal("redirected source listed", c)
 	}
 }

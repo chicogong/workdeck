@@ -12,6 +12,8 @@ cp build/workdeck "$app/Contents/MacOS/workdeck-cli"
 swiftc -parse-as-library -target "$(uname -m)-apple-macosx13.0" -swift-version 5 -O macos/*.swift -o "$app/Contents/MacOS/WorkDeck" -framework AppKit -framework WebKit
 cp macos/WorkDeck.icns "$app/Contents/Resources/"
 cp macos/Info.plist "$app/Contents/Info.plist"
+cp LICENSE "$app/Contents/Resources/"
+./scripts/copy-notices.sh "$app/Contents/Resources/notices"
 cp -R skills "$app/Contents/Resources/"
 codesign --force --sign - "$app/Contents/MacOS/workdeck-cli"
 codesign --force --sign - "$app"

@@ -1,0 +1,321 @@
+import Darwin
+import Foundation
+import SwiftUI
+
+struct ChatLine: Identifiable {
+  let id: String
+  let user: Bool
+  var text: String
+}
+struct ChatApproval: Identifiable {
+  let rpcID: Any
+  let id: String
+  let title, detail: String
+  let permissions: RPCObject?
+}
+
+@MainActor final class CoordinatorChat: ObservableObject {
+  let directory: URL
+  @Published var draft = ""
+  @Published private(set) var lines: [ChatLine] = []
+  @Published private(set) var approvals: [ChatApproval] = []
+  @Published private(set) var busy = false
+  @Published private(set) var status = ""
+  @Published private(set) var error = ""
+  @Published private(set) var turnID: String?
+  private var connection: CodexConnection?
+  private var threadID: String?
+  private var lockFD: Int32 = -1
+  private var itemDetails: [String: String] = [:]
+  private var marker: URL { directory.appendingPathComponent("coordinator-thread") }
+  init(directory: URL) { self.directory = directory }
+
+  private func savedThread() throws -> String? {
+    let fd = open(marker.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    if fd < 0 && errno == ENOENT { return nil }
+    guard fd >= 0 else { throw ChatFailure("无法读取当前工作区的对话编号。") }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= 100,
+      let data = try file.read(upToCount: 101),
+      let id = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+      UUID(uuidString: id) != nil
+    else { throw ChatFailure("保存的对话编号无效，可开始新对话。") }
+    return id
+  }
+
+  private func lockWorkspace() throws {
+    if lockFD >= 0 { return }
+    let fd = open(
+      directory.appendingPathComponent(".coordinator-chat.lock").path,
+      O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw ChatFailure("无法打开工作区会话锁。") }
+    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+      Darwin.close(fd)
+      throw ChatFailure("另一个工作台正在使用这个工作区的主 Agent 对话。")
+    }
+    lockFD = fd
+  }
+
+  private func connect() async throws -> CodexConnection {
+    if let connection, threadID != nil { return connection }
+    try lockWorkspace()
+    let c = CodexConnection()
+    connection = c
+    c.onEvent = { [weak self] msg in self?.event(msg) }
+    c.onClose = { [weak self, weak c] reason in
+      guard let self, self.connection === c else { return }
+      self.resetConnection()
+      self.error = reason
+    }
+    do {
+      let saved = try savedThread()
+      try c.start(in: directory)
+      _ = try await c.request(
+        "initialize",
+        [
+          "clientInfo": [
+            "name": "workdeck", "title": "WorkDeck",
+            "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+              ?? "dev",
+          ]
+        ])
+      try c.notify("initialized")
+      let cli = Bundle.main.url(forAuxiliaryExecutable: "workdeck-cli")?.path ?? "workdeck"
+      let instructions =
+        "你是 WorkDeck 的主 Agent，负责与用户讨论、整理想法和验收。工作数据目录是当前目录。通过 CLI \(cli) --dir 指向当前目录读取 brief 和 show，使用 skills.show --title workspace-coordinator 获取协调协议。只按用户授权开放或修改任务。"
+      var params: RPCObject = [
+        "cwd": directory.path, "sandbox": "read-only", "approvalPolicy": "on-request",
+        "approvalsReviewer": "user",
+        "developerInstructions": instructions,
+      ]
+      if let saved {
+        // Check ownership before resuming: the marker can arrive through Git.
+        let metadata = try await c.request(
+          "thread/read", ["threadId": saved, "includeTurns": false])
+        try checkDirectory(metadata)
+        params["threadId"] = saved
+      }
+      let result = try await c.request(saved == nil ? "thread/start" : "thread/resume", params)
+      try checkDirectory(result)
+      guard (result["sandbox"] as? RPCObject)?["type"] as? String == "readOnly",
+        result["approvalsReviewer"] as? String == "user"
+      else { throw ChatFailure("当前 Codex 配置无法提供只读沙箱及手动审批，请检查 CLI 配置。") }
+      guard let thread = result["thread"] as? RPCObject, let id = thread["id"] as? String,
+        UUID(uuidString: id) != nil
+      else { throw ChatFailure("Codex 没有返回有效会话编号。") }
+      if let saved, saved != id { throw ChatFailure("Codex 返回了其他会话。") }
+      if saved == nil { try Data((id + "\n").utf8).write(to: marker, options: .atomic) }
+      threadID = id
+      lines = []
+      for turn in thread["turns"] as? [RPCObject] ?? [] {
+        for item in turn["items"] as? [RPCObject] ?? [] { receiveItem(item) }
+        if turn["status"] as? String == "inProgress" { turnID = turn["id"] as? String }
+      }
+      return c
+    } catch {
+      if connection === c { stop() }
+      throw error
+    }
+  }
+
+  private func checkDirectory(_ response: RPCObject) throws {
+    guard let thread = response["thread"] as? RPCObject, let cwd = thread["cwd"] as? String,
+      URL(fileURLWithPath: cwd).resolvingSymlinksInPath().standardizedFileURL.path
+        == directory.resolvingSymlinksInPath().standardizedFileURL.path
+    else {
+      throw ChatFailure("此会话属于其他工作区。可在当前工作区开始新对话。")
+    }
+  }
+
+  func restore() async {
+    guard !busy, connection == nil, FileManager.default.fileExists(atPath: marker.path) else {
+      return
+    }
+    busy = true
+    status = "正在恢复对话"
+    error = ""
+    do { _ = try await connect() } catch { self.error = error.localizedDescription }
+    busy = turnID != nil
+    status = busy ? "正在回复" : ""
+  }
+  func send() async {
+    let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !busy, !message.isEmpty else { return }
+    busy = true
+    error = ""
+    status = "正在连接 Codex"
+    do {
+      let c = try await connect()
+      guard let threadID else { throw ChatFailure("会话未连接。") }
+      if turnID != nil {
+        status = "正在回复"
+        return
+      }
+      status = "正在回复"
+      let result = try await c.request(
+        "turn/start", ["threadId": threadID, "input": [["type": "text", "text": message]]])
+      if draft.trimmingCharacters(in: .whitespacesAndNewlines) == message { draft = "" }
+      if busy, let turn = result["turn"] as? RPCObject { turnID = turn["id"] as? String }
+    } catch {
+      busy = false
+      status = ""
+      self.error = error.localizedDescription
+    }
+  }
+  func newChat() async {
+    guard !busy else { return }
+    do {
+      try lockWorkspace()
+      // A blank chat has no provider thread until the first message. Codex
+      // retains the previous transcript; only this workspace's pointer changes.
+      if unlink(marker.path) != 0 && errno != ENOENT { throw ChatFailure("无法更换工作区对话。") }
+      stop()
+      lines = []
+      error = ""
+    } catch {
+      if connection == nil { resetConnection() }
+      self.error = error.localizedDescription
+    }
+  }
+  func interrupt() async {
+    guard let c = connection, let threadID, let turnID else { return }
+    do {
+      status = "正在停止"
+      _ = try await c.request("turn/interrupt", ["threadId": threadID, "turnId": turnID])
+    } catch { self.error = error.localizedDescription }
+  }
+  private func upsert(_ id: String, user: Bool, text: String, append: Bool = false) {
+    if let index = lines.lastIndex(where: { $0.id == id }) {
+      if append { lines[index].text += text } else { lines[index].text = text }
+    } else {
+      lines.append(ChatLine(id: id, user: user, text: text))
+    }
+  }
+  private func receiveItem(_ item: RPCObject) {
+    guard let id = item["id"] as? String else { return }
+    switch item["type"] as? String {
+    case "userMessage":
+      let text = (item["content"] as? [RPCObject] ?? []).compactMap { $0["text"] as? String }
+        .joined(separator: "\n")
+      upsert(id, user: true, text: text)
+    case "agentMessage":
+      if let text = item["text"] as? String, !text.isEmpty { upsert(id, user: false, text: text) }
+    case "commandExecution":
+      itemDetails[id] = item["command"] as? String
+    case "fileChange":
+      itemDetails[id] = (item["changes"] as? [RPCObject] ?? []).map {
+        [$0["path"] as? String, $0["diff"] as? String].compactMap { $0 }.joined(separator: "\n")
+      }.joined(separator: "\n")
+    default: break
+    }
+  }
+  private func event(_ msg: RPCObject) {
+    guard let method = msg["method"] as? String, let p = msg["params"] as? RPCObject else { return }
+    if let id = msg["id"] {
+      guard threadID != nil, p["threadId"] as? String == threadID,
+        let turn = p["turnId"] as? String, turn == turnID
+      else {
+        connection?.unsupported(id)
+        return
+      }
+      let item = p["itemId"] as? String ?? ""
+      let title: String
+      switch method {
+      case "item/commandExecution/requestApproval": title = "允许执行命令？"
+      case "item/fileChange/requestApproval": title = "允许修改文件？"
+      case "item/permissions/requestApproval": title = "允许本轮访问？"
+      default:
+        connection?.unsupported(id)
+        return
+      }
+      let perms = p["permissions"] as? RPCObject
+      if method == "item/permissions/requestApproval" && perms == nil {
+        connection?.reply(id, result: ["permissions": [:], "scope": "turn"])
+        return
+      }
+      var details = [
+        p["command"] as? String ?? itemDetails[item], p["cwd"] as? String,
+        p["grantRoot"] as? String, p["reason"] as? String,
+      ].compactMap { $0 }
+      for field in ["permissions", "networkApprovalContext", "commandActions"] {
+        if let value = p[field], !(value is NSNull), JSONSerialization.isValidJSONObject(value),
+          let data = try? JSONSerialization.data(
+            withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
+        {
+          details.append(String(decoding: data, as: UTF8.self))
+        }
+      }
+      approvals.append(
+        ChatApproval(
+          rpcID: id, id: String(describing: id), title: title,
+          detail: details.joined(separator: "\n"), permissions: perms))
+      return
+    }
+    guard let threadID, p["threadId"] as? String == threadID else { return }
+    if method == "turn/started", let turn = p["turn"] as? RPCObject {
+      turnID = turn["id"] as? String
+      busy = true
+      status = "正在回复"
+      return
+    }
+    if method == "serverRequest/resolved", let id = p["requestId"] {
+      approvals.removeAll { $0.id == String(describing: id) }
+      return
+    }
+    if method == "turn/completed", let turn = p["turn"] as? RPCObject,
+      turn["id"] as? String == turnID
+    {
+      if let failure = turn["error"] as? RPCObject {
+        error = failure["message"] as? String ?? "回复失败"
+      }
+      busy = false
+      status = ""
+      turnID = nil
+      approvals = []
+      itemDetails = [:]
+      return
+    }
+    guard let active = turnID, p["turnId"] as? String == active else { return }
+    switch method {
+    case "item/started", "item/completed":
+      if let item = p["item"] as? RPCObject { receiveItem(item) }
+    case "item/agentMessage/delta":
+      if let id = p["itemId"] as? String, let text = p["delta"] as? String {
+        upsert(id, user: false, text: text, append: true)
+      }
+    case "error":
+      if p["willRetry"] as? Bool != true {
+        error = (p["error"] as? RPCObject)?["message"] as? String ?? "Codex 返回错误"
+      }
+    default: break
+    }
+  }
+  func decide(_ approval: ChatApproval, allow: Bool) {
+    guard approvals.contains(where: { $0.id == approval.id }), let c = connection else { return }
+    if let profile = approval.permissions {
+      c.reply(approval.rpcID, result: ["permissions": allow ? profile : [:], "scope": "turn"])
+    } else {
+      c.reply(approval.rpcID, result: ["decision": allow ? "accept" : "decline"])
+    }
+    approvals.removeAll { $0.id == approval.id }
+  }
+  private func resetConnection() {
+    if lockFD >= 0 {
+      Darwin.close(lockFD)
+      lockFD = -1
+    }
+    connection = nil
+    threadID = nil
+    turnID = nil
+    busy = false
+    status = ""
+    approvals = []
+    itemDetails = [:]
+  }
+  func stop() {
+    let c = connection
+    resetConnection()
+    c?.close()
+  }
+}

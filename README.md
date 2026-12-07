@@ -3,7 +3,8 @@
 简体中文 · [English](README.en.md)
 
 [![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=develop)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
-[![Preview](https://img.shields.io/badge/preview-0.4.2--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
+[![License: MIT](https://img.shields.io/badge/license-MIT-146554)](LICENSE)
+[![Preview](https://img.shields.io/badge/preview-0.5.0--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.5.0-dev.1)
 [![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
 [![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
 
@@ -28,13 +29,15 @@
 
 工作托盘记录原话 → 主 Agent 整理并等待开放 → 执行者领取 → 复杂任务先审方案 → 执行并提交证据 → 人体验并确认。个人待办可以直接勾选完成。
 
-设计上，人做取舍和验收，工具负责执行。已有的 Codex、Claude 或其他宿主继续提供对话和定时任务，两个 Skill 描述角色，Go CLI 负责领取与状态校验。Mac 界面和浏览器界面都读取同一份记录。跨机器使用 Git 或 ZIP 交接，同一时间由一台机器执行。
+设计上，人做取舍和验收，工具负责执行。本机 Codex 提供内嵌对话，执行工具使用各自的定时任务，两个 Skill 描述角色，Go CLI 负责领取与状态校验。Mac 界面和浏览器界面都读取同一份记录。跨机器使用 Git 或 ZIP 交接，同一时间由一台机器执行。
+
+![在主 Agent 右栏把离线路线的想法整理成任务与验收条件，示例对话使用虚构数据](docs/images/coordinator.png)
 
 ![Atlas 的工作清单和对话入口](docs/images/worker.png)
 
 ## 获取开发版
 
-- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载开发版](https://github.com/chicogong/workdeck/releases/tag/v0.4.2-dev.1)
+- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载开发版](https://github.com/chicogong/workdeck/releases/tag/v0.5.0-dev.1)
 - **CLI** 支持 macOS 和 Linux 的 arm64、x86_64。运行 `npm install -g workdeck@dev` 安装公共 npm 开发版，再用 `workdeck --version` 核对版本。离线安装可使用同一 Release 的 `.tgz`。Mac 应用已自带 CLI。[公共 npm 包](https://www.npmjs.com/package/workdeck) · [包说明](packaging/npm/README.md)
 
 想先体验，可以直接用临时目录：
@@ -68,7 +71,7 @@ workdeck brief
 - **收集**。在记录框输入原话，按 Return 保存。⌘N 聚焦记录，⌘F 搜索当前列表。将选中的文字、链接或 Finder 文件拖入清单也能记录，文件以位置引用保存。
 - **安排**。把想法拖到「个人待办」，或在右栏点「列为待办」。再次转换会定位已有关联待办。将一条个人待办拖到另一条前面可调整顺序，复选框或空格键勾选完成。已处理事项从列表选项查看。
 - **验收**。打开托盘时优先选中待决定的事项。方案或交付正文、体验步骤和证据显示在右栏，批准、验收、退回和独立验收按所选状态提供。
-- **协作**。在左栏选择主 Agent，中栏显示待整理想法、待安排任务和待确认交付。选择执行者后，只显示该执行者的工作。右栏可直接发起对话；阅读任务后点中栏的对话按钮回到该 Agent。可从「文件 → 添加 Agent」登记其他执行者。Codex 使用本地草稿，Claude、Gemini 和 ChatGPT 网页使用剪贴板交接。首次使用的数据目录可能触发宿主信任确认。
+- **协作**。在左栏选择主 Agent，中栏显示待整理想法、待安排任务和待确认交付。选择执行者后，只显示该执行者的工作。右栏可直接发起对话；阅读任务后点中栏的对话按钮回到该 Agent。可从「文件 → 添加 Agent」登记其他执行者。主 Agent 使用本机 Codex，支持流式回复、停止、审批与重开续聊。先安装 Codex CLI 并完成登录。聊天记录由 Codex 保存，工作区记录会话编号。其他宿主仍可从对话选项打开。首次使用的数据目录可能触发宿主信任确认。
 - **浏览产品**。选择产品即可查看定位、蓝图、下一步、关联事项和真实仓库路径。资料库支持同页阅读 Markdown；列表选项可展开按工作区分区排列的仓库与历史事项。[WorkDeck 产品蓝图](BLUEPRINT.md)
 
 窗口、分栏、列表、搜索、复选框与主要操作使用 AppKit 和 SwiftUI。Markdown 表格和多字段编辑沿用内嵌 WebKit 阅读器及表单。浏览器工作台仍可通过 `workdeck serve` 打开，也支持文字与链接拖入、想法转待办和待办排序。
@@ -95,7 +98,7 @@ workdeck report TASK编号 --actor codex --note '实际结果' --evidence '验�
 
 ### 工作区来源
 
-目录与 App 共用当前根目录，可用 `WORKDECK_CATALOG` 或 `--catalog-root` 覆盖。产品与仓库来自恢复清单、产品导航、产品矩阵和组合规划。查看远端 PR 和 Issue 需要已登录的 `gh`，各返回最多 20 条。云盘、部署和其他资源可登记为 HTTPS 指针。
+目录与 App 共用当前根目录，可用 `WORKDECK_CATALOG` 或 `--catalog-root` 覆盖。可选的 `.workdeck/catalog.json` 指定需要显示的仓库与文档。示例见[目录来源配置](docs/catalog.md)。查看远端 PR 和 Issue 需要已登录的 `gh`，各返回最多 20 条。云盘、部署和其他资源可登记为 HTTPS 指针。
 
 ## 保存、同步与恢复
 
@@ -140,3 +143,7 @@ swift scripts/test_desktop.swift
 ```
 
 本机重建图标使用 `scripts/make-icon.sh`。应用图标、网页图标均从仓库内的原始工作托盘图生成。[图标源文件](artwork/WorkDeck.png)
+
+## 许可证
+
+WorkDeck 代码、文档和随附素材采用 [MIT 许可证](LICENSE)。使用名称或 Logo 时请清楚标明发布者。Mac 和 npm 安装包随附第三方许可声明。
