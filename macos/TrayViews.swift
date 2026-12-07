@@ -510,6 +510,8 @@ struct AgentDetail: View {
 }
 struct WorkspaceSettings: View {
   @ObservedObject var model: WorkspaceModel
+  @State private var scanning = false
+  @State private var scanResult = ""
   var body: some View {
     DetailPage(label: "工作区设置", title: "目录位置", icon: "folder") {
       DetailText(title: "工作区根目录", value: model.root.path)
@@ -520,6 +522,22 @@ struct WorkspaceSettings: View {
       Divider()
       DetailText(title: "任务与想法", value: model.directory.path)
       Button("打开数据目录") { NSWorkspace.shared.open(model.directory) }
+      Divider()
+      DetailText(
+        title: "资料库",
+        value: "已登记 \(model.catalog.repos.count) 个仓库、\(model.catalog.resources.count) 份资料")
+      Button(scanning ? "正在扫描…" : "重新扫描工作区") {
+        Task {
+          scanning = true
+          defer { scanning = false }
+          do {
+            _ = try await model.api.request("catalog.scan")
+            model.catalog = try await model.api.get(DirectoryInfo.self, "catalog")
+            scanResult = "已更新资料库"
+          } catch { scanResult = error.localizedDescription }
+        }
+      }.disabled(scanning)
+      if !scanResult.isEmpty { Text(scanResult).font(.callout).foregroundStyle(.secondary) }
     }
   }
 }

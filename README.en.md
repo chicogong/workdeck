@@ -100,6 +100,6 @@ The web test uses Playwright and Chrome. The desktop test needs Accessibility pe
 
 ## Catalog and license
 
-Use the optional root-relative `.workdeck/catalog.json` to connect existing repositories and documents. [Catalog configuration](docs/catalog.md)
+On first initialization, WorkDeck indexes local repositories and their Markdown documents. Run `workdeck catalog.scan` to refresh. The optional `.workdeck/catalog.json` preserves curated sources separately. [Catalog configuration](docs/catalog.md)
 
 WorkDeck code, documentation and bundled artwork are licensed under the [MIT License](LICENSE). Identify the publisher when using the WorkDeck name or logo. Both the Mac and npm distributions include third-party notices.

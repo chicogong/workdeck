@@ -19,12 +19,13 @@ import (
 )
 
 type Repo struct {
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	Group   string `json:"group"`
-	Remote  string `json:"remote,omitempty"`
-	Product bool   `json:"product"`
-	Purpose string `json:"purpose,omitempty"`
+	discovered bool
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Group      string `json:"group"`
+	Remote     string `json:"remote,omitempty"`
+	Product    bool   `json:"product"`
+	Purpose    string `json:"purpose,omitempty"`
 }
 type Resource struct {
 	Title    string `json:"title"`
@@ -113,7 +114,8 @@ func githubURL(raw string) string {
 	}
 	return "https://github.com" + u.Path
 }
-func catalog(root string) Catalog {
+func (l Location) catalog() Catalog {
+	root := l.Root
 	c := Catalog{Repos: []Repo{}, Resources: []Resource{}, Legacy: []Legacy{}, Notices: []string{}}
 	cfg, err := catalogSources(root)
 	if err != nil {
@@ -130,7 +132,7 @@ func catalog(root string) Catalog {
 			if len(f) != 4 || !filepath.IsLocal(f[0]) || strings.HasPrefix(line, "#") || slices.Contains([]string{"personal", "handoff", "vault"}, f[3]) || strings.HasPrefix(f[0], "personal/") || strings.HasPrefix(f[0], "archive/") {
 				continue
 			}
-			repos[f[0]] = Repo{filepath.Base(f[0]), f[0], f[3], githubURL(f[1]), cfg.ProductsDir != "" && strings.HasPrefix(f[0], cfg.ProductsDir+"/"), ""}
+			repos[f[0]] = Repo{Name: filepath.Base(f[0]), Path: f[0], Group: f[3], Remote: githubURL(f[1]), Product: cfg.ProductsDir != "" && strings.HasPrefix(f[0], cfg.ProductsDir+"/")}
 		}
 	}
 	if cfg.Manifest != "" && e != nil {
@@ -155,6 +157,35 @@ func catalog(root string) Catalog {
 				repos[rel] = Repo{Name: x.Name(), Path: rel, Group: "products", Product: true}
 			}
 		}
+	}
+	idx, indexErr := l.readIndex()
+	if indexErr != nil {
+		c.Notices = append(c.Notices, "资料库索引不可用，请重新扫描")
+	} else {
+		productDocs := map[string]bool{}
+		for _, g := range idx.Guides {
+			if g.Category == "产品蓝图" || g.Category == "路线图" {
+				dir := filepath.Dir(g.Path)
+				if filepath.Base(dir) == "docs" {
+					dir = filepath.Dir(dir)
+				}
+				productDocs[dir] = true
+			}
+		}
+		for _, rel := range idx.Repos {
+			if _, ok := repos[rel]; ok {
+				continue
+			}
+			if !filepath.IsLocal(rel) {
+				continue
+			}
+			if _, err := safeMember(root, filepath.Join(rel, ".git")); err != nil {
+				continue
+			}
+			name := filepath.Base(filepath.Join(root, rel))
+			repos[rel] = Repo{Name: name, Path: rel, Group: "工作区", Product: rel == "." || productDocs[rel], discovered: true}
+		}
+		cfg.Guides = append(cfg.Guides, idx.Guides...)
 	}
 	var managed struct {
 		Repositories []struct{ Name, Category, Local, Github, Purpose string }
@@ -205,9 +236,20 @@ func catalog(root string) Catalog {
 	}
 	c.Products = portfolio(root, &c, cfg)
 	c.Resources = append(c.Resources, Resource{"WorkDeck 产品蓝图", blueprintPath, "产品蓝图"})
+	seen := map[string]bool{}
+	unique := c.Resources[:0]
+	for _, g := range c.Resources {
+		key := filepath.Clean(g.Path)
+		if !seen[key] {
+			unique = append(unique, g)
+			seen[key] = true
+		}
+	}
+	c.Resources = unique
 	return c
 }
-func resource(root, path string) (any, error) {
+func (l Location) resource(path string) (any, error) {
+	root := l.Root
 	if path == blueprintPath {
 		return map[string]any{"title": "WorkDeck 产品蓝图", "body": workdeckBlueprint, "bundled": true}, nil
 	}
@@ -227,7 +269,7 @@ func resource(root, path string) (any, error) {
 			return map[string]any{"title": name, "body": strings.TrimSpace(body), "bundled": true}, nil
 		}
 	}
-	resources := catalog(root).Resources
+	resources := l.catalog().Resources
 	for _, g := range resources {
 		if g.Path == path {
 			p, e := sourceFile(root, path)
@@ -240,9 +282,9 @@ func resource(root, path string) (any, error) {
 	}
 	return nil, errors.New("未知资源")
 }
-func activity(root, path string) (any, error) {
+func (l Location) activity(path string) (any, error) {
 	var remote string
-	for _, r := range catalog(root).Repos {
+	for _, r := range l.catalog().Repos {
 		if r.Path == path {
 			remote = r.Remote
 			break
@@ -267,8 +309,9 @@ func activity(root, path string) (any, error) {
 	return out, nil
 }
 
-func catalogAction(root, path, action string) (any, error) {
-	c := catalog(root)
+func (l Location) catalogAction(path, action string) (any, error) {
+	root := l.Root
+	c := l.catalog()
 	if action == "open.guide" {
 		for _, r := range c.Resources {
 			if r.Path == path {
@@ -286,6 +329,9 @@ func catalogAction(root, path, action string) (any, error) {
 			continue
 		}
 		p, e := safeMember(root, path)
+		if path == "." && r.discovered {
+			p, e = root, nil
+		}
 		if e != nil {
 			return nil, errors.New("本机尚无该目录")
 		}

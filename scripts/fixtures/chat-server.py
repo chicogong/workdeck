@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Scripted Codex stdio peer for the macOS client contract tests, with synthetic data only."""
 import json
+import os
 import sys
 import time
 import uuid
@@ -29,7 +30,7 @@ def end(answer, status="completed"):
     if answer:
         item = {"type": "agentMessage", "id": "a" + turn["id"], "text": answer}
         notify("item/agentMessage/delta", turnId=turn["id"], itemId=item["id"], delta=answer[:3])
-        time.sleep(0.25)
+        time.sleep(float(os.environ.get("WORKDECK_TEST_DELTA_DELAY", "0.25")))
         notify("item/agentMessage/delta", turnId=turn["id"], itemId=item["id"], delta=answer[3:])
         notify("item/completed", turnId=turn["id"], item=item)
         turn["items"].append(item)
@@ -70,6 +71,22 @@ for line in sys.stdin:
         reply(r,turn=turn)
         notify("turn/started",turn=turn)
         notify("item/completed",turnId=turn["id"],item=item)
+        if message == "first":
+            reasoning = {"type": "reasoning", "id": "summary", "summary": []}
+            notify("item/started", turnId=turn["id"], item=reasoning)
+            notify("item/reasoning/summaryTextDelta", turnId=turn["id"], itemId="summary", summaryIndex=0, delta="检查")
+            time.sleep(0.20)
+            notify("item/reasoning/summaryTextDelta", turnId=turn["id"], itemId="summary", summaryIndex=0, delta="资料")
+            reasoning["summary"] = ["检查资料"]
+            notify("item/completed", turnId=turn["id"], item=reasoning)
+            turn["items"].append(reasoning)
+            command = {"type":"commandExecution","id":"cmd","command":"workdeck catalog","status":"inProgress"}
+            notify("item/started",turnId=turn["id"],item=command)
+            notify("item/commandExecution/outputDelta",turnId=turn["id"],itemId="cmd",delta="sample")
+            time.sleep(0.20)
+            command.update(status="completed", aggregatedOutput="sample index", exitCode=0)
+            notify("item/completed",turnId=turn["id"],item=command)
+            turn["items"].append(command)
         if message in ("command", "file", "permissions"):
             permission = message
             rpc = {"command":"item/commandExecution/requestApproval","file":"item/fileChange/requestApproval","permissions":"item/permissions/requestApproval"}[message]

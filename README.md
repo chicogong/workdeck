@@ -98,7 +98,7 @@ workdeck report TASK编号 --actor codex --note '实际结果' --evidence '验�
 
 ### 工作区来源
 
-目录与 App 共用当前根目录，可用 `WORKDECK_CATALOG` 或 `--catalog-root` 覆盖。可选的 `.workdeck/catalog.json` 指定需要显示的仓库与文档。示例见[目录来源配置](docs/catalog.md)。查看远端 PR 和 Issue 需要已登录的 `gh`，各返回最多 20 条。云盘、部署和其他资源可登记为 HTTPS 指针。
+目录与 App 共用当前根目录，可用 `WORKDECK_CATALOG` 或 `--catalog-root` 覆盖。首次初始化从工作区发现仓库与 Markdown，索引写在数据目录的 `catalog-index.json`。设置中的「重新扫描工作区」和 `workdeck catalog.scan` 都能刷新。手工指定的来源单独保存在 `.workdeck/catalog.json`。示例见[目录来源配置](docs/catalog.md)。查看远端 PR 和 Issue 需要已登录的 `gh`，各返回最多 20 条。云盘、部署和其他资源可登记为 HTTPS 指针。
 
 ## 保存、同步与恢复
 

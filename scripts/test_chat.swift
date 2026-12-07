@@ -41,7 +41,17 @@ import Foundation
       ? "Protocol smoke test. Reply only with \(nonce). Remember that word for my next message. Do not use tools."
       : "first"
     await chat.send()
-    if !live { try await wait(chat) { chat.busy && chat.lines.last?.text == "rep" } }
+    if !live {
+      try await wait(chat) { chat.busy && chat.lines.last?.text == "检查" }
+      try await wait(chat) { chat.busy && chat.lines.last?.detail == "sample" }
+      try await wait(chat) { chat.busy && chat.lines.last?.text == "rep" }
+      try check(
+        chat.lines.filter { $0.kind == .summary }.map(\.text) == ["检查资料"],
+        "summary delta reconciliation")
+      try check(
+        chat.lines.filter { $0.kind == .command }.map(\.detail) == ["sample index"],
+        "tool output reconciliation")
+    }
     try await wait(chat) { !chat.busy }
     try check(
       chat.lines.contains { $0.user }

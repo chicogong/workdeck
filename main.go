@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -14,7 +15,7 @@ import (
 var releaseVersion string
 
 const usage = `WorkDeck · 人与 Agent 的共享工作区
-workdeck init | brief | catalog | list [--state ready] | show ID | search 词
+workdeck init | brief | catalog | catalog.scan | list [--state ready] | show ID | search 词
 workdeck inbox add --body 原话 | inbox list | inbox prompt IDEA
 workdeck inbox preview|apply IDEA --file pack.json
 workdeck add --title 标题 --body 要求 --criterion 验收项 [--review] [--priority P1]
@@ -180,6 +181,7 @@ func entry(args []string) error {
 		}
 		root, dir = in.Path, ""
 	}
+	explicitCatalog := root != ""
 	location, e := resolveLocation(root, dir)
 	if e != nil {
 		return e
@@ -188,8 +190,21 @@ func entry(args []string) error {
 	if in.Action == "workspace.paths" {
 		return json.NewEncoder(os.Stdout).Encode(location)
 	}
+	scanOnInit := root == dir || dir == filepath.Join(root, ".workdeck") || explicitCatalog
+	if in.Action == "catalog.scan" && !scanOnInit {
+		return errors.New("扫描独立数据目录时请用 --catalog-root 指定要扫描的工作区")
+	}
+	prepare := func() error {
+		if err := location.prepare(); err != nil {
+			return err
+		}
+		if scanOnInit {
+			return location.initializeCatalog()
+		}
+		return nil
+	}
 	if in.Action == "workspace.use" {
-		if e := location.prepare(); e != nil {
+		if e := prepare(); e != nil {
 			return e
 		}
 		if e := os.MkdirAll(preferencesDir(), 0700); e != nil {
@@ -205,7 +220,7 @@ func entry(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(location)
 	}
 	if in.Action == "init" || in.Action == "serve" {
-		if e := location.prepare(); e != nil {
+		if e := prepare(); e != nil {
 			return e
 		}
 		if in.Action == "serve" {
@@ -242,6 +257,7 @@ func entry(args []string) error {
 	return enc.Encode(out)
 }
 func dispatch(dir, root string, in Input) (any, error) {
+	l := Location{root, dir}
 	switch in.Action {
 	case "workflow":
 		return agentWorkflow, nil
@@ -258,13 +274,15 @@ func dispatch(dir, root string, in Input) (any, error) {
 	case "models", "suggest":
 		return localModel(dir, in, ollama)
 	case "catalog":
-		return catalog(root), nil
+		return l.catalog(), nil
+	case "catalog.scan":
+		return withStore(dir, func(_ *Store) (any, error) { return l.scanCatalog() })
 	case "resource":
-		return resource(root, in.Path)
+		return l.resource(in.Path)
 	case "repo.status", "open.repo", "open.guide":
-		return catalogAction(root, in.Path, in.Action)
+		return l.catalogAction(in.Path, in.Action)
 	case "activity":
-		return activity(root, in.Path)
+		return l.activity(in.Path)
 	}
 	return withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 }

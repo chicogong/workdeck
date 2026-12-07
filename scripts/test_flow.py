@@ -34,6 +34,45 @@ class Flow(unittest.TestCase):
         except ValueError:
             return p.stdout.strip()
 
+    def test_first_library_and_rescan(self):
+        root = self.base / "library"
+        for rel in ["group/tide/.git", "group/tide/docs", "private/.git", "personal/notes/.git", "ignored/.git"]:
+            (root / rel).mkdir(parents=True)
+        (root / ".ignore").write_text("/private/\n")
+        (root / ".gitignore").write_text("ignored/\n")
+        repo = root / "group/tide"
+        (repo / "README.md").write_text("# Tide Example")
+        (repo / "BLUEPRINT.md").write_text("# Tide blueprint")
+        (repo / "docs/route.md").write_text("Mock route")
+        (repo / ".gitignore").write_text("docs/skip.md\n")
+        (repo / "docs/skip.md").write_text("ignored")
+        (repo / "docs/link.md").symlink_to(repo / "docs/skip.md")
+        args = [str(CLI), "--catalog-root", str(root)]
+        subprocess.run([*args,"init"],check=True,capture_output=True)
+        index = root / ".workdeck/catalog-index.json"
+        first = index.read_bytes()
+        self.assertEqual(json.loads(first)["repos"], ["group/tide"])
+        self.assertEqual({g["path"] for g in json.loads(first)["guides"]},
+                         {"group/tide/BLUEPRINT.md","group/tide/README.md","group/tide/docs/route.md"})
+        config = root / ".workdeck/catalog.json"
+        custom = '{"guides":[{"title":"Pinned","category":"Manual","path":"group/tide/README.md"}]}'
+        config.write_text(custom)
+        (repo / "docs/route.md").unlink()
+        (repo / "docs/second.md").write_text("Second")
+        subprocess.run([*args,"init"],check=True,capture_output=True)
+        self.assertEqual(index.read_bytes(), first)
+        subprocess.run([*args,"catalog.scan"],check=True,capture_output=True)
+        self.assertEqual(config.read_text(), custom)
+        catalog = json.loads(subprocess.check_output([*args,"catalog"]))
+        self.assertTrue(any(p["name"] == "Tide Example" for p in catalog["products"]))
+        self.assertEqual([r["title"] for r in catalog["resources"] if r["path"].endswith("README.md")], ["Pinned"])
+        paths = [r["path"] for r in catalog["resources"]]
+        self.assertNotIn("group/tide/docs/route.md",paths)
+        self.assertIn("group/tide/docs/second.md",paths)
+        self.assertEqual(len(paths),len(set(paths)))
+        res=json.loads(subprocess.check_output([*args,"resource","--path","group/tide/docs/second.md"]))
+        self.assertEqual(res["body"],"Second")
+
     def test_host_polls_claim_once_and_record_idle_check(self):
         high = self.add("--priority", "P1")
         low = self.add("--priority", "P4")
