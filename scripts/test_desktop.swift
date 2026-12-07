@@ -244,17 +244,16 @@ func run() throws {
       AXUIElementPerformAction(try wait("AXButton", text), kAXPressAction as CFString) == .success
     else { throw Failure(text) }
   }
-  func selectCoordinator() throws {
+  func selectSidebar(_ title: String) throws {
     let outline = try wait("AXOutline")
     guard
       let row = elements(outline, role: "AXRow").first(where: {
-        !elements($0, role: "AXStaticText", label: "主 Agent", limit: 1).isEmpty
+        !elements($0, role: "AXStaticText", label: title, limit: 1).isEmpty
       })
-    else { throw Failure("侧栏缺少主 Agent") }
+    else { throw Failure("侧栏缺少 " + title) }
     let result = AXUIElementSetAttributeValue(
       outline, kAXSelectedRowsAttribute as CFString, [row] as CFArray)
     if result != .success { try click(row) }
-    _ = try wait("AXButton", "发送")
   }
   func records() throws -> [[String: Any]] {
     let b = try cli("brief") as! [String: Any]
@@ -328,7 +327,7 @@ func run() throws {
   }
   Thread.sleep(forTimeInterval: 0.4)
   if CommandLine.arguments.contains("--chat-only") {
-    try selectCoordinator()
+    try selectSidebar("主 Agent")
     try checkChat()
     print("PASS · 原生主 Agent 窗口发送、连续对话、批准和拒绝。")
     return
@@ -407,11 +406,7 @@ func run() throws {
   try click(decision)
   try press("验收通过")
   try until("验收未写入") { try (cli("show", id) as? [String: Any])?["state"] as? String == "done" }
-  let sidebar = try wait("AXOutline")
-  guard let products = elements(sidebar, role: "AXStaticText", label: "产品").first else {
-    throw Failure("缺少产品入口")
-  }
-  try click(products)
+  try selectSidebar("产品")
   try press("阅读产品蓝图")
   _ = try wait("AXHeading", "面向谁")
   try press("返回")
@@ -425,14 +420,14 @@ func run() throws {
   try press("保存")
   try until("产品修改未回读") { try records().contains { $0["nextStep"] as? String == "实际测试编辑器回写" } }
   _ = try wait("AXStaticText", "实际测试编辑器回写")
-  try selectCoordinator()
+  try selectSidebar("主 Agent")
   try checkChat()
   let workList = try wait("AXTable", "工作清单")
   guard elements(workList, role: "AXCell", label: "产品目录").isEmpty else {
     throw Failure("选择主 Agent 后仍显示产品目录")
   }
   _ = try wait("AXCell", "待整理想法")
-  try click(wait("AXStaticText", "tester"))
+  try selectSidebar("tester")
   _ = try wait("AXButton", "复制定时任务指令")
   _ = try wait("AXCell", "交付待验收")
   try click(wait("AXCell", "交付待验收"))
@@ -454,7 +449,7 @@ func run() throws {
   try press("阅读随包 Skill")
   _ = try wait("AXHeading", "workspace-coordinator")
   try press("返回")
-  try click(products)
+  try selectSidebar("产品")
   _ = try wait("AXCell", "产品目录")
   print("PASS · 原生输入回读、想法拖成待办、待办排序、分栏与外部拖入、验收、同页蓝图、主 Agent 对话和审批。")
 }
