@@ -121,7 +121,7 @@ func gitSync(dir, mode string) (any, error) {
 	defer cancel()
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
 		b, e := cmd.CombinedOutput()
 		if e != nil {
 			return "", fmt.Errorf("git %s 失败: %s", args[0], strings.TrimSpace(string(b)))
@@ -220,24 +220,36 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 			existing = append(existing, p)
 		}
 	}
+	committed := false
+	summary := ""
 	if len(existing) > 0 {
 		args := append([]string{"add", "-A", "--"}, existing...)
 		if _, err := git(args...); err != nil {
 			return nil, err
 		}
-	}
-	staged, err := git("diff", "--cached", "--name-status")
-	if err != nil {
-		return nil, err
-	}
-	committed := false
-	summary := ""
-	if staged != "" {
-		summary = summarizeStagedChanges(staged)
-		if _, err := git("commit", "-m", summary); err != nil {
+		diffArgs := append([]string{"diff", "--cached", "--name-status", "--"}, existing...)
+		staged, err := git(diffArgs...)
+		if err != nil {
 			return nil, err
 		}
-		committed = true
+		if staged != "" {
+			summary = summarizeStagedChanges(staged)
+			namesRaw, err := git(append([]string{"diff", "--cached", "--name-only", "--"}, existing...)...)
+			if err != nil {
+				return nil, err
+			}
+			var changedPaths []string
+			for _, line := range strings.Split(namesRaw, "\n") {
+				if p := strings.TrimSpace(line); p != "" {
+					changedPaths = append(changedPaths, p)
+				}
+			}
+			commitArgs := append([]string{"commit", "-m", summary, "--"}, changedPaths...)
+			if _, err := git(commitArgs...); err != nil {
+				return nil, err
+			}
+			committed = true
+		}
 	}
 	if _, err := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); err != nil {
 		status, _ := git("status", "--short", "--branch")

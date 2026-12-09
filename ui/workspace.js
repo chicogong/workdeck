@@ -108,7 +108,7 @@ function todoRow(r) {
     const meta = [r.product, sourceActor(r), r.doc ? "关联文档" : ""]
       .filter(Boolean)
       .join(" · ");
-    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(r.title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${esc(r.title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(r.priority)}<small>${esc(meta ? "" : "个人")}</small></div>`;
+    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(r.title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${esc(r.title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(r.priority)}${meta ? "" : "<small>个人</small>"}</div>`;
   }
   return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol"></i><span class="grow">${esc(r.title)}<small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></span>${priority(r.priority)}${pill(r.state)}</button>`;
 }

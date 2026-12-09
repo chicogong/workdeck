@@ -165,3 +165,43 @@ func TestGitSyncAutoConflictAbortsCleanly(t *testing.T) {
 		t.Fatal("expected .git/rebase-apply to be cleaned up by rebase --abort")
 	}
 }
+
+func TestGitSyncAutoSkipsPrePushHookAndPreservesUnrelatedStagedFile(t *testing.T) {
+	_, localA, _ := setupGitSyncPair(t)
+
+	// Install a pre-push hook that fails unless WORKDECK_SKIP_PRE_PUSH=1 is set.
+	hookDir := filepath.Join(localA, ".githooks")
+	if err := os.MkdirAll(hookDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	hookScript := "#!/bin/sh\nif [ \"${WORKDECK_SKIP_PRE_PUSH:-0}\" != \"1\" ]; then\n  echo 'hook should be skipped inside sync auto' >&2\n  exit 1\nfi\n"
+	if err := os.WriteFile(filepath.Join(hookDir, "pre-push"), []byte(hookScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, localA, "config", "core.hooksPath", ".githooks")
+
+	// Stage an unrelated non-protocol file before running sync auto.
+	unrelated := filepath.Join(localA, "README.md")
+	if err := os.WriteFile(unrelated, []byte("# local draft\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, localA, "add", "README.md")
+
+	if _, err := dispatch(localA, localA, Input{
+		Action:   "todo.add",
+		Actor:    "gemini",
+		Proposal: Proposal{Title: "Hook-safe todo", Body: "verify no deadlock"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := dispatch(localA, localA, Input{Action: "sync", State: "auto"}); err != nil {
+		t.Fatalf("sync auto with pre-push hook failed: %v", err)
+	}
+
+	// Verify README.md was NOT committed by sync auto.
+	committedFiles := runGitTest(t, localA, "show", "--name-only", "--pretty=format:", "HEAD")
+	if strings.Contains(committedFiles, "README.md") {
+		t.Fatalf("sync auto must not commit unrelated pre-staged README.md: %s", committedFiles)
+	}
+}
