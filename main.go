@@ -26,16 +26,17 @@ workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验
 workdeck delegate TASK --actor human [--assignee NAME]
 workdeck resource|activity --path 清单中的路径
 workdeck export|import --path workspace.zip | sync [status|pull|push]
-workdeck todo.add --body 待办 | todo.set TODO编号 --state completed|todo
+workdeck todo.add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--actor 来源]
+workdeck todo.list [--state todo|completed] [--priority P1] [--product 产品] | todo.set TODO编号 --state completed|todo
 workdeck inbox todo IDEA编号 | todo.move TODO编号 [--before TODO编号]
 workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
 workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
 workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
 workdeck poll --actor NAME [--idle]
 workdeck workspace.paths | workspace.use --path 工作区根目录
-workdeck serve
+workdeck serve | mcp [--http 127.0.0.1:8787] [--token SECRET]
 通用参数  --dir 数据目录  --catalog-root 多仓容器  --json
-环境变量  WORKDECK_HOME  WORKDECK_CATALOG
+环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_MCP_TOKEN
 查询与写入默认输出 JSON。inbox prompt 默认输出可复制的纯文本。`
 
 func main() {
@@ -57,7 +58,8 @@ func entry(args []string) error {
 	dir := os.Getenv("WORKDECK_HOME")
 	root := os.Getenv("WORKDECK_CATALOG")
 	var pos []string
-	var file string
+	var file, mcpHTTP string
+	mcpToken := os.Getenv("WORKDECK_MCP_TOKEN")
 	var parent, explicitJSON bool
 	for i := 0; i < len(args); i++ {
 		k := args[i]
@@ -121,6 +123,10 @@ func entry(args []string) error {
 			in.Path = v
 		case "--before":
 			in.Before = v
+		case "--http":
+			mcpHTTP = v
+		case "--token":
+			mcpToken = v
 		case "--index", "--revision":
 			x, e := strconv.Atoi(v)
 			if e != nil || x < 1 {
@@ -228,6 +234,9 @@ func entry(args []string) error {
 		}
 		fmt.Printf("WorkDeck · %s\n", dir)
 		return nil
+	}
+	if in.Action == "mcp" {
+		return serveMCP(dir, root, mcpHTTP, mcpToken)
 	}
 	var out any
 	switch in.Action {

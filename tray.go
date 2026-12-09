@@ -12,7 +12,7 @@ func (s *Store) ideaTodo(idea Record, actor string) (Record, error) {
 			return r, nil
 		}
 	}
-	todo := Record{ID: id("TODO"), Title: idea.Title, Body: idea.Body, State: "todo", Product: idea.Product, Source: []string{idea.ID}}
+	todo := Record{ID: id("TODO"), Title: idea.Title, Body: idea.Body, State: "todo", Product: idea.Product, Priority: idea.Priority, Source: []string{idea.ID}}
 	todo.log(who(actor), "capture", idea.ID)
 	idea.State = "organized"
 	idea.log(who(actor), "todo", todo.ID)
