@@ -14,5 +14,5 @@
 - [ ] `make check` 通过（`go vet` + `go test -race` + `scripts/test_flow.py`）
 - [ ] 若改动 `ui/`：已跑 `make test-ui` 或手工验证亮/暗色与 Markdown/Mermaid 渲染
 - [ ] 若改动 `macos/`：已跑 `make build` 与 `swift test --disable-automatic-resolution`
-- [ ] 若改动 `store.go` 的 `Record` 字段：已同步更新 `macos/WorkspaceModel.swift` 的 `WorkRecord`
+- [ ] 若改动 `internal/workspace/store.go` 的 `Record` 字段：已同步更新 `macos/WorkspaceModel.swift` 的 `WorkRecord`
 - [ ] 已更新 `CHANGELOG.md`（`[Unreleased]`）及必要文档
