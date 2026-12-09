@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 func workDate(_ value: String) -> Date? {
   try? Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains(".")).parse(value)
@@ -17,7 +18,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let id, title, state, body, created, updated: String
   let revision: Int
   let order: Int?
-  let product, priority, owner, assignee, plan, report, evidence, steps, issues, planBy,
+  let product, priority, doc, owner, assignee, plan, report, evidence, steps, issues, planBy,
     reportBy: String?
   let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
@@ -108,7 +109,12 @@ struct TrayRow: Equatable {
   let id, title, subtitle, symbol: String
   var section = false
   var state = ""
+  var priority: String? = nil
   var revision = 0
+}
+struct SyncAutoResult: Decodable {
+  let committed, pulled, pushed: Bool
+  let summary, message, status: String?
 }
 enum DeskArea: String {
   static let workspaceAreas: [Self] = [.tray, .products, .library]
@@ -129,12 +135,35 @@ struct AgentInfo: Identifiable {
   let root, directory: URL
   let coordinator: CoordinatorChat
   let chooseRoot: () -> Void
+  private struct RowsCacheKey: Equatable {
+    let recordsVersion: Int
+    let catalogVersion: Int
+    let area: DeskArea
+    let agentName: String
+    let search: String
+    let showCompleted: Bool
+    let includeRepos: Bool
+  }
+  private var recordsVersion = 0
+  private var catalogVersion = 0
+  private var rowsCacheKey: RowsCacheKey?
+  private var cachedRows: [TrayRow] = []
+  private var previousStates: [String: String]?
   @Published private(set) var agentName = "coordinator"
   @Published private(set) var records: [WorkRecord] = [] {
-    didSet { agents = agentActivity() }
+    didSet {
+      recordsVersion += 1
+      agents = agentActivity()
+      recentDeliveryCount = computeRecentDeliveryCount()
+      updateDockBadge()
+      dispatchNotificationsIfNeeded()
+    }
   }
   private(set) var agents: [AgentInfo] = []
-  @Published var catalog = DirectoryInfo()
+  private(set) var recentDeliveryCount = 0
+  @Published var catalog = DirectoryInfo() {
+    didSet { catalogVersion += 1 }
+  }
   @Published var skills: [SkillInfo] = []
   @Published var area: DeskArea = .tray
   @Published var selected: String?
@@ -146,6 +175,14 @@ struct AgentInfo: Identifiable {
   @Published var includeRepos = false
   @Published var message = ""
   @Published var busy = false
+  @Published var syncing = false
+  @Published var syncAvailable = false
+  @Published var notifyEnabled: Bool = {
+    if UserDefaults.standard.object(forKey: "workdeck.notifyEnabled") == nil { return true }
+    return UserDefaults.standard.bool(forKey: "workdeck.notifyEnabled")
+  }() {
+    didSet { UserDefaults.standard.set(notifyEnabled, forKey: "workdeck.notifyEnabled") }
+  }
   @Published var captureFocus = 0
   private var snapshot = ""
   private var fetchSerial = 0
@@ -158,7 +195,7 @@ struct AgentInfo: Identifiable {
     self.chooseRoot = chooseRoot
   }
 
-  var recentDeliveryCount: Int {
+  private func computeRecentDeliveryCount() -> Int {
     let start = Calendar.current.startOfDay(for: Date())
     let since = Calendar.current.date(byAdding: .day, value: -6, to: start) ?? start
     return records.filter { r in
@@ -167,6 +204,33 @@ struct AgentInfo: Identifiable {
           e.action == "report" && (workDate(e.at) ?? .distantPast) >= since
         }
     }.count
+  }
+  private func updateDockBadge() {
+    let pending = records.filter { $0.isTask && ["verify", "review"].contains($0.state) }.count
+    NSApp.dockTile.badgeLabel = pending > 0 ? String(pending) : nil
+  }
+  private func dispatchNotificationsIfNeeded() {
+    let currentStates = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.state) })
+    defer { previousStates = currentStates }
+    guard let prev = previousStates, notifyEnabled, Bundle.main.bundleIdentifier != nil else {
+      return
+    }
+    let candidates = detectNotificationCandidates(previousStates: prev, records: records)
+    guard !candidates.isEmpty else { return }
+    let center = UNUserNotificationCenter.current()
+    for item in candidates {
+      let content = UNMutableNotificationContent()
+      content.title = item.title
+      content.body = item.body
+      content.sound = .default
+      content.userInfo = ["recordID": item.recordID]
+      let req = UNNotificationRequest(
+        identifier: "workdeck-" + item.recordID + "-" + String(Date().timeIntervalSince1970),
+        content: content,
+        trigger: nil
+      )
+      center.add(req, withCompletionHandler: nil)
+    }
   }
   var products: [ProductInfo] {
     var result = catalog.products
@@ -235,10 +299,22 @@ struct AgentInfo: Identifiable {
     let info = [r.product, r.owner ?? r.assignee ?? r.reportBy, r.isTodo ? nil : r.stateName]
       .compactMap { $0 }.joined(separator: " · ")
     return TrayRow(
-      id: r.id, title: r.title, subtitle: info, symbol: symbol, state: r.state, revision: r.revision
+      id: r.id, title: r.title, subtitle: info, symbol: symbol, state: r.state,
+      priority: r.priority, revision: r.revision
     )
   }
   func rows() -> [TrayRow] {
+    let key = RowsCacheKey(
+      recordsVersion: recordsVersion, catalogVersion: catalogVersion, area: area,
+      agentName: agentName, search: search, showCompleted: showCompleted,
+      includeRepos: includeRepos)
+    if rowsCacheKey == key { return cachedRows }
+    let computed = computeRows()
+    rowsCacheKey = key
+    cachedRows = computed
+    return computed
+  }
+  private func computeRows() -> [TrayRow] {
     var result: [TrayRow] = []
     func group(_ key: String, _ title: String, _ rows: [TrayRow], always: Bool = false) {
       let visible = rows.filter { matches($0.title + " " + $0.subtitle) }
@@ -381,6 +457,35 @@ struct AgentInfo: Identifiable {
       chooseFirst()
     } catch { notify(error.localizedDescription) }
     await refresh()
+    await checkSyncAvailability()
+  }
+  func checkSyncAvailability() async {
+    do {
+      _ = try await api.request("sync", ["state": "status"])
+      syncAvailable = true
+    } catch {
+      syncAvailable = false
+    }
+  }
+  func syncAuto() {
+    guard !syncing else { return }
+    syncing = true
+    Task {
+      defer { syncing = false }
+      do {
+        let result = try await api.get(SyncAutoResult.self, "sync", ["state": "auto"])
+        await refresh()
+        if let msg = result.message, !msg.isEmpty {
+          notify(msg)
+        } else if result.committed {
+          notify("已同步：" + (result.summary ?? "已提交并推送"))
+        } else {
+          notify("工作区已是最新")
+        }
+      } catch {
+        notify(error.localizedDescription)
+      }
+    }
   }
   func refresh() async {
     fetchSerial += 1

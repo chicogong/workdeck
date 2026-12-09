@@ -5,7 +5,14 @@
 ## [Unreleased]
 
 ### Added
+- **V2 Phase A 验收闭环与原生体验增强**：
+  - 交付详情「一键直达体验入口」（网页端与 macOS 原生端同步支持）：自动提取并清洗 GitHub PR、在线/本机预览（标注端口）、工作区 `.md` 文档与本地路径，按优先级排序并上限展示 4 项。
+  - macOS 原生待验收/待评审/受阻通知（点击直达目标记录）、零权限 Dock 红色角标（实时显示 `verify + review` 待确认数）以及前台 3 秒 / 后台 15 秒双速轮询。
+  - 桌面端补齐 `WorkRecord.doc` 字段与「阅读关联文档」按钮、待办/任务行 `P0`/`P1` 优先级高亮徽章、以及条件化侧栏「同步工作区」入口。
 - `workdeck open` 与 `workdeck serve --open` CLI 命令，以及 macOS 桌面端侧栏/菜单栏「在浏览器中打开」（`⌘B`）入口。
+
+### Changed
+- **桌面端架构与性能优化**：拆分 `WorkspaceModel` 的全局 `busy` 锁与后台 `syncing` 状态（同步不再阻塞打字与勾选待办）；缓存 `rows()` 列表与 `recentDeliveryCount` 派生状态，消除捕捉框每击键全量重算。
 - 网页端记录详情（`TODO-*`、`IDEA-*`、`TASK-*`、产品、资源）支持 Markdown 渲染与零依赖 CSP 安全 Mermaid 流程图渲染。
 - `workdeck mcp` 零依赖 MCP 服务（stdio + HTTP）与原生 TODO `priority`/`product` 字段支持（PR #4）。
 - GitHub-backed 工作区方案落地：`sync auto` 自动同步、文档 `doc` 跳转、RFC PR 评论同步（PR #5）。

@@ -1,11 +1,12 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 struct WorkspaceLocation: Decodable {
   let root, data: String
 }
 
-@MainActor final class Desktop: NSObject, NSApplicationDelegate {
+@MainActor final class Desktop: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
   private var window: NSWindow!
   private var desk: DeskWindow?
   private var startRequest = 0
@@ -13,6 +14,11 @@ struct WorkspaceLocation: Decodable {
   private var parentPipe: Pipe?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if Bundle.main.bundleIdentifier != nil {
+      let center = UNUserNotificationCenter.current()
+      center.delegate = self
+      center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1150, height: 765),
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -246,6 +252,31 @@ struct WorkspaceLocation: Decodable {
     if worker?.isRunning == true { worker?.terminate() }
     worker = nil
   }
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let recordID = response.notification.request.content.userInfo["recordID"] as? String
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      NSApp.activate(ignoringOtherApps: true)
+      self.window?.makeKeyAndOrderFront(nil)
+      if let recordID, let r = self.desk?.model.records.first(where: { $0.id == recordID }) {
+        self.desk?.model.reveal(r)
+      }
+    }
+    completionHandler()
+  }
+
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.banner, .sound])
+  }
+
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   func applicationWillTerminate(_ notification: Notification) { stop() }
 

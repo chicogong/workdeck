@@ -60,9 +60,20 @@ import SwiftUI
     polling = Task { [weak self] in
       guard let model = self?.model else { return }
       await model.load()
+      var backgroundTicks = 0
       while !Task.isCancelled {
         try? await Task.sleep(nanoseconds: 3_000_000_000)
-        if !Task.isCancelled && NSApp.isActive { await model.refresh() }
+        guard !Task.isCancelled else { break }
+        if NSApp.isActive {
+          backgroundTicks = 0
+          await model.refresh()
+        } else {
+          backgroundTicks += 1
+          if backgroundTicks >= 5 {
+            backgroundTicks = 0
+            await model.refresh()
+          }
+        }
       }
     }
   }

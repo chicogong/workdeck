@@ -188,6 +188,141 @@ function openDetail(html) {
   sideVisibility("detail");
   $("#rail").scrollTop = 0;
 }
+function extractExperienceActions(r) {
+  const seen = new Set();
+  const out = [];
+  const trimPunct = (s) =>
+    String(s || "")
+      .trim()
+      .replace(/[、。）」】），；：！？)\]},.;:`"'!?]+$/g, "")
+      .replace(/^`(.+)`$/, "$1");
+  const add = (item) => {
+    if (!item || seen.has(item.id)) return;
+    seen.add(item.id);
+    out.push(item);
+  };
+  const classifyUrl = (raw) => {
+    const cleaned = trimPunct(raw);
+    let u;
+    try {
+      u = new URL(cleaned);
+    } catch {
+      return null;
+    }
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === "http:") {
+      if (host !== "localhost" && host !== "127.0.0.1") return null;
+      const port = u.port ? `(:${u.port})` : "";
+      return {
+        id: "url:" + u.href,
+        label: port ? `本地预览 ${port}` : "本地预览",
+        priority: 2,
+        kind: "url",
+        target: u.href,
+      };
+    }
+    if (u.protocol !== "https:") return null;
+    if (host === "github.com" || host.endsWith(".github.com")) {
+      const parts = u.pathname.split("/").filter(Boolean);
+      const pullIdx = parts.indexOf("pull");
+      if (pullIdx >= 0 && parts[pullIdx + 1]) {
+        const num = parts[pullIdx + 1];
+        return {
+          id: "url:" + u.href,
+          label: /^\d+$/.test(num) ? `打开 PR #${num}` : "打开 PR",
+          priority: 1,
+          kind: "url",
+          target: u.href,
+        };
+      }
+      if (parts.includes("actions")) {
+        return {
+          id: "url:" + u.href,
+          label: "查看 CI",
+          priority: 4,
+          kind: "url",
+          target: u.href,
+        };
+      }
+      return {
+        id: "url:" + u.href,
+        label: "打开 GitHub",
+        priority: 4,
+        kind: "url",
+        target: u.href,
+      };
+    }
+    return {
+      id: "url:" + u.href,
+      label: "打开预览",
+      priority: 2,
+      kind: "url",
+      target: u.href,
+    };
+  };
+  const classifyPath = (raw) => {
+    const cleaned = trimPunct(raw);
+    if (
+      !cleaned ||
+      cleaned.includes("://") ||
+      cleaned.startsWith("/") ||
+      cleaned.startsWith("~") ||
+      cleaned.includes("..") ||
+      cleaned.toLowerCase().includes("personal/notes/")
+    )
+      return null;
+    const base = cleaned.split("/").pop() || cleaned;
+    if (/\.md$/i.test(cleaned)) {
+      return {
+        id: "guide:" + cleaned,
+        label: "阅读 " + base,
+        priority: 3,
+        kind: "guide",
+        target: cleaned,
+      };
+    }
+    if (
+      (catalog.repos || []).some(
+        (repo) => cleaned === repo.path || cleaned.startsWith(repo.path + "/"),
+      )
+    ) {
+      return {
+        id: "open:" + cleaned,
+        label: "打开 " + base,
+        priority: 3,
+        kind: "open",
+        target: cleaned,
+      };
+    }
+    return null;
+  };
+  if (r.url) add(classifyUrl(r.url));
+  if (r.doc) add(classifyPath(r.doc));
+  const texts = [r.steps, r.evidence, r.report, r.state === "review" ? r.plan : ""].filter(
+    Boolean,
+  );
+  const urlRe = /https?:\/\/[^\s<>"')\]]+/gi;
+  const pathRe = /(?:^|[\s`('"（【])((?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+(?:\.[A-Za-z0-9]+)?)/g;
+  for (const t of texts) {
+    for (const m of t.matchAll(urlRe)) add(classifyUrl(m[0]));
+    for (const m of t.matchAll(pathRe)) add(classifyPath(m[1]));
+  }
+  out.sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
+  return out.slice(0, 4);
+}
+function experienceBar(r) {
+  const items = extractExperienceActions(r);
+  if (!items.length) return "";
+  const buttons = items
+    .map((x) => {
+      if (x.kind === "url")
+        return `<a rel="noreferrer noopener" class="chip exp-chip" target="_blank" href="${esc(x.target)}">${esc(x.label)} ↗</a>`;
+      if (x.kind === "guide") return btn(x.label, "guide", x.target, "chip exp-chip");
+      return btn(x.label, "open.guide", x.target, "chip exp-chip");
+    })
+    .join("");
+  return `<div class="experience-bar"><small>一键体验入口</small><div class="actions">${buttons}</div></div>`;
+}
 function recordDetail(id) {
   const r = records.find((x) => x.id === id);
   if (!r) return;
@@ -221,9 +356,12 @@ function recordDetail(id) {
         rows(tasks().filter((t) => t.product === r.title)),
       );
   } else {
+    const exp = experienceBar(r);
+    const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
     body +=
+      exp +
       markdownSection("任务要求", r.body) +
-      (r.doc ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "");
+      (r.doc && !docInExp ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "");
     if (r.source?.length || r.target)
       body += `<div class="actions">${[...(r.source || []), ...(r.target ? [r.target] : [])].map((x) => btn(records.find((y) => y.id === x)?.title || x, "show", x, "chip")).join("")}</div>`;
     body +=

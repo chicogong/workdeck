@@ -75,13 +75,24 @@ struct SourceColumn: View {
         }
       }.listStyle(.sidebar).scrollContentBackground(.hidden)
       Divider()
+      if model.syncAvailable {
+        Button {
+          model.syncAuto()
+        } label: {
+          SidebarLabel(
+            title: model.syncing ? "正在同步…" : "同步工作区",
+            symbol: "arrow.triangle.2.circlepath")
+        }.buttonStyle(.plain).disabled(model.syncing).accessibilityLabel("同步工作区").frame(
+          maxWidth: .infinity, alignment: .leading
+        ).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
+      }
       Button {
         NSWorkspace.shared.open(model.api.endpoint)
       } label: {
         SidebarLabel(title: "在浏览器中打开", symbol: "globe")
       }.buttonStyle(.plain).accessibilityLabel("在浏览器中打开").frame(
         maxWidth: .infinity, alignment: .leading
-      ).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
+      ).padding(.horizontal, 16).padding(.top, model.syncAvailable ? 4 : 10).padding(.bottom, 4)
       Button {
         model.navigate(.settings)
       } label: {
@@ -291,17 +302,56 @@ struct DetailText: View {
     }
   }
 }
+private struct ExperienceBar: View {
+  @ObservedObject var model: WorkspaceModel
+  let actions: [ExperienceAction]
+  var body: some View {
+    if !actions.isEmpty {
+      VStack(alignment: .leading, spacing: 6) {
+        Text("一键体验入口").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+          ForEach(actions) { action in
+            Button {
+              switch action.kind {
+              case .externalURL(let url), .localPreview(let url, _):
+                NSWorkspace.shared.open(url)
+              case .guide(let path):
+                model.panel("guide", path)
+              case .finder(let url):
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+              }
+            } label: {
+              Label(action.label, systemImage: action.symbol)
+            }.buttonStyle(.bordered)
+          }
+        }
+      }
+    }
+  }
+}
 struct RecordDetail: View {
   @ObservedObject var model: WorkspaceModel
   let r: WorkRecord
   var body: some View {
+    let experience = extractExperienceActions(for: r, workspaceRoot: model.root)
+    let docShownInBar = r.doc.map { doc in
+      experience.contains { $0.id == "guide:" + doc }
+    } ?? false
     DetailPage(
-      label: [r.stateName, r.product, r.owner ?? r.reportBy].compactMap { $0 }.joined(
+      label: [r.priority, r.stateName, r.product, r.owner ?? r.reportBy].compactMap { $0 }.joined(
         separator: "  ·  "), title: r.title,
       icon: r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
     ) {
+      if let doc = r.doc, !doc.isEmpty, !docShownInBar {
+        Button {
+          model.panel("guide", doc)
+        } label: {
+          Label("阅读关联文档", systemImage: "doc.text")
+        }.buttonStyle(.bordered)
+      }
       if r.state == "verify" || r.state == "review" {
         let plan = r.state == "review"
+        ExperienceBar(model: model, actions: experience)
         DetailText(title: plan ? "实施方案" : "交付结果", value: plan ? r.plan : r.report)
         HStack {
           Button(plan ? "批准方案" : "验收通过") { model.act(plan ? "approve" : "accept", r) }.buttonStyle(
@@ -354,6 +404,7 @@ struct RecordDetail: View {
             if r.state == "doing" { Button("收回领取") { model.panel("reclaim", r.id) } }
             if r.state == "done" { Button("重新打开") { model.panel("reopen", r.id) } }
           }.disabled(model.busy)
+          ExperienceBar(model: model, actions: experience)
           DetailText(title: "实施方案", value: r.plan)
           DetailText(title: "交付结果", value: r.report)
           DetailText(title: "如何体验", value: r.steps)
@@ -528,7 +579,24 @@ struct WorkspaceSettings: View {
       }
       Divider()
       DetailText(title: "任务与想法", value: model.directory.path)
-      Button("打开数据目录") { NSWorkspace.shared.open(model.directory) }
+      HStack {
+        Button("打开数据目录") { NSWorkspace.shared.open(model.directory) }
+        if model.syncAvailable {
+          Button(model.syncing ? "正在同步…" : "立即同步工作区") { model.syncAuto() }
+            .disabled(model.syncing)
+        }
+      }
+      if !model.syncAvailable {
+        Text("提示：将 .workdeck 初始化为独立 Git 仓库后，侧栏将自动显示「同步工作区」按钮。")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Divider()
+      VStack(alignment: .leading, spacing: 6) {
+        Text("交付与评审提醒").font(.headline)
+        Toggle("任务进入待验收、待评审或阻塞时发送 macOS 通知", isOn: $model.notifyEnabled)
+        Text("Dock 图标角标会始终同步显示当前待确认任务数，无需额外通知权限。")
+          .font(.caption).foregroundStyle(.secondary)
+      }
       Divider()
       DetailText(
         title: "资料库",

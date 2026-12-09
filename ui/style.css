@@ -1075,3 +1075,33 @@ summary {
 .pr-reply-row input {
   flex: 1;
 }
+.experience-bar {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8faf9;
+}
+.experience-bar small {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.experience-bar .actions {
+  margin: 0;
+}
+.exp-chip {
+  text-decoration: none;
+  color: var(--tint);
+  border-color: #c8ddd4;
+}
+@media (prefers-color-scheme: dark) {
+  .native-panel .experience-bar {
+    background: #2f3532;
+    border-color: #46504b;
+  }
+  .native-panel .exp-chip {
+    color: var(--tint);
+    border-color: #4e6359;
+  }
+}

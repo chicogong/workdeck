@@ -199,6 +199,7 @@ final class TrayCell: NSTableCellView {
   }
   private let title = NSTextField(labelWithString: "")
   private let subtitle = NSTextField(labelWithString: "")
+  private let priorityBadge = NSTextField(labelWithString: "")
   private let mark = NSImageView()
   private let group: Bool
   init(group: Bool) {
@@ -210,14 +211,23 @@ final class TrayCell: NSTableCellView {
     title.textColor = group ? .secondaryLabelColor : .labelColor
     subtitle.font = .systemFont(ofSize: 11)
     subtitle.textColor = .secondaryLabelColor
+    priorityBadge.font = .systemFont(ofSize: 10, weight: .semibold)
+    priorityBadge.alignment = .center
+    priorityBadge.wantsLayer = true
+    priorityBadge.layer?.cornerRadius = 4
+    priorityBadge.layer?.masksToBounds = true
+    priorityBadge.setContentHuggingPriority(.required, for: .horizontal)
+    priorityBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+    priorityBadge.isHidden = true
     let labels = NSStackView(views: group ? [title] : [title, subtitle])
     labels.orientation = .vertical
     labels.alignment = .leading
     labels.spacing = 2
+    labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     check.target = self
     check.action = #selector(didToggle)
     check.setButtonType(.switch)
-    let line = NSStackView(views: group ? [labels] : [mark, check, labels])
+    let line = NSStackView(views: group ? [labels] : [mark, check, labels, priorityBadge])
     line.orientation = .horizontal
     line.spacing = 9
     line.alignment = .centerY
@@ -228,7 +238,10 @@ final class TrayCell: NSTableCellView {
       line.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
       line.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
-    if !group { mark.widthAnchor.constraint(equalToConstant: 19).isActive = true }
+    if !group {
+      mark.widthAnchor.constraint(equalToConstant: 19).isActive = true
+      priorityBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
+    }
     self.textField = title
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -246,9 +259,20 @@ final class TrayCell: NSTableCellView {
       mark.contentTintColor =
         ["verify", "review"].contains(row.state)
         ? .systemOrange : row.state == "completed" ? .systemGreen : .secondaryLabelColor
+      if let prio = row.priority, ["P0", "P1"].contains(prio) {
+        priorityBadge.stringValue = " " + prio + " "
+        priorityBadge.textColor = prio == "P0" ? .systemRed : .systemOrange
+        priorityBadge.layer?.backgroundColor =
+          (prio == "P0" ? NSColor.systemRed : NSColor.systemOrange).withAlphaComponent(0.14).cgColor
+        priorityBadge.isHidden = false
+      } else {
+        priorityBadge.isHidden = true
+      }
     }
     toolTip = row.title
     if row.id == "section:todos" { toolTip = "将想法拖到这里，或拖动待办调整顺序" }
-    setAccessibilityLabel([row.title, row.subtitle].filter { !$0.isEmpty }.joined(separator: "，"))
+    setAccessibilityLabel(
+      [row.priority, row.title, row.subtitle].compactMap { $0 }.filter { !$0.isEmpty }.joined(
+        separator: "，"))
   }
 }
