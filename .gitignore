@@ -1,5 +1,19 @@
+# OS & Editor
 .DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Build & Package Outputs
 /build/
-*.zip
 /.build/
 /.swiftpm/
+*.zip
+*.tgz
+coverage.out
+
+# Local Tool Caches & Secrets
+.ruff_cache/
+.env
+.env.*

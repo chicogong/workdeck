@@ -1,0 +1,48 @@
+.PHONY: help check test test-go test-flow test-ui build install clean
+
+APP_DEST := /Applications/WorkDeck.app
+NPM_BIN := /opt/homebrew/lib/node_modules/workdeck/bin/workdeck-darwin-arm64
+
+help:
+	@echo "WorkDeck 常用开发与验证命令："
+	@echo "  make check     运行全量门禁（go vet + go test -race + test_flow.py）"
+	@echo "  make test-go   运行 Go 静态检查与竞态测试"
+	@echo "  make test-flow 构建 CLI 并运行端到端协议流程测试"
+	@echo "  make test-ui   运行本地 Playwright + Chrome UI 冒烟测试"
+	@echo "  make build     构建 Go CLI 与 macOS WorkDeck.app"
+	@echo "  make install   构建并安装到 /Applications/WorkDeck.app，同时同步全局 CLI"
+	@echo "  make clean     清理本地 build/ 产物与缓存"
+
+check: test-go test-flow
+
+test: check
+
+test-go:
+	go vet ./...
+	go test -race ./...
+
+test-flow:
+	mkdir -p build
+	go build -o build/workdeck .
+	python3 scripts/test_flow.py
+
+test-ui:
+	mkdir -p build
+	go build -o build/workdeck .
+	node scripts/test_ui.cjs
+
+build:
+	./scripts/build.sh
+
+install: build
+	-killall WorkDeck 2>/dev/null || true
+	rm -rf "$(APP_DEST)"
+	cp -R build/WorkDeck.app "$(APP_DEST)"
+	@if [ -d "$$(dirname "$(NPM_BIN)")" ]; then \
+		cp build/workdeck "$(NPM_BIN)"; \
+		echo "Synced global CLI -> $(NPM_BIN)"; \
+	fi
+	open "$(APP_DEST)"
+
+clean:
+	rm -rf build .ruff_cache coverage.out
