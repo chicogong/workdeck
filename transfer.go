@@ -152,7 +152,125 @@ func gitSync(dir, mode string) (any, error) {
 			return git("pull", "--ff-only")
 		}
 		return git("push")
+	case "auto":
+		return gitSyncAuto(dir, git)
 	default:
-		return nil, errors.New("sync 支持 status、pull 或 push")
+		return nil, errors.New("sync 支持 status、pull、push 或 auto")
 	}
+}
+
+func summarizeStagedChanges(nameStatus string) string {
+	var addedTodo, addedIdea, addedTask, updated, removed int
+	for _, line := range strings.Split(nameStatus, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		code := fields[0]
+		path := filepath.ToSlash(fields[len(fields)-1])
+		switch {
+		case strings.HasPrefix(code, "A"):
+			switch {
+			case strings.HasPrefix(path, "todos/"):
+				addedTodo++
+			case strings.HasPrefix(path, "inbox/"):
+				addedIdea++
+			case strings.HasPrefix(path, "tasks/"):
+				addedTask++
+			default:
+				updated++
+			}
+		case strings.HasPrefix(code, "D"):
+			removed++
+		default:
+			updated++
+		}
+	}
+	var parts []string
+	if addedTodo > 0 {
+		parts = append(parts, fmt.Sprintf("+%d todo", addedTodo))
+	}
+	if addedIdea > 0 {
+		parts = append(parts, fmt.Sprintf("+%d idea", addedIdea))
+	}
+	if addedTask > 0 {
+		parts = append(parts, fmt.Sprintf("+%d task", addedTask))
+	}
+	if updated > 0 {
+		parts = append(parts, fmt.Sprintf("%d updated", updated))
+	}
+	if removed > 0 {
+		parts = append(parts, fmt.Sprintf("-%d removed", removed))
+	}
+	if len(parts) == 0 {
+		return "sync: update workspace records"
+	}
+	return "sync: " + strings.Join(parts, ", ")
+}
+
+func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, error) {
+	protocolPaths := []string{"inbox", "todos", "tasks", "catalog", fm}
+	var existing []string
+	for _, p := range protocolPaths {
+		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+			existing = append(existing, p)
+		}
+	}
+	if len(existing) > 0 {
+		args := append([]string{"add", "-A", "--"}, existing...)
+		if _, err := git(args...); err != nil {
+			return nil, err
+		}
+	}
+	staged, err := git("diff", "--cached", "--name-status")
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	summary := ""
+	if staged != "" {
+		summary = summarizeStagedChanges(staged)
+		if _, err := git("commit", "-m", summary); err != nil {
+			return nil, err
+		}
+		committed = true
+	}
+	if _, err := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); err != nil {
+		status, _ := git("status", "--short", "--branch")
+		msg := "工作区干净（当前分支未配置远端上游）"
+		if committed {
+			msg = "已完成本地提交（当前分支未配置远端上游，跳过拉取与推送）"
+		}
+		return map[string]any{
+			"committed": committed,
+			"summary":   summary,
+			"pulled":    false,
+			"pushed":    false,
+			"message":   msg,
+			"status":    status,
+		}, nil
+	}
+	if _, err := git("pull", "--rebase", "--autostash"); err != nil {
+		_, mergeErr := os.Stat(filepath.Join(dir, ".git", "rebase-merge"))
+		_, applyErr := os.Stat(filepath.Join(dir, ".git", "rebase-apply"))
+		if mergeErr == nil || applyErr == nil {
+			_, _ = git("rebase", "--abort")
+		}
+		return nil, fmt.Errorf("自动同步拉取冲突，已自动回退 rebase（请先处理冲突再同步）: %w", err)
+	}
+	if _, err := git("push"); err != nil {
+		return nil, err
+	}
+	status, _ := git("status", "--short", "--branch")
+	return map[string]any{
+		"committed": committed,
+		"summary":   summary,
+		"pulled":    true,
+		"pushed":    true,
+		"status":    status,
+	}, nil
 }

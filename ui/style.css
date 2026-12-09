@@ -932,3 +932,44 @@ summary {
   outline: 2px solid var(--tint);
   outline-offset: -2px;
 }
+.todo-open {
+  text-align: left;
+  padding: 0;
+  font: inherit;
+}
+.finished > .todo-open {
+  text-decoration: line-through;
+  color: var(--faint);
+}
+.pr-box {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 12px 0 16px;
+  background: #fafafe;
+}
+.pr-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.pr-thread {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.pr-comment {
+  margin: 6px 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pr-reply-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.pr-reply-row input {
+  flex: 1;
+}

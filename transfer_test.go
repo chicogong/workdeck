@@ -1,0 +1,167 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func runGitTest(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=WorkDeck Test",
+		"GIT_AUTHOR_EMAIL=test@workdeck.local",
+		"GIT_COMMITTER_NAME=WorkDeck Test",
+		"GIT_COMMITTER_EMAIL=test@workdeck.local",
+		"GIT_TERMINAL_PROMPT=0",
+	)
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v failed: %v\n%s", args, err, string(b))
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func setupGitSyncPair(t *testing.T) (bare, localA, localB string) {
+	t.Helper()
+	root := t.TempDir()
+	bare = filepath.Join(root, "remote.git")
+	localA = filepath.Join(root, "ws-a")
+	localB = filepath.Join(root, "ws-b")
+
+	if err := os.MkdirAll(bare, 0700); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, bare, "init", "--bare", "-b", "main")
+
+	if err := initDir(localA); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, localA, "init", "-b", "main")
+	runGitTest(t, localA, "config", "user.name", "WorkDeck Test")
+	runGitTest(t, localA, "config", "user.email", "test@workdeck.local")
+	runGitTest(t, localA, "remote", "add", "origin", bare)
+	runGitTest(t, localA, "add", "workdeck.version")
+	runGitTest(t, localA, "commit", "-m", "init workspace")
+	runGitTest(t, localA, "push", "-u", "origin", "main")
+
+	runGitTest(t, root, "clone", bare, localB)
+	runGitTest(t, localB, "config", "user.name", "WorkDeck Test")
+	runGitTest(t, localB, "config", "user.email", "test@workdeck.local")
+	return bare, localA, localB
+}
+
+func TestGitSyncAutoProtocolOnlyAndRebasePush(t *testing.T) {
+	_, localA, localB := setupGitSyncPair(t)
+
+	// Add a non-protocol scratch file in localA; sync auto must NOT stage or commit it.
+	scratch := filepath.Join(localA, "scratch.tmp")
+	if err := os.WriteFile(scratch, []byte("ignore me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add a TODO in localA and an IDEA in localB concurrently.
+	if _, err := dispatch(localA, localA, Input{
+		Action:   "todo.add",
+		Actor:    "gemini",
+		Proposal: Proposal{Title: "A-side todo", Body: "test auto sync", Priority: "P1", Product: "workdeck"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dispatch(localB, localB, Input{
+		Action:   "inbox.add",
+		Actor:    "github-issue",
+		Proposal: Proposal{Title: "B-side idea", Body: "remote concurrent idea"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Push localB first so remote moves ahead of localA.
+	resB, err := gitSync(localB, "auto")
+	if err != nil {
+		t.Fatalf("localB sync auto failed: %v", err)
+	}
+	mapB := resB.(map[string]any)
+	if !mapB["committed"].(bool) || !strings.Contains(mapB["summary"].(string), "+1 idea") {
+		t.Fatalf("unexpected localB summary: %+v", mapB)
+	}
+
+	// Now sync localA: should commit only todos/, rebase over localB's commit, push, and leave scratch.tmp untracked.
+	resA, err := gitSync(localA, "auto")
+	if err != nil {
+		t.Fatalf("localA sync auto failed: %v", err)
+	}
+	mapA := resA.(map[string]any)
+	if !mapA["committed"].(bool) || !mapA["pulled"].(bool) || !mapA["pushed"].(bool) {
+		t.Fatalf("unexpected localA result: %+v", mapA)
+	}
+	if !strings.Contains(mapA["summary"].(string), "+1 todo") {
+		t.Fatalf("unexpected localA summary: %q", mapA["summary"])
+	}
+
+	// Verify scratch.tmp was NOT committed.
+	tracked := runGitTest(t, localA, "ls-files")
+	if strings.Contains(tracked, "scratch.tmp") {
+		t.Fatalf("non-protocol file scratch.tmp should not be tracked: %s", tracked)
+	}
+
+	// Verify idempotent sync when nothing changed.
+	resA2, err := gitSync(localA, "auto")
+	if err != nil {
+		t.Fatalf("idempotent sync auto failed: %v", err)
+	}
+	if resA2.(map[string]any)["committed"].(bool) {
+		t.Fatalf("expected committed=false on clean second sync: %+v", resA2)
+	}
+}
+
+func TestGitSyncAutoConflictAbortsCleanly(t *testing.T) {
+	_, localA, localB := setupGitSyncPair(t)
+
+	// Create a shared TODO on localA and push it, then pull into localB.
+	recAny, err := dispatch(localA, localA, Input{
+		Action:   "todo.add",
+		Actor:    "human",
+		Proposal: Proposal{Title: "Shared todo", Body: "original body"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := recAny.(Record)
+	if _, err := gitSync(localA, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, localB, "pull", "--ff-only")
+
+	// Diverge the exact same file in localA and localB.
+	fileA := filepath.Join(localA, filename(rec))
+	fileB := filepath.Join(localB, filename(rec))
+	orig, err := os.ReadFile(fileA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fileB, []byte(strings.Replace(string(orig), "original body", "edit from B", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(localB, "auto"); err != nil {
+		t.Fatalf("localB push failed: %v", err)
+	}
+
+	if err := os.WriteFile(fileA, []byte(strings.Replace(string(orig), "original body", "edit from A", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(localA, "auto"); err == nil {
+		t.Fatal("expected rebase conflict error on diverged same-file edit")
+	}
+
+	// Ensure rebase was cleanly aborted (no lingering rebase-merge or rebase-apply directory).
+	if _, err := os.Stat(filepath.Join(localA, ".git", "rebase-merge")); !os.IsNotExist(err) {
+		t.Fatal("expected .git/rebase-merge to be cleaned up by rebase --abort")
+	}
+	if _, err := os.Stat(filepath.Join(localA, ".git", "rebase-apply")); !os.IsNotExist(err) {
+		t.Fatal("expected .git/rebase-apply to be cleaned up by rebase --abort")
+	}
+}
