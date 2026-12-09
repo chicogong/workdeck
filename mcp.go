@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -108,7 +109,7 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_add_todo",
-			Description: "Create a new daily development TODO in WorkDeck with optional title, priority, product, and source actor.",
+			Description: "Create a new daily development TODO in WorkDeck with optional title, priority, product, linked workspace doc, and source actor.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"body"},
@@ -117,6 +118,7 @@ func mcpTools() []mcpTool {
 					"title":    map[string]any{"type": "string", "description": "Short single-line title. Defaults to first line of body."},
 					"priority": prioritySchema,
 					"product":  map[string]any{"type": "string", "description": "Related product or repository name."},
+					"doc":      map[string]any{"type": "string", "description": "Optional workspace-relative Markdown doc path for one-click jump."},
 					"actor":    map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
 				},
 			},
@@ -236,6 +238,7 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Body     string `json:"body"`
 		Product  string `json:"product"`
 		Priority string `json:"priority"`
+		Doc      string `json:"doc"`
 		Actor    string `json:"actor"`
 		State    string `json:"state"`
 		Query    string `json:"query"`
@@ -257,6 +260,7 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 			Body:     args.Body,
 			Product:  args.Product,
 			Priority: args.Priority,
+			Doc:      args.Doc,
 		},
 	}
 	switch name {
@@ -323,6 +327,19 @@ func isLoopbackAddr(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+func isLoopbackOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func (m *mcpServer) httpHandler(token string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -334,6 +351,10 @@ func (m *mcpServer) httpHandler(token string) http.Handler {
 		}
 		if r.URL.Path != "/mcp" {
 			http.NotFound(w, r)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && token == "" && !isLoopbackOrigin(origin) {
+			http.Error(w, "forbidden origin", http.StatusForbidden)
 			return
 		}
 		if token != "" {

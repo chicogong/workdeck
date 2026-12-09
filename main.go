@@ -24,9 +24,9 @@ workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --ac
 workdeck next --actor NAME [--idle] | check TASK --index 1 --actor NAME
 workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题]
 workdeck delegate TASK --actor human [--assignee NAME]
-workdeck resource|activity --path 清单中的路径
-workdeck export|import --path workspace.zip | sync [status|pull|push]
-workdeck todo.add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--actor 来源]
+workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
+workdeck export|import --path workspace.zip | sync [status|pull|push|auto]
+workdeck todo.add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--doc 文档路径] [--actor 来源]
 workdeck todo.list [--state todo|completed] [--priority P1] [--product 产品] | todo.set TODO编号 --state completed|todo
 workdeck inbox todo IDEA编号 | todo.move TODO编号 [--before TODO编号]
 workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
@@ -102,6 +102,8 @@ func entry(args []string) error {
 			in.Product = v
 		case "--priority":
 			in.Priority = v
+		case "--doc":
+			in.Doc = v
 		case "--criterion":
 			in.Criteria = append(in.Criteria, v)
 		case "--assignee":
@@ -173,7 +175,7 @@ func entry(args []string) error {
 			if e = json.Unmarshal(b, &in.Pack); e != nil {
 				return e
 			}
-		case "inbox.add", "add":
+		case "inbox.add", "todo.add", "add":
 			in.Body = string(b)
 		case "plan":
 			in.Note = string(b)
@@ -240,16 +242,12 @@ func entry(args []string) error {
 	}
 	var out any
 	switch in.Action {
-	case "export", "import", "sync":
+	case "export", "import":
 		out, e = withStore(dir, func(s *Store) (any, error) {
-			switch in.Action {
-			case "export":
+			if in.Action == "export" {
 				return s.export(in.Path)
-			case "import":
-				return s.restore(in.Path)
-			default:
-				return gitSync(s.Dir, in.State)
 			}
+			return s.restore(in.Path)
 		})
 	default:
 		out, e = dispatch(dir, root, in)
@@ -268,6 +266,8 @@ func entry(args []string) error {
 func dispatch(dir, root string, in Input) (any, error) {
 	l := Location{root, dir}
 	switch in.Action {
+	case "sync":
+		return withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, in.State) })
 	case "workflow":
 		return agentWorkflow, nil
 	case "skills.show":
@@ -292,6 +292,12 @@ func dispatch(dir, root string, in Input) (any, error) {
 		return l.catalogAction(in.Path, in.Action)
 	case "activity":
 		return l.activity(in.Path)
+	case "doc.pr.comments":
+		return l.docPRComments(in.Path)
+	case "doc.pr.comment":
+		return l.docPRComment(in.Path, in.Note, in.ID)
+	case "doc.pr.resolve":
+		return l.docPRResolve(in.Path, in.ID, in.State)
 	}
 	return withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 }

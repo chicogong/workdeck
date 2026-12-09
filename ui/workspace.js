@@ -68,6 +68,10 @@ function renderOverview() {
   $("#overview").innerHTML =
     `<div class="rail-caption">协作</div><div class="lead-card"><div class="person-title">${avatar("主", true)}<div><h3>主 Agent</h3><small>工作区协调员</small></div>${btn("设置", "agent", "coordinator", "text-btn")}</div>${btn("发起对话 ↗", "chat", "coordinator", "lead-button")}</div>` +
     region(
+      "工作区同步",
+      `<div class="skill-mini"><span>Git 远端同步</span>${btn("一键同步", "sync", "auto", "secondary small")}</div>`,
+    ) +
+    region(
       "Agent 动态",
       agentRows(),
       btn("＋ Agent", "registeragent", "", "text-btn"),
@@ -95,9 +99,17 @@ function decisions() {
     })
     .join("");
 }
+function sourceActor(r) {
+  const actor = r.history?.[0]?.actor;
+  return actor && actor !== "human" ? actor : "";
+}
 function todoRow(r) {
-  if (r.id.startsWith("TODO-"))
-    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(r.title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><span class="grow">${esc(r.title)}</span><small>个人</small></div>`;
+  if (r.id.startsWith("TODO-")) {
+    const meta = [r.product, sourceActor(r), r.doc ? "关联文档" : ""]
+      .filter(Boolean)
+      .join(" · ");
+    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(r.title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${esc(r.title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(r.priority)}${meta ? "" : "<small>个人</small>"}</div>`;
+  }
   return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol"></i><span class="grow">${esc(r.title)}<small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></span>${priority(r.priority)}${pill(r.state)}</button>`;
 }
 function deliveryWeek() {
@@ -187,7 +199,15 @@ function dashboard() {
             .map((r) =>
               actionRow(
                 r.title,
-                (r.state === "organized" ? "已整理 · " : "") + stamp(r.created),
+                [
+                  r.priority,
+                  r.product,
+                  sourceActor(r),
+                  r.state === "organized" ? "已整理" : "",
+                  stamp(r.created),
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
                 "show",
                 r.id,
                 "✧",
@@ -509,6 +529,15 @@ async function deskAction(a, arg) {
       showSkills();
       toast("已安装到当前工作区");
       return true;
+    case "sync": {
+      const res = await api("sync", { state: arg || "auto" });
+      await refresh(true);
+      toast(
+        res?.message ||
+          (res?.committed ? "已同步：" + res.summary : "工作区已是最新"),
+      );
+      return true;
+    }
     case "toggle": {
       const r = records.find((x) => x.id === arg);
       await api("todo.set", {

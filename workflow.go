@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -16,6 +17,7 @@ type Proposal struct {
 	Body     string   `json:"body"`
 	Product  string   `json:"product"`
 	Priority string   `json:"priority"`
+	Doc      string   `json:"doc,omitempty"`
 	Criteria []string `json:"criteria"`
 	Review   bool     `json:"review"`
 	Assignee string   `json:"assignee,omitempty"`
@@ -50,11 +52,36 @@ type Input struct {
 	Path     string `json:"path,omitempty"`
 }
 
+func cleanDocPath(raw string) (string, error) {
+	doc := strings.TrimSpace(raw)
+	if doc == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(doc, "\r\n") {
+		return "", errors.New("关联文档路径须为单行工作区相对路径")
+	}
+	doc = filepath.ToSlash(filepath.Clean(doc))
+	if !filepath.IsLocal(doc) || doc == "." {
+		return "", errors.New("关联文档路径须为工作区内的相对路径")
+	}
+	return doc, nil
+}
+func singleLine(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+}
 func normalize(p Proposal) (Proposal, error) {
 	p.Title = strings.TrimSpace(p.Title)
 	p.Body = strings.TrimSpace(p.Body)
 	p.Product = strings.TrimSpace(p.Product)
 	p.Assignee = strings.TrimSpace(p.Assignee)
+	doc, err := cleanDocPath(p.Doc)
+	if err != nil {
+		return p, err
+	}
+	p.Doc = doc
 	if p.Title == "" || utf8.RuneCountInString(p.Title) > 200 || strings.ContainsAny(p.Title, "\r\n") {
 		return p, errors.New("任务标题须为 1–200 个字符的单行文字")
 	}
@@ -79,7 +106,7 @@ func normalize(p Proposal) (Proposal, error) {
 	return p, nil
 }
 func task(p Proposal, actor string) Record {
-	r := Record{ID: id("TASK"), Title: p.Title, Body: p.Body, State: "backlog", Product: p.Product, Priority: p.Priority, NeedsPlan: p.Review, Assignee: p.Assignee}
+	r := Record{ID: id("TASK"), Title: p.Title, Body: p.Body, State: "backlog", Product: p.Product, Priority: p.Priority, Doc: p.Doc, NeedsPlan: p.Review, Assignee: p.Assignee}
 	for _, v := range p.Criteria {
 		r.Checks = append(r.Checks, Check{Text: v})
 	}
@@ -248,9 +275,9 @@ func (s *Store) run(in Input) (any, error) {
 		if body == "" {
 			return nil, errors.New("请输入原始想法")
 		}
-		title := strings.TrimSpace(in.Title)
+		title := singleLine(in.Title)
 		if title == "" {
-			rs := []rune(strings.Split(body, "\n")[0])
+			rs := []rune(singleLine(strings.Split(body, "\n")[0]))
 			title = string(rs[:min(64, len(rs))])
 		}
 		priority := strings.ToUpper(strings.TrimSpace(in.Priority))
@@ -258,7 +285,11 @@ func (s *Store) run(in Input) (any, error) {
 			return nil, errors.New("优先级须为 P0–P4")
 		}
 		product := strings.TrimSpace(in.Product)
-		r := Record{ID: id("IDEA"), Title: title, Body: body, State: "inbox", Product: product, Priority: priority}
+		doc, err := cleanDocPath(in.Doc)
+		if err != nil {
+			return nil, err
+		}
+		r := Record{ID: id("IDEA"), Title: title, Body: body, State: "inbox", Product: product, Priority: priority, Doc: doc}
 		if in.Action == "todo.add" {
 			r.ID = id("TODO")
 			r.State = "todo"
@@ -344,7 +375,7 @@ func (s *Store) run(in Input) (any, error) {
 		for _, c := range r.Checks {
 			criteria = append(criteria, c.Text)
 		}
-		p := Proposal{Title: r.Title, Body: r.Body, Product: r.Product, Priority: r.Priority, Criteria: criteria, Review: r.NeedsPlan, Assignee: r.Assignee}
+		p := Proposal{Title: r.Title, Body: r.Body, Product: r.Product, Priority: r.Priority, Doc: r.Doc, Criteria: criteria, Review: r.NeedsPlan, Assignee: r.Assignee}
 		if in.Title != "" {
 			p.Title = in.Title
 		}
@@ -356,6 +387,9 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		if in.Priority != "" {
 			p.Priority = in.Priority
+		}
+		if in.Doc != "" {
+			p.Doc = in.Doc
 		}
 		if in.Criteria != nil {
 			p.Criteria = in.Criteria
@@ -381,6 +415,7 @@ func (s *Store) run(in Input) (any, error) {
 		r.Body = p.Body
 		r.Product = p.Product
 		r.Priority = p.Priority
+		r.Doc = p.Doc
 		r.Assignee = p.Assignee
 		r.NeedsPlan = p.Review
 	case "ready":

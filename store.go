@@ -45,6 +45,7 @@ type Record struct {
 	Revision         int      `json:"revision"`
 	Product          string   `json:"product,omitempty"`
 	Priority         string   `json:"priority,omitempty"`
+	Doc              string   `json:"doc,omitempty"`
 	Source           []string `json:"source,omitempty"`
 	Assignee         string   `json:"assignee,omitempty"`
 	Owner            string   `json:"owner,omitempty"`

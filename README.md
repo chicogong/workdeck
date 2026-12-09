@@ -114,7 +114,9 @@ workdeck --dir /path/to/new-workspace import --path workdeck-backup.zip
 
 恢复只写空白工作区。导出只含协议记录，产品源码、附件原件、Git 历史、目录中额外文件不在包内。任务正文中自行填写的信息会随记录导出。恢复时正在执行的任务进入阻塞状态，确认原执行者停止后可再次开放。原始数据与 ZIP 均保存在用户选择的位置。
 
-数据目录可作为独立私有 Git 仓库。自行审阅并提交要同步的工作区文件，配置好 upstream 后运行 `workdeck sync pull` 或 `workdeck sync push`；`workdeck sync status` 展示状态。仅对干净的独立仓库执行同步，拉取只接受 fast-forward。跨机使用采用单个活跃执行端交接，同一仓库的两个克隆没有分布式领取锁。
+数据目录可作为独立私有 Git 仓库。你可以直接使用公开模板仓库 **[workdeck-workspace-template](https://github.com/chicogong/workdeck-workspace-template)**（点击 **Use this template** 创建私有工作区仓库，内置 `AGENTS.md`、协议 CI 校验 `validate.yml` 与手机端 Issue 快速采集 `issue-to-workdeck.yml`），克隆到本机目录后与桌面端、本地 CLI 及云端 Agent（ChatGPT / Claude / Copilot）无缝协作。
+
+日常同步支持手工与一键模式：配置好 upstream 后，可用 `workdeck sync status|pull|push` 手工交接，或运行 `workdeck sync auto`（仅暂存协议目录、自动生成摘要提交、`pull --rebase --autostash` 并推送，遇冲突自动回退）。本地 MCP 客户端（Cursor、Claude Desktop、Codex、agy）可通过 `workdeck mcp`（默认 `stdio`，可选 `--http 127.0.0.1:8787 --token ...`）直接读写待办与想法。完整双层架构见[本地 MCP + GitHub 模板仓库设计方案](docs/github-backed-workspace.md)。
 
 ## 验证
 

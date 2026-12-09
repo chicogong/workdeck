@@ -280,6 +280,23 @@ func (l Location) resource(path string) (any, error) {
 			return map[string]any{"title": g.Title, "body": string(b), "resources": resources}, e
 		}
 	}
+	if strings.EqualFold(filepath.Ext(path), ".md") {
+		p, e := sourceFile(root, path)
+		if e == nil {
+			b, e := os.ReadFile(p)
+			if e != nil {
+				return nil, e
+			}
+			title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+			for _, line := range strings.Split(string(b), "\n") {
+				if strings.HasPrefix(line, "# ") {
+					title = strings.TrimSpace(strings.TrimPrefix(line, "# "))
+					break
+				}
+			}
+			return map[string]any{"title": title, "body": string(b), "resources": resources}, nil
+		}
+	}
 	return nil, errors.New("未知资源")
 }
 func (l Location) activity(path string) (any, error) {
@@ -319,6 +336,11 @@ func (l Location) catalogAction(path, action string) (any, error) {
 				if e != nil {
 					return nil, e
 				}
+				return "opened", exec.Command("/usr/bin/open", p).Run()
+			}
+		}
+		if strings.EqualFold(filepath.Ext(path), ".md") {
+			if p, e := sourceFile(root, path); e == nil {
 				return "opened", exec.Command("/usr/bin/open", p).Run()
 			}
 		}

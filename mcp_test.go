@@ -112,4 +112,54 @@ func TestMCPHTTPBearerAuthAndNonLoopbackGuard(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 with valid token, got %d", resp.StatusCode)
 	}
+
+	// Without token, cross-origin browser requests must be rejected with 403.
+	noAuthSrv := httptest.NewServer(m.httpHandler(""))
+	defer noAuthSrv.Close()
+	evilReq, _ := http.NewRequest(http.MethodPost, noAuthSrv.URL+"/mcp", strings.NewReader(reqBody))
+	evilReq.Header.Set("Content-Type", "application/json")
+	evilReq.Header.Set("Origin", "https://evil.example")
+	evilResp, err := http.DefaultClient.Do(evilReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evilResp.Body.Close()
+	if evilResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin request without token, got %d", evilResp.StatusCode)
+	}
+}
+
+func TestTodoDocFieldAndSingleLineTitle(t *testing.T) {
+	dir := t.TempDir()
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	recAny, err := dispatch(dir, dir, Input{
+		Action: "todo.add",
+		Actor:  "gemini",
+		Proposal: Proposal{
+			Title:    "第一行标题\n第二行补充",
+			Body:     "详细内容",
+			Priority: "P1",
+			Product:  "workdeck",
+			Doc:      "experiments/workdeck/docs/github-backed-workspace.md",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := recAny.(Record)
+	if strings.ContainsAny(rec.Title, "\r\n") || rec.Title != "第一行标题 第二行补充" {
+		t.Fatalf("expected single-line title, got %q", rec.Title)
+	}
+	if rec.Doc != "experiments/workdeck/docs/github-backed-workspace.md" {
+		t.Fatalf("expected doc path persisted, got %q", rec.Doc)
+	}
+	// Traversal path must be rejected.
+	if _, err := dispatch(dir, dir, Input{
+		Action:   "todo.add",
+		Proposal: Proposal{Body: "bad doc", Doc: "../secret.md"},
+	}); err == nil {
+		t.Fatal("expected parent traversal doc path to be rejected")
+	}
 }

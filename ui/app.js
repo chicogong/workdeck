@@ -205,7 +205,8 @@ function recordDetail(id) {
   } else if (r.id.startsWith("TODO-")) {
     body +=
       section("待办内容", r.body) +
-      btn(r.state === "completed" ? "重新打开" : "勾选完成", "toggle", r.id);
+      (r.doc ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "") +
+      `<div class="actions">${btn(r.state === "completed" ? "重新打开" : "勾选完成", "toggle", r.id)}</div>`;
   } else if (!r.id.startsWith("TASK-")) {
     body +=
       section(r.state === "product" ? "定位与下一步" : "资源说明", r.body) +
@@ -216,7 +217,9 @@ function recordDetail(id) {
         rows(tasks().filter((t) => t.product === r.title)),
       );
   } else {
-    body += section("任务要求", r.body);
+    body +=
+      section("任务要求", r.body) +
+      (r.doc ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "");
     if (r.source?.length || r.target)
       body += `<div class="actions">${[...(r.source || []), ...(r.target ? [r.target] : [])].map((x) => btn(records.find((y) => y.id === x)?.title || x, "show", x, "chip")).join("")}</div>`;
     body +=
@@ -488,7 +491,7 @@ async function dispatch(a, arg, el) {
         modalHead(g.title, arg) +
           (g.bundled
             ? ""
-            : btn("打开原文件", "open.guide", arg)) +
+            : `<div class="actions">${btn("打开原文件", "open.guide", arg)}</div><div id="doc-pr-panel" data-doc="${esc(arg)}"></div>`) +
           guideMarkup(
             g.body.replace(/^# ([^\n]+)\n/, (line, title) =>
               title.trim() === g.title.trim() ? "" : line,
@@ -497,6 +500,35 @@ async function dispatch(a, arg, el) {
             g.resources || catalog.resources,
           ),
       );
+      if (!g.bundled) loadDocPR(arg, request);
+      return;
+    }
+    case "pr.resolve":
+    case "pr.unresolve": {
+      const box = $("#doc-pr-panel");
+      const docPath = box?.dataset.doc;
+      if (!docPath) return;
+      await api("doc.pr.resolve", {
+        path: docPath,
+        id: arg,
+        state: a === "pr.resolve" ? "resolved" : "unresolved",
+      });
+      toast(a === "pr.resolve" ? "已标记为已解决" : "已重新打开评审线程");
+      await loadDocPR(docPath, sideEpoch);
+      return;
+    }
+    case "pr.comment": {
+      const box = $("#doc-pr-panel");
+      const docPath = box?.dataset.doc;
+      const input = arg
+        ? box?.querySelector(`[data-reply-for="${CSS.escape(arg)}"]`)
+        : $("#pr-new-comment");
+      const note = input?.value.trim() || "";
+      if (!docPath || !note) throw Error("请输入评论内容");
+      await api("doc.pr.comment", { path: docPath, note, id: arg || "" });
+      input.value = "";
+      toast("已同步到 GitHub PR");
+      await loadDocPR(docPath, sideEpoch);
       return;
     }
     case "repo": {
@@ -696,3 +728,45 @@ document.addEventListener("keydown", (e) => {
   )
     $("#capture-form").requestSubmit();
 });
+async function loadDocPR(docPath, requestEpoch) {
+  const box = $("#doc-pr-panel");
+  if (!box) return;
+  try {
+    const data = await api("doc.pr.comments", { path: docPath });
+    if (requestEpoch !== sideEpoch || !box.isConnected) return;
+    if (!data?.hasPR) {
+      box.innerHTML = "";
+      return;
+    }
+    const pr = data.pr;
+    const threads = data.threads || [];
+    const issueComments = data.issueComments || [];
+    const threadHTML = threads
+      .map((t) => {
+        const lineLabel = t.line
+          ? "L" + t.line
+          : t.originalLine
+            ? "原 L" + t.originalLine
+            : "文件评论";
+        const firstID = t.comments?.[0]?.databaseId || "";
+        return `<div class="pr-thread"><div class="pr-head"><strong>${esc(lineLabel)}</strong>${t.isOutdated ? '<span class="pill">outdated</span>' : ""}${t.isResolved ? '<span class="pill done">已解决</span>' : '<span class="pill review">未解决</span>'}${btn(t.isResolved ? "重新打开" : "标记已解决", t.isResolved ? "pr.unresolve" : "pr.resolve", t.id, "text-btn")}</div>${(
+          t.comments || []
+        )
+          .map(
+            (c) =>
+              `<div class="pr-comment"><strong>${esc(c.author)}</strong> <small>${esc(stamp(c.createdAt))}</small><div>${esc(c.body)}</div></div>`,
+          )
+          .join("")}${firstID ? `<div class="pr-reply-row"><input type="text" data-reply-for="${esc(String(firstID))}" placeholder="回复该评审线程…">${btn("回复", "pr.comment", String(firstID), "secondary small")}</div>` : ""}</div>`;
+      })
+      .join("");
+    const issueHTML = issueComments
+      .map(
+        (c) =>
+          `<div class="pr-thread"><div class="pr-comment"><strong>${esc(c.author)}</strong> <small>${esc(stamp(c.createdAt))}</small><div>${esc(c.body)}</div></div></div>`,
+      )
+      .join("");
+    box.innerHTML = `<section class="pr-box"><div class="pr-head">${pr.isDraft ? '<span class="pill">Draft PR</span>' : '<span class="pill doing">PR</span>'}<strong>#${esc(pr.number)} ${esc(pr.title)}</strong>${data.unresolved ? `<span class="pill review">${esc(data.unresolved)} 条未解决</span>` : '<span class="pill done">全部已解决</span>'}${link("在 GitHub 查看", pr.url)}</div>${threadHTML || '<div class="empty">当前文档暂无行内评审评论</div>'}${issueComments.length ? `<details class="section"><summary>PR 主评论区 · ${issueComments.length}</summary>${issueHTML}</details>` : ""}<div class="pr-reply-row"><input id="pr-new-comment" type="text" placeholder="发表整体评审意见到 PR…">${btn("评论", "pr.comment", "", "primary small")}</div></section>`;
+  } catch {
+    if (box.isConnected) box.innerHTML = "";
+  }
+}
