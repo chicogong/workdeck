@@ -34,7 +34,7 @@ workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemin
 workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
 workdeck poll --actor NAME [--idle]
 workdeck workspace.paths | workspace.use --path 工作区根目录
-workdeck serve | mcp [--http 127.0.0.1:8787] [--token SECRET]
+workdeck serve [--open] | open | mcp [--http 127.0.0.1:8787] [--token SECRET]
 通用参数  --dir 数据目录  --catalog-root 多仓容器  --json
 环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_MCP_TOKEN
 查询与写入默认输出 JSON。inbox prompt 默认输出可复制的纯文本。`
@@ -60,7 +60,7 @@ func entry(args []string) error {
 	var pos []string
 	var file, mcpHTTP string
 	mcpToken := os.Getenv("WORKDECK_MCP_TOKEN")
-	var parent, explicitJSON bool
+	var parent, openBrowser, explicitJSON bool
 	for i := 0; i < len(args); i++ {
 		k := args[i]
 		if !strings.HasPrefix(k, "--") {
@@ -77,6 +77,9 @@ func entry(args []string) error {
 			continue
 		case "--parent":
 			parent = true
+			continue
+		case "--open":
+			openBrowser = true
 			continue
 		case "--json":
 			explicitJSON = true
@@ -227,12 +230,12 @@ func entry(args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(location)
 	}
-	if in.Action == "init" || in.Action == "serve" {
+	if in.Action == "init" || in.Action == "serve" || in.Action == "open" {
 		if e := prepare(); e != nil {
 			return e
 		}
-		if in.Action == "serve" {
-			return serve(dir, root, parent)
+		if in.Action == "serve" || in.Action == "open" {
+			return serve(dir, root, parent, openBrowser || in.Action == "open")
 		}
 		fmt.Printf("WorkDeck · %s\n", dir)
 		return nil

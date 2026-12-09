@@ -76,12 +76,19 @@ struct SourceColumn: View {
       }.listStyle(.sidebar).scrollContentBackground(.hidden)
       Divider()
       Button {
+        NSWorkspace.shared.open(model.api.endpoint)
+      } label: {
+        SidebarLabel(title: "在浏览器中打开", symbol: "globe")
+      }.buttonStyle(.plain).accessibilityLabel("在浏览器中打开").frame(
+        maxWidth: .infinity, alignment: .leading
+      ).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
+      Button {
         model.navigate(.settings)
       } label: {
         SidebarLabel(title: "工作区设置", symbol: "gearshape")
       }.buttonStyle(.plain).accessibilityLabel("工作区设置").frame(
         maxWidth: .infinity, alignment: .leading
-      ).padding(.horizontal, 16).padding(.vertical, 10)
+      ).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
     }.tint(adaptivePine)
   }
 }

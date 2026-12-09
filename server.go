@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -61,7 +63,20 @@ func (c *briefCache) read(dir string, in Input) (any, error) {
 	})
 }
 
-func serve(dir, root string, parent bool) error {
+func openSystemBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", url)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}
+
+func serve(dir, root string, parent, openBrowser bool) error {
 	l, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		return e
@@ -127,7 +142,11 @@ func serve(dir, root string, parent bool) error {
 	if parent {
 		go func() { _, _ = io.Copy(io.Discard, os.Stdin); _ = srv.Close() }()
 	}
-	fmt.Println(origin + "/#" + token)
+	endpoint := origin + "/#" + token
+	fmt.Println(endpoint)
+	if openBrowser {
+		go openSystemBrowser(endpoint)
+	}
 	e = srv.Serve(l)
 	if e == http.ErrServerClosed {
 		return nil

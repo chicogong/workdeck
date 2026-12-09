@@ -60,6 +60,8 @@ struct WorkspaceLocation: Decodable {
     let file = menu("文件")
     file.addItem(withTitle: "打开工作区…", action: #selector(chooseWorkspace), keyEquivalent: "o")
       .target = self
+    file.addItem(withTitle: "在浏览器中打开", action: #selector(openInBrowser), keyEquivalent: "b")
+      .target = self
     file.addItem(withTitle: "在 Finder 中显示工作区", action: #selector(reveal), keyEquivalent: "")
       .target = self
     file.addItem(withTitle: "导出工作区备份…", action: #selector(exportBackup), keyEquivalent: "").target =
@@ -111,6 +113,9 @@ struct WorkspaceLocation: Decodable {
   @objc private func toggleSource() { desk?.toggleSidebar(nil) }
   @objc private func newIdea() { desk?.newIdea() }
   @objc private func findItems() { desk?.findItems() }
+  @objc private func openInBrowser() {
+    if let endpoint = desk?.model.api.endpoint { NSWorkspace.shared.open(endpoint) }
+  }
   @objc private func reveal() {
     if let root = desk?.model.root { NSWorkspace.shared.open(root) }
   }
