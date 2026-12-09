@@ -922,11 +922,112 @@ summary {
       .guide th,
       .guide code,
       .pre,
-      .pr-box
+      .pr-box,
+      .mermaid-figure
     ) {
     background: #393c39;
     color: #eee;
   }
+  .native-panel .mm-sub-rect {
+    fill: #2f3330;
+    stroke: #565d58;
+  }
+  .native-panel .mm-node-rect {
+    fill: #3e433f;
+    stroke: #6f7c73;
+  }
+  .native-panel .mm-node-db {
+    fill: #31423a;
+    stroke: #72c7a0;
+  }
+  .native-panel .mm-edge-label-bg {
+    fill: #2f3330;
+    stroke: #565d58;
+  }
+}
+
+.guide h4 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 12px 0 4px;
+}
+.guide p.indent {
+  padding-left: 16px;
+}
+.guide p.indent-2 {
+  padding-left: 32px;
+}
+.section > .guide {
+  line-height: 1.68;
+}
+.section > .guide > :first-child {
+  margin-top: 2px;
+}
+.mermaid-figure {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafafd;
+}
+.mermaid-scroll {
+  overflow-x: auto;
+}
+.mermaid-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.mm-sub-rect {
+  fill: #f4f5f9;
+  stroke: #d4d6e0;
+  stroke-width: 1.2;
+}
+.mm-sub-title {
+  fill: var(--soft);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.mm-node-rect {
+  fill: #ffffff;
+  stroke: #b9bcc9;
+  stroke-width: 1.2;
+}
+.mm-node-db {
+  fill: #edf7f2;
+  stroke: #69a487;
+}
+.mm-node-text {
+  fill: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.mm-edge {
+  fill: none;
+  stroke: #7e8291;
+  stroke-width: 1.4;
+}
+.mm-arrow {
+  fill: #7e8291;
+}
+.mm-edge-label-bg {
+  fill: #ffffff;
+  stroke: #dcdee6;
+  stroke-width: 1;
+}
+.mm-edge-label {
+  fill: var(--soft);
+  font-size: 11px;
+}
+.mermaid-src {
+  margin-top: 8px;
+}
+.mermaid-src summary {
+  font-size: 11.5px;
+}
+.mermaid-src .pre {
+  margin-top: 6px;
 }
 
 .drop-target {

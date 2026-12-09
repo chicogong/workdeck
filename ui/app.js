@@ -179,6 +179,10 @@ const section = (title, body) =>
   body
     ? `<div class="section"><h3>${esc(title)}</h3><div class="bodytext">${esc(body)}</div></div>`
     : "";
+const markdownSection = (title, body) =>
+  body
+    ? `<div class="section"><h3>${esc(title)}</h3>${guideMarkup(body, "", catalog.resources || [])}</div>`
+    : "";
 function openDetail(html) {
   $("#detail-content").innerHTML = html;
   sideVisibility("detail");
@@ -193,7 +197,7 @@ function recordDetail(id) {
     `<div class="actions">${pill(r.state)} ${priority(r.priority)} <small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
   if (r.id.startsWith("IDEA-")) {
     body +=
-      section("原始想法", r.body) +
+      markdownSection("原始想法", r.body) +
       `<div class="actions">${btn("与主 Agent 对话 ↗", "chat", "coordinator", "primary") + btn("整理为任务", "triage", id)}</div>` +
       panel(
         "关联任务",
@@ -204,12 +208,12 @@ function recordDetail(id) {
       );
   } else if (r.id.startsWith("TODO-")) {
     body +=
-      section("待办内容", r.body) +
+      markdownSection("待办内容", r.body) +
       (r.doc ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "") +
       `<div class="actions">${btn(r.state === "completed" ? "重新打开" : "勾选完成", "toggle", r.id)}</div>`;
   } else if (!r.id.startsWith("TASK-")) {
     body +=
-      section(r.state === "product" ? "定位与下一步" : "资源说明", r.body) +
+      markdownSection(r.state === "product" ? "定位与下一步" : "资源说明", r.body) +
       link("打开链接", r.url);
     if (r.state === "product")
       body += panel(
@@ -218,17 +222,17 @@ function recordDetail(id) {
       );
   } else {
     body +=
-      section("任务要求", r.body) +
+      markdownSection("任务要求", r.body) +
       (r.doc ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "");
     if (r.source?.length || r.target)
       body += `<div class="actions">${[...(r.source || []), ...(r.target ? [r.target] : [])].map((x) => btn(records.find((y) => y.id === x)?.title || x, "show", x, "chip")).join("")}</div>`;
     body +=
       `<div class="section"><h3>验收标准</h3>${(r.checks || []).map((c) => `<div class="minirow">${c.done ? "☑" : "☐"}　${esc(c.text)}</div>`).join("")}</div>` +
-      section("实施方案", r.plan) +
-      section("交付结果", r.report) +
-      section("验证证据", r.evidence) +
-      section("如何体验", r.steps) +
-      section("遗留问题", r.issues);
+      markdownSection("实施方案", r.plan) +
+      markdownSection("交付结果", r.report) +
+      markdownSection("验证证据", r.evidence) +
+      markdownSection("如何体验", r.steps) +
+      markdownSection("遗留问题", r.issues);
     const children = tasks().filter((x) => x.target === id);
     if (children.length) body += panel("独立验收", rows(children));
     let acts = [
