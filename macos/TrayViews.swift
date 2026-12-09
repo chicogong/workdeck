@@ -276,19 +276,6 @@ struct DetailPage<Content: View>: View {
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
-private let linkDetector = try? NSDataDetector(
-  types: NSTextCheckingResult.CheckingType.link.rawValue)
-private func linkedText(_ text: String) -> AttributedString {
-  var result = AttributedString(text)
-  for match in linkDetector?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? [] {
-    if let url = match.url, ["https", "http"].contains(url.scheme),
-      let sr = Range(match.range, in: text), let range = Range(sr, in: result)
-    {
-      result[range].link = url
-    }
-  }
-  return result
-}
 struct DetailText: View {
   let title: String
   let value: String?
@@ -296,8 +283,7 @@ struct DetailText: View {
     if let value, !value.isEmpty {
       VStack(alignment: .leading, spacing: 6) {
         if !title.isEmpty { Text(title).font(.headline) }
-        Text(linkedText(value)).font(.body).lineSpacing(3).textSelection(.enabled).fixedSize(
-          horizontal: false, vertical: true)
+        MarkdownView(text: value)
       }
     }
   }

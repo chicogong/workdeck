@@ -83,7 +83,10 @@ import SwiftUI
   }
   deinit { polling?.cancel() }
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, searchItem.itemIdentifier]
+    [
+      .init("workdeck.sidebar"), .sidebarTrackingSeparator, .flexibleSpace,
+      searchItem.itemIdentifier,
+    ]
   }
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     toolbarAllowedItemIdentifiers(toolbar)
@@ -91,7 +94,20 @@ import SwiftUI
   func toolbar(
     _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
     willBeInsertedIntoToolbar flag: Bool
-  ) -> NSToolbarItem? { id == searchItem.itemIdentifier ? searchItem : nil }
+  ) -> NSToolbarItem? {
+    if id == searchItem.itemIdentifier { return searchItem }
+    if id == .init("workdeck.sidebar") {
+      let item = NSToolbarItem(itemIdentifier: id)
+      item.label = "侧栏"
+      item.toolTip = "显示或隐藏侧栏"
+      item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "显示或隐藏侧栏")
+      item.isBordered = true
+      item.target = self
+      item.action = #selector(toggleSidebar(_:))
+      return item
+    }
+    return nil
+  }
   func controlTextDidChange(_ obj: Notification) {
     model.search = searchItem.searchField.stringValue
     model.chooseFirst()

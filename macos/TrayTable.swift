@@ -191,10 +191,12 @@ final class WorkTable: NSTableView {
   }
 }
 final class TrayCell: NSTableCellView {
-  let check = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+  let check = NSButton()
   var toggle: (() -> Void)?
+  private var isChecked = false
   @objc func didToggle() {
-    check.state = check.state == .on ? .off : .on
+    isChecked.toggle()
+    refreshCheckAppearance()
     toggle?()
   }
   private let title = NSTextField(labelWithString: "")
@@ -224,9 +226,11 @@ final class TrayCell: NSTableCellView {
     labels.alignment = .leading
     labels.spacing = 2
     labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    check.isBordered = false
+    check.title = ""
+    check.imagePosition = .imageOnly
     check.target = self
     check.action = #selector(didToggle)
-    check.setButtonType(.switch)
     let line = NSStackView(views: group ? [labels] : [mark, check, labels, priorityBadge])
     line.orientation = .horizontal
     line.spacing = 9
@@ -240,12 +244,28 @@ final class TrayCell: NSTableCellView {
     ])
     if !group {
       mark.widthAnchor.constraint(equalToConstant: 19).isActive = true
+      check.widthAnchor.constraint(equalToConstant: 19).isActive = true
+      check.heightAnchor.constraint(equalToConstant: 19).isActive = true
       priorityBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
       priorityBadge.heightAnchor.constraint(equalToConstant: 16).isActive = true
     }
     self.textField = title
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  override var backgroundStyle: NSView.BackgroundStyle {
+    didSet { refreshCheckAppearance() }
+  }
+  private func refreshCheckAppearance() {
+    let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+    let symbol = isChecked ? "checkmark.square.fill" : "square"
+    check.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+      .withSymbolConfiguration(config)
+    if backgroundStyle == .emphasized {
+      check.contentTintColor = .white
+    } else {
+      check.contentTintColor = isChecked ? .systemGreen : .secondaryLabelColor
+    }
+  }
   func update(_ row: TrayRow) {
     title.stringValue = row.title
     subtitle.stringValue = row.subtitle
@@ -254,7 +274,8 @@ final class TrayCell: NSTableCellView {
       let isTodo = row.id.hasPrefix("TODO-")
       mark.isHidden = isTodo
       check.isHidden = !isTodo
-      check.state = row.state == "completed" ? .on : .off
+      isChecked = row.state == "completed"
+      refreshCheckAppearance()
       check.setAccessibilityLabel(row.title)
       mark.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
       mark.contentTintColor =
