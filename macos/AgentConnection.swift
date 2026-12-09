@@ -11,9 +11,43 @@ struct ChatFailure: LocalizedError {
 enum ChatProvider: String, CaseIterable {
   case codex = "Codex"
   case openCode = "OpenCode"
+  case gemini = "Gemini CLI"
+  case claude = "Claude Code"
+  case codeBuddy = "CodeBuddy"
 
-  var executable: String { rawValue.lowercased() }
-  var arguments: [String] { self == .codex ? ["app-server", "--listen", "stdio://"] : ["acp"] }
+  var isACP: Bool { self != .codex }
+  var executable: String {
+    switch self {
+    case .codex: return "codex"
+    case .openCode: return "opencode"
+    case .gemini: return "gemini"
+    case .claude: return "claude-code-acp"
+    case .codeBuddy: return "codebuddy"
+    }
+  }
+  var arguments: [String] {
+    switch self {
+    case .codex: return ["app-server", "--listen", "stdio://"]
+    case .openCode: return ["acp"]
+    case .gemini: return ["--experimental-acp"]
+    case .claude: return []
+    case .codeBuddy: return ["acp"]
+    }
+  }
+  var markerFile: String {
+    switch self {
+    case .codex: return "coordinator-thread"
+    case .openCode: return "coordinator-opencode-thread"
+    case .gemini: return "coordinator-gemini-thread"
+    case .claude: return "coordinator-claude-thread"
+    case .codeBuddy: return "coordinator-codebuddy-thread"
+    }
+  }
+  var emptyHint: String {
+    self == .codex
+      ? "发送第一条消息后，即可在 Codex 打开同一对话。"
+      : "\(rawValue) 通过通用 ACP 协议连接，使用本机已配置的模型与权限。"
+  }
 }
 
 /// One stdio process per connected workspace. Only the UI actor
@@ -38,8 +72,8 @@ enum ChatProvider: String, CaseIterable {
     let paths =
       (environment["PATH"] ?? "").split(separator: ":").map(String.init)
       + [
-        "/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin", "/usr/bin",
-        "/bin",
+        "/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin",
+        NSHomeDirectory() + "/.npm-global/bin", "/usr/bin", "/bin",
       ]
     let candidates = paths + (provider == .openCode ? [NSHomeDirectory() + "/.opencode/bin"] : [])
     let absolute = candidates.filter { $0.hasPrefix("/") }
@@ -84,7 +118,7 @@ enum ChatProvider: String, CaseIterable {
   private func write(_ value: RPCObject) throws {
     guard !closed else { throw ChatFailure("会话连接已关闭。") }
     var envelope = value
-    if provider == .openCode { envelope["jsonrpc"] = "2.0" }
+    if provider.isACP { envelope["jsonrpc"] = "2.0" }
     var bytes = try JSONSerialization.data(withJSONObject: envelope)
     bytes.append(10)
     let handle = input.fileHandleForWriting

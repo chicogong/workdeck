@@ -187,3 +187,94 @@ func TestConcurrentSharedReadsAndCatalogStamp(t *testing.T) {
 		t.Fatal("expected non-empty catalogStamp after writing catalog.json")
 	}
 }
+
+func TestV31MetadataAndUpstreamHandoff(t *testing.T) {
+	dir := t.TempDir()
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	run := func(in Input) Record {
+		t.Helper()
+		out, err := Dispatch(dir, dir, in)
+		if err != nil {
+			t.Fatalf("action %s failed: %v", in.Action, err)
+		}
+		return out.(Record)
+	}
+
+	if _, err := Dispatch(dir, dir, Input{
+		Action:   "add",
+		Actor:    "bot",
+		Proposal: Proposal{Title: "Bad kind", Body: "body", Kind: "epic", Criteria: []string{"done"}},
+	}); err == nil {
+		t.Fatal("expected invalid kind error")
+	}
+	if _, err := Dispatch(dir, dir, Input{
+		Action:   "inbox.add",
+		Actor:    "human",
+		Proposal: Proposal{Body: "capture", IssueURL: "not-a-valid-url"},
+	}); err == nil {
+		t.Fatal("expected invalid issue_url error")
+	}
+
+	pre := run(Input{
+		Action: "add",
+		Actor:  "workdeck-bot",
+		Proposal: Proposal{
+			Title:         "Define V3.1 schema",
+			Body:          "Add optional metadata fields",
+			Product:       "workdeck",
+			Priority:      "P1",
+			Kind:          "FEATURE",
+			Reporter:      "human",
+			SourceChannel: "Voice",
+			Reviewer:      "reviewer-agent",
+			Verifier:      "human",
+			Doc:           "docs/architecture-v3.md",
+			Criteria:      []string{"tests pass"},
+		},
+	})
+	if pre.Kind != "feature" || pre.SourceChannel != "voice" || pre.Reviewer != "reviewer-agent" {
+		t.Fatalf("unexpected metadata: %+v", pre)
+	}
+	pre = run(Input{Action: "ready", ID: pre.ID, Actor: "human"})
+	pre = run(Input{Action: "claim", ID: pre.ID, Actor: "worker-1"})
+	pre = run(Input{Action: "block", ID: pre.ID, Actor: "worker-1", Note: "Need decision", Proposal: Proposal{NeedDecision: true}})
+	if !pre.NeedDecision || pre.State != "blocked" {
+		t.Fatalf("expected blocked need_decision=true, got %+v", pre)
+	}
+	pre = run(Input{Action: "ready", ID: pre.ID, Actor: "human"})
+	if pre.NeedDecision {
+		t.Fatal("expected ready to clear need_decision")
+	}
+	pre = run(Input{Action: "claim", ID: pre.ID, Actor: "worker-1"})
+	pre = run(Input{Action: "check", ID: pre.ID, Actor: "worker-1", Index: 1})
+	pre = run(Input{Action: "report", ID: pre.ID, Actor: "worker-1", Note: "Done", Evidence: "make check OK", Steps: "Run workdeck brief"})
+	pre = run(Input{Action: "accept", ID: pre.ID, Actor: "human"})
+
+	child := run(Input{
+		Action: "add",
+		Actor:  "human",
+		Proposal: Proposal{
+			Title:     "Downstream task",
+			Body:      "Uses schema",
+			Product:   "workdeck",
+			Priority:  "P1",
+			Kind:      "bug",
+			DependsOn: []string{pre.ID},
+			Criteria:  []string{"verified"},
+		},
+	})
+	child = run(Input{Action: "ready", ID: child.ID, Actor: "human"})
+	claimed := run(Input{Action: "claim", ID: child.ID, Actor: "worker-2"})
+	if len(claimed.Upstream) != 1 || claimed.Upstream[0].ID != pre.ID || claimed.Upstream[0].Report != "Done" || claimed.Upstream[0].Doc != "docs/architecture-v3.md" {
+		t.Fatalf("unexpected upstream handoff: %+v", claimed.Upstream)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "tasks", child.ID+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "upstream:") {
+		t.Fatalf("upstream must not persist on disk:\n%s", string(raw))
+	}
+}

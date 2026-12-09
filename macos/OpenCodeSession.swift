@@ -1,9 +1,10 @@
 import ACPModel
 import Foundation
 
-/// Maps ACP v1 sessions onto the same timeline as Codex. The agent owns history.
-@MainActor final class OpenCodeSession {
+/// Maps any ACP v1 agent session onto the same timeline as Codex. The agent owns history.
+@MainActor final class ACPSession {
   private let rpc: AgentConnection
+  private let providerName: String
   private weak var chat: CoordinatorChat?
   private var session: SessionId?
   private var prompting = false
@@ -16,6 +17,7 @@ import Foundation
 
   init(connection: AgentConnection, chat: CoordinatorChat) {
     rpc = connection
+    providerName = connection.provider.rawValue
     self.chat = chat
     connection.onEvent = { [weak self] in self?.event($0) }
   }
@@ -39,11 +41,11 @@ import Foundation
       clientInfo: ClientInfo(name: "workdeck", title: "WorkDeck"))
     let reply = try await rpc.request("initialize", object(hello))
     let info = try decode(InitializeResponse.self, reply)
-    guard info.protocolVersion == 1 else { throw ChatFailure("OpenCode 未协商到 ACP v1。") }
+    guard info.protocolVersion == 1 else { throw ChatFailure("\(providerName) 未协商到 ACP v1。") }
     embeddedContext = info.agentCapabilities.promptCapabilities?.embeddedContext == true
     if let saved {
       guard info.agentCapabilities.loadSession == true else {
-        throw ChatFailure("当前 OpenCode 无法恢复会话。")
+        throw ChatFailure("当前 \(providerName) 无法恢复会话。")
       }
       try await verifyWorkspace(saved, cwd)
       session = SessionId(saved)
@@ -56,7 +58,7 @@ import Foundation
     let id = try decode(NewSessionResponse.self, response).sessionId.value
     guard !id.isEmpty, id.utf8.count <= 255,
       !id.contains(where: { $0.isWhitespace || $0.isNewline })
-    else { throw ChatFailure("OpenCode 会话编号无效。") }
+    else { throw ChatFailure("\(providerName) 会话编号无效。") }
     session = SessionId(id)
     return id
   }
@@ -77,18 +79,18 @@ import Foundation
       }
       cursor = sessions.nextCursor
     } while cursor.map { seen.insert($0).inserted } == true
-    throw ChatFailure("在此工作区找不到保存的 OpenCode 会话，可从对话选项新建。")
+    throw ChatFailure("在此工作区找不到保存的 \(providerName) 会话，可从对话选项新建。")
   }
 
   func prompt(_ message: String, context: String) async throws {
-    guard let session else { throw ChatFailure("OpenCode 尚未连接。") }
+    guard let session else { throw ChatFailure("\(providerName) 尚未连接。") }
     turnToken = UUID()
     planID = UUID().uuidString
     prompting = true
     cancelling = false
     lastChunk = nil
     defer {
-      chat?.clearOpenCodeApprovals()
+      chat?.clearACPApprovals()
       prompting = false
       lastChunk = nil
     }
@@ -110,21 +112,21 @@ import Foundation
     let response = try decode(SessionPromptResponse.self, result)
     switch response.stopReason {
     case .endTurn, .cancelled: break
-    case .refusal: throw ChatFailure("OpenCode 拒绝了本轮请求。")
-    case .maxTokens, .maxTurnRequests: throw ChatFailure("本轮达到 OpenCode 的限制，可以继续提问。")
+    case .refusal: throw ChatFailure("\(providerName) 拒绝了本轮请求。")
+    case .maxTokens, .maxTurnRequests: throw ChatFailure("本轮达到 \(providerName) 的限制，可以继续提问。")
     }
   }
 
   func cancel() throws {
     guard let session, prompting, !cancelling else { return }
     cancelling = true
-    chat?.clearOpenCodeApprovals()
+    chat?.clearACPApprovals()
     try rpc.notify("session/cancel", ["sessionId": session.value])
     let token = turnToken
     Task { [weak self] in
       try? await Task.sleep(nanoseconds: 8_000_000_000)
       guard let self, self.prompting, self.turnToken == token else { return }
-      self.rpc.close("OpenCode 未响应停止请求，已断开连接。可重新打开会话。")
+      self.rpc.close("\(self.providerName) 未响应停止请求，已断开连接。可重新打开会话。")
     }
   }
 
@@ -171,7 +173,7 @@ import Foundation
       }
       chat?.addApproval(
         ChatApproval(
-          rpcID: id, id: UUID().uuidString, title: tool.title ?? "OpenCode 请求权限",
+          rpcID: id, id: UUID().uuidString, title: tool.title ?? "\(providerName) 请求权限",
           detail: detail.joined(separator: "\n"), permissions: nil,
           choices: request.options.map {
             ChatChoice(id: $0.optionId, title: $0.name, kind: $0.kind)

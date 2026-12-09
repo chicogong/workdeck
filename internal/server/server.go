@@ -121,12 +121,13 @@ func Serve(dir, root string, parent, openBrowser bool) error {
 			http.Error(w, "请求格式无效", 400)
 			return
 		}
-		if in.Action == "update" {
+		if in.Action == "update" || in.Action == "block" {
 			var fields map[string]json.RawMessage
 			_ = json.Unmarshal(b, &fields)
 			_, in.AssignSet = fields["assignee"]
 			_, in.ReviewSet = fields["review"]
 			_, in.DependsOnSet = fields["depends_on"]
+			_, in.NeedDecisionSet = fields["need_decision"]
 		}
 		var out any
 		if in.Action == "brief" {

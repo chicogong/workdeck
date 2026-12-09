@@ -18,4 +18,5 @@
 ## 演进方案与 RFC（`docs/`）
 
 - [`github-backed-workspace.md`](./github-backed-workspace.md)：GitHub 驱动工作区、自动同步与多端闭环方案（Phase 1–3 已合入 `develop`）。
-- [`product-roadmap-v2.md`](./product-roadmap-v2.md)：V2 演进方案——10 秒验收闭环、多 Agent MCP 底座与 UI/架构/性能深度审计（当前评审中）。
+- [`product-roadmap-v2.md`](./product-roadmap-v2.md)：V2 演进方案——10 秒验收闭环、多 Agent MCP 底座与 UI/架构/性能深度审计（Phase A、Go 分层重构与 Phase B 已合入 `develop`）。
+- [`architecture-v3.md`](./architecture-v3.md)：V3 演进方案——`WorkDeck Bot`（可自定义）多引擎 ACP 底座、三概念边界、精简需求单与 Workflow 流水线、远程 GitHub Issue 单向协作。

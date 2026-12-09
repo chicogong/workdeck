@@ -332,8 +332,9 @@ func (s *Store) poll(in Input) (any, error) {
 			r := q[0]
 			r.take(in.Actor)
 			r.log(in.Actor, "claim", "")
-			result.Status, result.Task = "claimed", &r
 			batch = append(batch, r)
+			r.Upstream = s.upstreamContext(r)
+			result.Status, result.Task = "claimed", &r
 		}
 	}
 	return result, s.save(batch...)

@@ -68,6 +68,10 @@ func Run(args []string) error {
 			in.ReviewSet = true
 			in.Review = k == "--review"
 			continue
+		case "--need-decision", "--no-need-decision":
+			in.NeedDecisionSet = true
+			in.NeedDecision = k == "--need-decision"
+			continue
 		case "--idle":
 			in.Idle = true
 			continue
@@ -101,8 +105,20 @@ func Run(args []string) error {
 			in.Product = v
 		case "--priority":
 			in.Priority = v
+		case "--kind":
+			in.Kind = v
 		case "--doc":
 			in.Doc = v
+		case "--reporter":
+			in.Reporter = v
+		case "--source-channel":
+			in.SourceChannel = v
+		case "--reviewer":
+			in.Reviewer = v
+		case "--verifier":
+			in.Verifier = v
+		case "--issue-url":
+			in.IssueURL = v
 		case "--criterion":
 			in.Criteria = append(in.Criteria, v)
 		case "--depends-on":

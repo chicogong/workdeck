@@ -18,8 +18,9 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let id, title, state, body, created, updated: String
   let revision: Int
   let order: Int?
-  let product, priority, doc, owner, assignee, plan, report, evidence, steps, issues, planBy,
-    reportBy: String?
+  let product, priority, kind, doc, reporter, sourceChannel, reviewer, verifier, issueURL, owner,
+    assignee, plan, report, evidence, steps, issues, planBy, reportBy: String?
+  let needDecision: Bool?
   let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
   let repos, source, dependsOn: [String]?
@@ -27,9 +28,12 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let history: [WorkEvent]?
   enum CodingKeys: String, CodingKey {
     case id, title, state, body, created, updated, revision, order
-    case product, priority, doc, owner, assignee, plan, report, evidence, steps, issues, planBy,
-      reportBy
+    case product, priority, kind, doc, reporter, reviewer, verifier, owner, assignee, plan, report,
+      evidence, steps, issues, planBy, reportBy
     case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history
+    case sourceChannel = "source_channel"
+    case issueURL = "issue_url"
+    case needDecision = "need_decision"
     case dependsOn = "depends_on"
   }
   var isIdea: Bool { id.hasPrefix("IDEA-") }

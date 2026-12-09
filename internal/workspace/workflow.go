@@ -16,33 +16,41 @@ import (
 )
 
 type Proposal struct {
-	Title     string   `json:"title"`
-	Body      string   `json:"body"`
-	Product   string   `json:"product"`
-	Priority  string   `json:"priority"`
-	Doc       string   `json:"doc,omitempty"`
-	DependsOn []string `json:"depends_on,omitempty"`
-	Criteria  []string `json:"criteria"`
-	Review    bool     `json:"review"`
-	Assignee  string   `json:"assignee,omitempty"`
+	Title         string   `json:"title"`
+	Body          string   `json:"body"`
+	Product       string   `json:"product"`
+	Priority      string   `json:"priority"`
+	Kind          string   `json:"kind,omitempty"`
+	Doc           string   `json:"doc,omitempty"`
+	Reporter      string   `json:"reporter,omitempty"`
+	SourceChannel string   `json:"source_channel,omitempty"`
+	Reviewer      string   `json:"reviewer,omitempty"`
+	Verifier      string   `json:"verifier,omitempty"`
+	IssueURL      string   `json:"issue_url,omitempty"`
+	NeedDecision  bool     `json:"need_decision,omitempty"`
+	DependsOn     []string `json:"depends_on,omitempty"`
+	Criteria      []string `json:"criteria"`
+	Review        bool     `json:"review"`
+	Assignee      string   `json:"assignee,omitempty"`
 }
 type Pack struct {
 	Idea  string     `json:"idea"`
 	Tasks []Proposal `json:"tasks"`
 }
 type Input struct {
-	Since        string   `json:"since,omitempty"`
-	Before       string   `json:"before,omitempty"`
-	Shape        string   `json:"shape"`
-	Blueprint    string   `json:"blueprint"`
-	NextStep     string   `json:"nextStep"`
-	Repos        []string `json:"repos"`
-	AssignSet    bool     `json:"-"`
-	ReviewSet    bool     `json:"-"`
-	DependsOnSet bool     `json:"-"`
-	Action       string   `json:"action"`
-	ID           string   `json:"id,omitempty"`
-	Actor        string   `json:"actor,omitempty"`
+	Since           string   `json:"since,omitempty"`
+	Before          string   `json:"before,omitempty"`
+	Shape           string   `json:"shape"`
+	Blueprint       string   `json:"blueprint"`
+	NextStep        string   `json:"nextStep"`
+	Repos           []string `json:"repos"`
+	AssignSet       bool     `json:"-"`
+	ReviewSet       bool     `json:"-"`
+	DependsOnSet    bool     `json:"-"`
+	NeedDecisionSet bool     `json:"-"`
+	Action          string   `json:"action"`
+	ID              string   `json:"id,omitempty"`
+	Actor           string   `json:"actor,omitempty"`
 	Proposal
 	Pack     *Pack  `json:"pack,omitempty"`
 	Revision int    `json:"revision,omitempty"`
@@ -71,6 +79,37 @@ func cleanDocPath(raw string) (string, error) {
 	}
 	return doc, nil
 }
+func cleanKind(raw string) (string, error) {
+	k := strings.ToLower(strings.TrimSpace(raw))
+	if k == "" {
+		return "", nil
+	}
+	if !slices.Contains([]string{"feature", "bug", "chore", "decision"}, k) {
+		return "", errors.New("任务类型须为 feature、bug、chore 或 decision")
+	}
+	return k, nil
+}
+func cleanSourceChannel(raw string) (string, error) {
+	c := strings.ToLower(strings.TrimSpace(raw))
+	if c == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(c, "\r\n") || utf8.RuneCountInString(c) > 40 {
+		return "", errors.New("来源渠道须为 40 字以内单行标识")
+	}
+	return c, nil
+}
+func cleanIssueURL(raw string) (string, error) {
+	link := strings.TrimSpace(raw)
+	if link == "" {
+		return "", nil
+	}
+	u, e := url.Parse(link)
+	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return "", errors.New("关联 Issue 链接须为有效 HTTPS 地址")
+	}
+	return link, nil
+}
 func singleLine(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", " ")
 	s = strings.ReplaceAll(s, "\r", " ")
@@ -82,6 +121,24 @@ func normalize(p Proposal) (Proposal, error) {
 	p.Body = strings.TrimSpace(p.Body)
 	p.Product = strings.TrimSpace(p.Product)
 	p.Assignee = strings.TrimSpace(p.Assignee)
+	p.Reporter = singleLine(p.Reporter)
+	p.Reviewer = singleLine(p.Reviewer)
+	p.Verifier = singleLine(p.Verifier)
+	kind, err := cleanKind(p.Kind)
+	if err != nil {
+		return p, err
+	}
+	p.Kind = kind
+	channel, err := cleanSourceChannel(p.SourceChannel)
+	if err != nil {
+		return p, err
+	}
+	p.SourceChannel = channel
+	issueURL, err := cleanIssueURL(p.IssueURL)
+	if err != nil {
+		return p, err
+	}
+	p.IssueURL = issueURL
 	doc, err := cleanDocPath(p.Doc)
 	if err != nil {
 		return p, err
@@ -189,8 +246,54 @@ func (s *Store) depsSatisfied(r Record) bool {
 	}
 	return true
 }
+func (s *Store) upstreamContext(r Record) []UpstreamSummary {
+	if len(r.DependsOn) == 0 {
+		return nil
+	}
+	out := make([]UpstreamSummary, 0, len(r.DependsOn))
+	for _, dep := range r.DependsOn {
+		pre, ok := s.Records[dep]
+		if !ok {
+			continue
+		}
+		out = append(out, UpstreamSummary{
+			ID:       pre.ID,
+			Title:    pre.Title,
+			State:    pre.State,
+			Product:  pre.Product,
+			Doc:      pre.Doc,
+			URL:      pre.URL,
+			Report:   pre.Report,
+			Evidence: pre.Evidence,
+			Steps:    pre.Steps,
+		})
+	}
+	return out
+}
 func task(p Proposal, actor string) Record {
-	r := Record{ID: id("TASK"), Title: p.Title, Body: p.Body, State: "backlog", Product: p.Product, Priority: p.Priority, Doc: p.Doc, DependsOn: p.DependsOn, NeedsPlan: p.Review, Assignee: p.Assignee}
+	reporter := p.Reporter
+	if reporter == "" {
+		reporter = actor
+	}
+	r := Record{
+		ID:            id("TASK"),
+		Title:         p.Title,
+		Body:          p.Body,
+		State:         "backlog",
+		Product:       p.Product,
+		Priority:      p.Priority,
+		Kind:          p.Kind,
+		Doc:           p.Doc,
+		Reporter:      reporter,
+		SourceChannel: p.SourceChannel,
+		Reviewer:      p.Reviewer,
+		Verifier:      p.Verifier,
+		IssueURL:      p.IssueURL,
+		NeedDecision:  p.NeedDecision,
+		DependsOn:     p.DependsOn,
+		NeedsPlan:     p.Review,
+		Assignee:      p.Assignee,
+	}
 	for _, v := range p.Criteria {
 		r.Checks = append(r.Checks, Check{Text: v})
 	}
@@ -369,11 +472,40 @@ func (s *Store) run(in Input) (any, error) {
 			return nil, errors.New("优先级须为 P0–P4")
 		}
 		product := strings.TrimSpace(in.Product)
+		kind, err := cleanKind(in.Kind)
+		if err != nil {
+			return nil, err
+		}
+		channel, err := cleanSourceChannel(in.SourceChannel)
+		if err != nil {
+			return nil, err
+		}
+		issueURL, err := cleanIssueURL(in.IssueURL)
+		if err != nil {
+			return nil, err
+		}
 		doc, err := cleanDocPath(in.Doc)
 		if err != nil {
 			return nil, err
 		}
-		r := Record{ID: id("IDEA"), Title: title, Body: body, State: "inbox", Product: product, Priority: priority, Doc: doc}
+		reporter := singleLine(in.Reporter)
+		if reporter == "" {
+			reporter = who(in.Actor)
+		}
+		r := Record{
+			ID:            id("IDEA"),
+			Title:         title,
+			Body:          body,
+			State:         "inbox",
+			Product:       product,
+			Priority:      priority,
+			Kind:          kind,
+			Doc:           doc,
+			Reporter:      reporter,
+			SourceChannel: channel,
+			IssueURL:      issueURL,
+			NeedDecision:  in.NeedDecision,
+		}
 		if in.Action == "todo.add" {
 			r.ID = id("TODO")
 			r.State = "todo"
@@ -462,7 +594,24 @@ func (s *Store) run(in Input) (any, error) {
 		for _, c := range r.Checks {
 			criteria = append(criteria, c.Text)
 		}
-		p := Proposal{Title: r.Title, Body: r.Body, Product: r.Product, Priority: r.Priority, Doc: r.Doc, DependsOn: r.DependsOn, Criteria: criteria, Review: r.NeedsPlan, Assignee: r.Assignee}
+		p := Proposal{
+			Title:         r.Title,
+			Body:          r.Body,
+			Product:       r.Product,
+			Priority:      r.Priority,
+			Kind:          r.Kind,
+			Doc:           r.Doc,
+			Reporter:      r.Reporter,
+			SourceChannel: r.SourceChannel,
+			Reviewer:      r.Reviewer,
+			Verifier:      r.Verifier,
+			IssueURL:      r.IssueURL,
+			NeedDecision:  r.NeedDecision,
+			DependsOn:     r.DependsOn,
+			Criteria:      criteria,
+			Review:        r.NeedsPlan,
+			Assignee:      r.Assignee,
+		}
 		if in.Title != "" {
 			p.Title = in.Title
 		}
@@ -475,8 +624,29 @@ func (s *Store) run(in Input) (any, error) {
 		if in.Priority != "" {
 			p.Priority = in.Priority
 		}
+		if in.Kind != "" {
+			p.Kind = in.Kind
+		}
 		if in.Doc != "" {
 			p.Doc = in.Doc
+		}
+		if in.Reporter != "" {
+			p.Reporter = in.Reporter
+		}
+		if in.SourceChannel != "" {
+			p.SourceChannel = in.SourceChannel
+		}
+		if in.Reviewer != "" {
+			p.Reviewer = in.Reviewer
+		}
+		if in.Verifier != "" {
+			p.Verifier = in.Verifier
+		}
+		if in.IssueURL != "" {
+			p.IssueURL = in.IssueURL
+		}
+		if in.NeedDecisionSet {
+			p.NeedDecision = in.NeedDecision
 		}
 		if in.DependsOnSet || in.DependsOn != nil {
 			p.DependsOn = in.DependsOn
@@ -508,7 +678,14 @@ func (s *Store) run(in Input) (any, error) {
 		r.Body = p.Body
 		r.Product = p.Product
 		r.Priority = p.Priority
+		r.Kind = p.Kind
 		r.Doc = p.Doc
+		r.Reporter = p.Reporter
+		r.SourceChannel = p.SourceChannel
+		r.Reviewer = p.Reviewer
+		r.Verifier = p.Verifier
+		r.IssueURL = p.IssueURL
+		r.NeedDecision = p.NeedDecision
 		r.DependsOn = p.DependsOn
 		r.Assignee = p.Assignee
 		r.NeedsPlan = p.Review
@@ -518,6 +695,7 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		r.State = "ready"
 		r.Owner = ""
+		r.NeedDecision = false
 	case "claim":
 		if e = need("ready"); e != nil {
 			return nil, e
@@ -556,6 +734,9 @@ func (s *Store) run(in Input) (any, error) {
 		r.State = "ready"
 		if in.Action == "block" {
 			r.State = "blocked"
+			if in.NeedDecision {
+				r.NeedDecision = true
+			}
 		}
 	case "plan":
 		if e = owned(); e != nil {
@@ -619,6 +800,7 @@ func (s *Store) run(in Input) (any, error) {
 			return nil, errors.New("请交由独立验收人确认")
 		}
 		r.State = "done"
+		r.NeedDecision = false
 	case "reopen":
 		if e = need("review", "verify", "done"); e != nil {
 			return nil, e
@@ -664,7 +846,13 @@ func (s *Store) run(in Input) (any, error) {
 		detail = r.Checks[in.Index-1].Text
 	}
 	r.log(in.Actor, in.Action, detail)
-	return r, s.save(r)
+	if err := s.save(r); err != nil {
+		return r, err
+	}
+	if in.Action == "claim" {
+		r.Upstream = s.upstreamContext(r)
+	}
+	return r, nil
 }
 func who(s string) string {
 	if s == "" {

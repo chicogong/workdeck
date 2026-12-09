@@ -39,10 +39,12 @@ struct ChatApproval: Identifiable {
   @Published private(set) var status = ""
   @Published private(set) var error = ""
   @Published private(set) var turnID: String?
+  static let defaultBotName = "WorkDeck Bot"
+  @Published private(set) var botName: String = defaultBotName
   @Published private(set) var provider: ChatProvider = .codex
   private var providerDrafts: [ChatProvider: String] = [:]
   private var codex: CodexSession?
-  private var openCode: OpenCodeSession?
+  private var acp: ACPSession?
   private var connection: AgentConnection?
   @Published private var threadID: String?
   var desktopURL: URL? {
@@ -50,10 +52,7 @@ struct ChatApproval: Identifiable {
     return threadID.flatMap { URL(string: "codex://threads/" + $0) }
   }
   private var lockFD: Int32 = -1
-  private var marker: URL {
-    directory.appendingPathComponent(
-      provider == .codex ? "coordinator-thread" : "coordinator-opencode-thread")
-  }
+  private var marker: URL { directory.appendingPathComponent(provider.markerFile) }
   init(directory: URL, root: URL) {
     self.directory = directory.resolvingSymlinksInPath().standardizedFileURL
     let root = root.resolvingSymlinksInPath().standardizedFileURL
@@ -64,6 +63,18 @@ struct ChatApproval: Identifiable {
     if let name = try? Self.readMarker(preference), let saved = ChatProvider(rawValue: name) {
       provider = saved
     }
+    let nameFile = self.directory.appendingPathComponent("coordinator-name")
+    if let custom = try? Self.readMarker(nameFile), !custom.isEmpty {
+      botName = String(custom.prefix(40))
+    }
+  }
+
+  func saveBotName(_ raw: String) {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let next = trimmed.isEmpty ? Self.defaultBotName : String(trimmed.prefix(40))
+    botName = next
+    let nameFile = directory.appendingPathComponent("coordinator-name")
+    try? Data((next + "\n").utf8).write(to: nameFile, options: .atomic)
   }
 
   func selectProvider(_ next: ChatProvider) async {
@@ -114,7 +125,7 @@ struct ChatApproval: Identifiable {
   private var instructions: String {
     let cli = Bundle.main.url(forAuxiliaryExecutable: "workdeck-cli")?.path ?? "workdeck"
     return
-      "你是 WorkDeck 的主 Agent，负责讨论、整理想法和验收。使用 CLI \(cli.debugDescription)，传入 --dir \(directory.path.debugDescription) 和 --catalog-root \(catalogRoot.path.debugDescription)。通过 skills.show --title workspace-coordinator 读取首次建库与任务协议。首次建库使用 init，要求扫描或刷新时用 catalog.scan，再用 catalog 核对结果。通过 brief 和 show 读取任务。只按用户授权开放或修改任务。"
+      "你是 WorkDeck 的主 Agent（当前名称：\(botName)），负责把用户的口语化想法梳理为结构化任务、管理优先级、派工协调和验收汇总。使用 CLI \(cli.debugDescription)，传入 --dir \(directory.path.debugDescription) 和 --catalog-root \(catalogRoot.path.debugDescription)。通过 skills.show --title workspace-coordinator 读取首次建库与任务协议。首次建库使用 init，要求扫描或刷新时用 catalog.scan，再用 catalog 核对结果。通过 brief 和 show 读取任务。只按用户授权开放或修改任务。"
   }
 
   private func connect() async throws -> AgentConnection {
@@ -136,12 +147,11 @@ struct ChatApproval: Identifiable {
         ])
       lines = []
       let id: String
-      switch provider {
-      case .openCode:
-        let session = OpenCodeSession(connection: c, chat: self)
-        openCode = session
+      if provider.isACP {
+        let session = ACPSession(connection: c, chat: self)
+        acp = session
         id = try await session.open(in: project, saved: saved)
-      case .codex:
+      } else {
         let session = CodexSession(connection: c, chat: self)
         codex = session
         id = try await session.open(in: project, saved: saved, instructions: instructions)
@@ -182,7 +192,7 @@ struct ChatApproval: Identifiable {
         return
       }
       status = "正在回复"
-      if let session = openCode {
+      if let session = acp {
         turnID = UUID().uuidString
         draft = ""
         do {
@@ -224,7 +234,7 @@ struct ChatApproval: Identifiable {
     guard let threadID, let turnID else { return }
     do {
       status = "正在停止"
-      if let session = openCode {
+      if let session = acp {
         try session.cancel()
         return
       }
@@ -258,14 +268,14 @@ struct ChatApproval: Identifiable {
 
   func addApproval(_ approval: ChatApproval) { approvals.append(approval) }
   func choose(_ approval: ChatApproval, option: String?) {
-    guard approvals.contains(where: { $0.id == approval.id }), let session = openCode else {
+    guard approvals.contains(where: { $0.id == approval.id }), let session = acp else {
       return
     }
     session.choose(approval, option: option)
     approvals.removeAll { $0.id == approval.id }
   }
-  func clearOpenCodeApprovals() {
-    for a in approvals { openCode?.choose(a, option: nil) }
+  func clearACPApprovals() {
+    for a in approvals { acp?.choose(a, option: nil) }
     approvals = []
   }
 
@@ -280,7 +290,7 @@ struct ChatApproval: Identifiable {
       lockFD = -1
     }
     codex = nil
-    openCode = nil
+    acp = nil
     connection = nil
     threadID = nil
     turnID = nil

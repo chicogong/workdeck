@@ -32,42 +32,62 @@ type Event struct {
 	Note   string `json:"note,omitempty"`
 }
 type Record struct {
-	LastPoll         string   `json:"lastPoll,omitempty"`
-	Order            int      `json:"order,omitempty"`
-	Shape            string   `json:"shape,omitempty"`
-	Blueprint        string   `json:"blueprint,omitempty"`
-	NextStep         string   `json:"nextStep,omitempty"`
-	Repos            []string `json:"repos,omitempty"`
-	URL              string   `json:"url,omitempty"`
-	ID               string   `json:"id"`
-	Title            string   `json:"title"`
-	State            string   `json:"state"`
-	Created          string   `json:"created"`
-	Updated          string   `json:"updated"`
-	Revision         int      `json:"revision"`
-	Product          string   `json:"product,omitempty"`
-	Priority         string   `json:"priority,omitempty"`
-	Doc              string   `json:"doc,omitempty"`
-	DependsOn        []string `json:"depends_on,omitempty"`
-	Source           []string `json:"source,omitempty"`
-	Assignee         string   `json:"assignee,omitempty"`
-	Owner            string   `json:"owner,omitempty"`
-	NeedsPlan        bool     `json:"review,omitempty"`
-	Approved         bool     `json:"approved,omitempty"`
-	PlanBy           string   `json:"planBy,omitempty"`
-	ReportBy         string   `json:"reportBy,omitempty"`
-	DeliveryRevision int      `json:"deliveryRevision,omitempty"`
-	TargetRevision   int      `json:"targetRevision,omitempty"`
-	Target           string   `json:"target,omitempty"`
-	Exclude          string   `json:"exclude,omitempty"`
-	History          []Event  `json:"history,omitempty"`
-	Body             string   `json:"body"`
-	Checks           []Check  `json:"checks,omitempty"`
-	Plan             string   `json:"plan,omitempty"`
-	Report           string   `json:"report,omitempty"`
-	Evidence         string   `json:"evidence,omitempty"`
-	Steps            string   `json:"steps,omitempty"`
-	Issues           string   `json:"issues,omitempty"`
+	LastPoll         string            `json:"lastPoll,omitempty"`
+	Order            int               `json:"order,omitempty"`
+	Shape            string            `json:"shape,omitempty"`
+	Blueprint        string            `json:"blueprint,omitempty"`
+	NextStep         string            `json:"nextStep,omitempty"`
+	Repos            []string          `json:"repos,omitempty"`
+	URL              string            `json:"url,omitempty"`
+	ID               string            `json:"id"`
+	Title            string            `json:"title"`
+	State            string            `json:"state"`
+	Created          string            `json:"created"`
+	Updated          string            `json:"updated"`
+	Revision         int               `json:"revision"`
+	Product          string            `json:"product,omitempty"`
+	Priority         string            `json:"priority,omitempty"`
+	Kind             string            `json:"kind,omitempty"`
+	Doc              string            `json:"doc,omitempty"`
+	Reporter         string            `json:"reporter,omitempty"`
+	SourceChannel    string            `json:"source_channel,omitempty"`
+	Reviewer         string            `json:"reviewer,omitempty"`
+	Verifier         string            `json:"verifier,omitempty"`
+	IssueURL         string            `json:"issue_url,omitempty"`
+	NeedDecision     bool              `json:"need_decision,omitempty"`
+	DependsOn        []string          `json:"depends_on,omitempty"`
+	Source           []string          `json:"source,omitempty"`
+	Upstream         []UpstreamSummary `json:"upstream,omitempty"`
+	Assignee         string            `json:"assignee,omitempty"`
+	Owner            string            `json:"owner,omitempty"`
+	NeedsPlan        bool              `json:"review,omitempty"`
+	Approved         bool              `json:"approved,omitempty"`
+	PlanBy           string            `json:"planBy,omitempty"`
+	ReportBy         string            `json:"reportBy,omitempty"`
+	DeliveryRevision int               `json:"deliveryRevision,omitempty"`
+	TargetRevision   int               `json:"targetRevision,omitempty"`
+	Target           string            `json:"target,omitempty"`
+	Exclude          string            `json:"exclude,omitempty"`
+	History          []Event           `json:"history,omitempty"`
+	Body             string            `json:"body"`
+	Checks           []Check           `json:"checks,omitempty"`
+	Plan             string            `json:"plan,omitempty"`
+	Report           string            `json:"report,omitempty"`
+	Evidence         string            `json:"evidence,omitempty"`
+	Steps            string            `json:"steps,omitempty"`
+	Issues           string            `json:"issues,omitempty"`
+}
+
+type UpstreamSummary struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	State    string `json:"state"`
+	Product  string `json:"product,omitempty"`
+	Doc      string `json:"doc,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Report   string `json:"report,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
+	Steps    string `json:"steps,omitempty"`
 }
 
 var idPattern = regexp.MustCompile("^(IDEA|TASK|CARD|LINK|TODO|AGENT)-[0-9a-f]{16}$")
@@ -119,6 +139,7 @@ func encode(r Record) ([]byte, error) {
 	for _, k := range sections {
 		delete(fields, k)
 	}
+	delete(fields, "upstream")
 	h, e := yaml.Marshal(fields)
 	if e != nil {
 		return nil, e
@@ -362,6 +383,7 @@ func cloneRecord(r Record) Record {
 	r.Source = slices.Clone(r.Source)
 	r.History = slices.Clone(r.History)
 	r.Checks = slices.Clone(r.Checks)
+	r.Upstream = slices.Clone(r.Upstream)
 	return r
 }
 

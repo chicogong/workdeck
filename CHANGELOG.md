@@ -5,6 +5,11 @@
 ## [Unreleased]
 
 ### Added
+- **V3.1 需求单精简协议、上下文接力与通用 ACP 底座**：
+  - Go `Record` / CLI / MCP / Server 与 Swift `WorkRecord` 同步新增 7 个可选元数据字段（`kind`、`reporter`、`source_channel`、`reviewer`、`verifier`、`issue_url`、`need_decision`），100% 向下兼容旧版 Markdown；`block --need-decision` 标记待决策并在 `ready`/`accept` 时自动清除。
+  - `claim` 与 `poll` 领取带 `depends_on` 的任务时自动附带已完成前置任务的 `upstream` 交付摘要（`report`、`evidence`、`steps`、`doc`、`url`），实现多 Agent 上下文接力且不污染磁盘 frontmatter。
+  - macOS 原生端将 `OpenCodeSession` 泛化为通用 `ACPSession`，支持在 `Codex`、`OpenCode`、`Gemini CLI`、`Claude Code`、`CodeBuddy` 之间热切并按引擎独立保存会话；主 Agent 默认命名 **`WorkDeck Bot`** 并支持按工作区自定义名称。
+  - 新增 V3 架构设计文档 `docs/architecture-v3.md`。
 - **V2 Phase B 多 Agent 协议底座、依赖图与性能升级**：
   - `workdeck mcp` 新增 7 个全生命周期任务工具（`workdeck_add_task` 默认落入 `backlog` 且强制 ≥1 条验收标准、`workdeck_next`、`workdeck_claim`、`workdeck_plan`、`workdeck_check`、`workdeck_report`、`workdeck_block`），覆盖从派单到交付的完整 MCP 闭环。
   - `TASK-*` 新增纯 Markdown `depends_on` 依赖字段（Go/CLI/MCP/Swift/Web 双端同步）：支持 DFS 循环依赖与自依赖拦截、`next`/`poll`/`claim` 双重前置完成门控、悬空 ID 容错加载，并在桌面端与网页端展示依赖状态与一键跳转。

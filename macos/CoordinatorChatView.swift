@@ -4,9 +4,12 @@ struct CoordinatorChatView: View {
   @ObservedObject var chat: CoordinatorChat
   let model: WorkspaceModel
   @State private var followsTail = true
+  @State private var renaming = false
+  @State private var nameDraft = ""
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack {
+      HStack(spacing: 8) {
+        Text(chat.botName).font(.headline).lineLimit(1)
         Picker(
           "对话工具",
           selection: Binding(
@@ -26,6 +29,11 @@ struct CoordinatorChatView: View {
         }
         Menu {
           Button("新对话") { Task { await chat.newChat() } }.disabled(chat.busy)
+          Button("自定义助手名称…") {
+            nameDraft = chat.botName
+            renaming = true
+          }
+          Divider()
           Button("添加执行者…") { model.panel("registeragent") }
           Menu("在其他宿主打开") {
             ForEach(["claude", "chatgpt", "gemini"], id: \.self) { host in
@@ -42,18 +50,25 @@ struct CoordinatorChatView: View {
           Image(systemName: "ellipsis.circle")
         }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("对话选项")
       }.padding(16)
+      if renaming {
+        HStack(spacing: 8) {
+          TextField("输入助手名称（默认 WorkDeck Bot）", text: $nameDraft)
+            .textFieldStyle(.roundedBorder)
+            .onSubmit { applyRename() }
+          Button("保存", action: applyRename).buttonStyle(.borderedProminent)
+          Button("取消") { renaming = false }
+        }.padding(.horizontal, 16).padding(.bottom, 10)
+      }
       Divider()
       ScrollViewReader { proxy in
         GeometryReader { viewport in
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
               if chat.lines.isEmpty {
-                Text(
-                  chat.provider == .codex ? "发送第一条消息后，即可在 Codex 打开同一对话。" : "OpenCode 使用本机配置的模型和权限。"
-                ).foregroundStyle(.secondary)
+                Text(chat.provider.emptyHint).foregroundStyle(.secondary)
               }
               ForEach(chat.lines) { line in
-                ChatEntry(line: line)
+                ChatEntry(line: line, botName: chat.botName)
               }
               Color.clear.frame(height: 1).id("bottom")
             }.padding(16).background {
@@ -97,7 +112,7 @@ struct CoordinatorChatView: View {
             Text(a.detail).font(.callout.monospaced()).textSelection(.enabled).frame(
               maxWidth: .infinity, alignment: .leading)
           }.frame(maxHeight: 120)
-          if chat.provider == .openCode {
+          if chat.provider.isACP {
             ViewThatFits(in: .horizontal) {
               HStack { permissionChoices(a) }
               VStack(alignment: .leading) { permissionChoices(a) }
@@ -116,8 +131,8 @@ struct CoordinatorChatView: View {
       }
       Divider()
       VStack(alignment: .leading, spacing: 8) {
-        TextField("给主 Agent 发消息…", text: $chat.draft, axis: .vertical).lineLimit(1...5)
-          .textFieldStyle(.roundedBorder).accessibilityLabel("给主 Agent 发消息")
+        TextField("给 \(chat.botName) 发消息…", text: $chat.draft, axis: .vertical).lineLimit(1...5)
+          .textFieldStyle(.roundedBorder).accessibilityLabel("给 \(chat.botName) 发消息")
           .onSubmit { send() }
         HStack {
           if chat.busy {
@@ -144,6 +159,10 @@ struct CoordinatorChatView: View {
     ForEach(a.choices) { choice in Button(choice.title) { chat.choose(a, option: choice.id) } }
     Button("取消请求") { chat.choose(a, option: nil) }
   }
+  private func applyRename() {
+    chat.saveBotName(nameDraft)
+    renaming = false
+  }
   private func send() { Task { await chat.send() } }
   private func external(_ host: String) {
     Task {
@@ -164,6 +183,7 @@ private struct TranscriptBottom: PreferenceKey {
 
 private struct ChatEntry: View {
   let line: ChatLine
+  let botName: String
   @State private var expanded = false
   private var symbol: String? {
     switch line.kind {
@@ -175,11 +195,16 @@ private struct ChatEntry: View {
     case .user, .answer: return nil
     }
   }
+  private var label: String {
+    if line.kind == .answer { return botName }
+    if line.kind == .summary && line.text.isEmpty { return "思考" }
+    return line.kind.rawValue
+  }
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 5) {
         if let symbol { Image(systemName: symbol) }
-        Text(line.kind == .summary && line.text.isEmpty ? "思考" : line.kind.rawValue)
+        Text(label)
         if !line.state.isEmpty { Text(line.state).fontWeight(.regular) }
       }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
       if !line.text.isEmpty {

@@ -117,27 +117,34 @@ func mcpTools() []mcpTool {
 				"type":     "object",
 				"required": []string{"body"},
 				"properties": map[string]any{
-					"body":     map[string]any{"type": "string", "description": "Detailed TODO description and next action."},
-					"title":    map[string]any{"type": "string", "description": "Short single-line title. Defaults to first line of body."},
-					"priority": prioritySchema,
-					"product":  map[string]any{"type": "string", "description": "Related product or repository name."},
-					"doc":      map[string]any{"type": "string", "description": "Optional workspace-relative Markdown doc path for one-click jump."},
-					"actor":    map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
+					"body":           map[string]any{"type": "string", "description": "Detailed TODO description and next action."},
+					"title":          map[string]any{"type": "string", "description": "Short single-line title. Defaults to first line of body."},
+					"priority":       prioritySchema,
+					"product":        map[string]any{"type": "string", "description": "Related product or repository name."},
+					"doc":            map[string]any{"type": "string", "description": "Optional workspace-relative Markdown doc path for one-click jump."},
+					"reporter":       map[string]any{"type": "string", "description": "Optional reporter identifier."},
+					"source_channel": map[string]any{"type": "string", "description": "Optional capture channel (e.g. voice, desktop, github-issue, mcp)."},
+					"issue_url":      map[string]any{"type": "string", "description": "Optional remote GitHub Issue HTTPS URL."},
+					"actor":          map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
 				},
 			},
 		},
 		{
 			Name:        "workdeck_add_idea",
-			Description: "Capture a quick idea into WorkDeck inbox with optional title, priority, product, and source actor.",
+			Description: "Capture a quick idea into WorkDeck inbox with optional title, priority, product, kind, source metadata, and source actor.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"body"},
 				"properties": map[string]any{
-					"body":     map[string]any{"type": "string", "description": "Raw idea content."},
-					"title":    map[string]any{"type": "string", "description": "Short single-line title."},
-					"priority": prioritySchema,
-					"product":  map[string]any{"type": "string", "description": "Related product or repository name."},
-					"actor":    map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
+					"body":           map[string]any{"type": "string", "description": "Raw idea content."},
+					"title":          map[string]any{"type": "string", "description": "Short single-line title."},
+					"priority":       prioritySchema,
+					"product":        map[string]any{"type": "string", "description": "Related product or repository name."},
+					"kind":           map[string]any{"type": "string", "enum": []string{"feature", "bug", "chore", "decision"}, "description": "Optional item kind."},
+					"reporter":       map[string]any{"type": "string", "description": "Optional reporter identifier."},
+					"source_channel": map[string]any{"type": "string", "description": "Optional capture channel (e.g. voice, desktop, github-issue, mcp)."},
+					"issue_url":      map[string]any{"type": "string", "description": "Optional remote GitHub Issue HTTPS URL."},
+					"actor":          map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
 				},
 			},
 		},
@@ -162,16 +169,23 @@ func mcpTools() []mcpTool {
 				"type":     "object",
 				"required": []string{"title", "body", "criteria"},
 				"properties": map[string]any{
-					"title":      map[string]any{"type": "string", "description": "Single-line task title (1-200 chars)."},
-					"body":       map[string]any{"type": "string", "description": "Task requirements, scope, and constraints."},
-					"criteria":   map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string"}, "description": "At least one verifiable acceptance criterion."},
-					"priority":   prioritySchema,
-					"product":    map[string]any{"type": "string", "description": "Related product or repository name."},
-					"doc":        map[string]any{"type": "string", "description": "Optional workspace-relative Markdown doc path."},
-					"review":     map[string]any{"type": "boolean", "description": "Require plan review before implementation."},
-					"assignee":   map[string]any{"type": "string", "description": "Optional preferred worker actor name."},
-					"depends_on": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional prerequisite TASK-* IDs that must reach done before this task can be claimed."},
-					"actor":      map[string]any{"type": "string", "description": "Creator actor identifier (defaults to human)."},
+					"title":          map[string]any{"type": "string", "description": "Single-line task title (1-200 chars)."},
+					"body":           map[string]any{"type": "string", "description": "Task requirements, scope, and constraints."},
+					"criteria":       map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string"}, "description": "At least one verifiable acceptance criterion."},
+					"priority":       prioritySchema,
+					"kind":           map[string]any{"type": "string", "enum": []string{"feature", "bug", "chore", "decision"}, "description": "Optional task kind (feature, bug, chore, decision)."},
+					"product":        map[string]any{"type": "string", "description": "Related product or repository name."},
+					"doc":            map[string]any{"type": "string", "description": "Optional workspace-relative Markdown doc path."},
+					"review":         map[string]any{"type": "boolean", "description": "Require plan review before implementation."},
+					"assignee":       map[string]any{"type": "string", "description": "Optional preferred worker actor name."},
+					"reviewer":       map[string]any{"type": "string", "description": "Optional independent reviewer identifier."},
+					"verifier":       map[string]any{"type": "string", "description": "Optional final experience verifier identifier."},
+					"reporter":       map[string]any{"type": "string", "description": "Optional reporter identifier."},
+					"source_channel": map[string]any{"type": "string", "description": "Optional capture channel (e.g. voice, desktop, github-issue, mcp)."},
+					"issue_url":      map[string]any{"type": "string", "description": "Optional remote GitHub Issue HTTPS URL."},
+					"need_decision":  map[string]any{"type": "boolean", "description": "Mark this task as requiring human decision or resource coordination."},
+					"depends_on":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional prerequisite TASK-* IDs that must reach done before this task can be claimed."},
+					"actor":          map[string]any{"type": "string", "description": "Creator actor identifier (defaults to human)."},
 				},
 			},
 		},
@@ -190,7 +204,7 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_claim",
-			Description: "Atomically claim a ready task for execution (enforcing depends_on completion and assignee/exclude rules).",
+			Description: "Atomically claim a ready task for execution (enforcing depends_on completion and assignee/exclude rules, returning upstream delivery summaries for depends_on prerequisites).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"id", "actor"},
@@ -248,15 +262,16 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_block",
-			Description: "Mark a claimed task as blocked with a clear blocker reason.",
+			Description: "Mark a claimed task as blocked with a clear blocker reason and optional need_decision flag for immediate human attention.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"id", "actor", "note"},
 				"properties": map[string]any{
-					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
-					"actor":    map[string]any{"type": "string", "description": "Current owner agent identifier."},
-					"note":     map[string]any{"type": "string", "description": "Concrete reason the task is blocked."},
-					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+					"id":            map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":         map[string]any{"type": "string", "description": "Current owner agent identifier."},
+					"note":          map[string]any{"type": "string", "description": "Concrete reason the task is blocked."},
+					"need_decision": map[string]any{"type": "boolean", "description": "Set true when human decision or external resource coordination is needed immediately."},
+					"revision":      map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -341,26 +356,33 @@ func (m *mcpServer) handle(req mcpRequest) *mcpResponse {
 
 func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) {
 	var args struct {
-		ID        string   `json:"id"`
-		Title     string   `json:"title"`
-		Body      string   `json:"body"`
-		Product   string   `json:"product"`
-		Priority  string   `json:"priority"`
-		Doc       string   `json:"doc"`
-		Criteria  []string `json:"criteria"`
-		Review    bool     `json:"review"`
-		Assignee  string   `json:"assignee"`
-		DependsOn []string `json:"depends_on"`
-		Actor     string   `json:"actor"`
-		State     string   `json:"state"`
-		Query     string   `json:"query"`
-		Note      string   `json:"note"`
-		Evidence  string   `json:"evidence"`
-		Steps     string   `json:"steps"`
-		Issues    string   `json:"issues"`
-		Idle      bool     `json:"idle"`
-		Index     int      `json:"index"`
-		Revision  int      `json:"revision"`
+		ID            string   `json:"id"`
+		Title         string   `json:"title"`
+		Body          string   `json:"body"`
+		Product       string   `json:"product"`
+		Priority      string   `json:"priority"`
+		Kind          string   `json:"kind"`
+		Doc           string   `json:"doc"`
+		Reporter      string   `json:"reporter"`
+		SourceChannel string   `json:"source_channel"`
+		Reviewer      string   `json:"reviewer"`
+		Verifier      string   `json:"verifier"`
+		IssueURL      string   `json:"issue_url"`
+		NeedDecision  bool     `json:"need_decision"`
+		Criteria      []string `json:"criteria"`
+		Review        bool     `json:"review"`
+		Assignee      string   `json:"assignee"`
+		DependsOn     []string `json:"depends_on"`
+		Actor         string   `json:"actor"`
+		State         string   `json:"state"`
+		Query         string   `json:"query"`
+		Note          string   `json:"note"`
+		Evidence      string   `json:"evidence"`
+		Steps         string   `json:"steps"`
+		Issues        string   `json:"issues"`
+		Idle          bool     `json:"idle"`
+		Index         int      `json:"index"`
+		Revision      int      `json:"revision"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -380,15 +402,22 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Index:    args.Index,
 		Revision: args.Revision,
 		Proposal: workspace.Proposal{
-			Title:     args.Title,
-			Body:      args.Body,
-			Product:   args.Product,
-			Priority:  args.Priority,
-			Doc:       args.Doc,
-			Criteria:  args.Criteria,
-			Review:    args.Review,
-			Assignee:  args.Assignee,
-			DependsOn: args.DependsOn,
+			Title:         args.Title,
+			Body:          args.Body,
+			Product:       args.Product,
+			Priority:      args.Priority,
+			Kind:          args.Kind,
+			Doc:           args.Doc,
+			Reporter:      args.Reporter,
+			SourceChannel: args.SourceChannel,
+			Reviewer:      args.Reviewer,
+			Verifier:      args.Verifier,
+			IssueURL:      args.IssueURL,
+			NeedDecision:  args.NeedDecision,
+			Criteria:      args.Criteria,
+			Review:        args.Review,
+			Assignee:      args.Assignee,
+			DependsOn:     args.DependsOn,
 		},
 	}
 	switch name {
