@@ -234,13 +234,13 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		}
 		if staged != "" {
 			summary = summarizeStagedChanges(staged)
-			namesRaw, err := git(append([]string{"diff", "--cached", "--name-only", "--"}, existing...)...)
+			namesRaw, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, existing...)...)
 			if err != nil {
 				return nil, err
 			}
 			var changedPaths []string
-			for _, line := range strings.Split(namesRaw, "\n") {
-				if p := strings.TrimSpace(line); p != "" {
+			for _, p := range strings.Split(namesRaw, "\x00") {
+				if p != "" {
 					changedPaths = append(changedPaths, p)
 				}
 			}
@@ -267,9 +267,19 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		}, nil
 	}
 	if _, err := git("pull", "--rebase", "--autostash"); err != nil {
-		_, mergeErr := os.Stat(filepath.Join(dir, ".git", "rebase-merge"))
-		_, applyErr := os.Stat(filepath.Join(dir, ".git", "rebase-apply"))
-		if mergeErr == nil || applyErr == nil {
+		inRebase := false
+		for _, marker := range []string{"rebase-merge", "rebase-apply"} {
+			if gp, gerr := git("rev-parse", "--git-path", marker); gerr == nil && gp != "" {
+				if !filepath.IsAbs(gp) {
+					gp = filepath.Join(dir, gp)
+				}
+				if _, serr := os.Stat(gp); serr == nil {
+					inRebase = true
+					break
+				}
+			}
+		}
+		if inRebase {
 			_, _ = git("rebase", "--abort")
 		}
 		return nil, fmt.Errorf("自动同步拉取冲突，已自动回退 rebase（请先处理冲突再同步）: %w", err)

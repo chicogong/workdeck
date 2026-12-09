@@ -921,7 +921,8 @@ summary {
       .chip,
       .guide th,
       .guide code,
-      .pre
+      .pre,
+      .pr-box
     ) {
     background: #393c39;
     color: #eee;

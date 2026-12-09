@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,11 +80,20 @@ func runGH(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
-	b, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("%s", strings.TrimSpace(string(b)))
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = strings.TrimSpace(stdout.String())
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		return nil, errors.New(msg)
 	}
-	return b, nil
+	return stdout.Bytes(), nil
 }
 
 func activeDocPR(ctx context.Context, repoTop string) (prMeta, string, error) {
@@ -107,6 +117,9 @@ func activeDocPR(ctx context.Context, repoTop string) (prMeta, string, error) {
 }
 
 type rawGraphQLThreads struct {
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
 	Data struct {
 		Repository struct {
 			PullRequest struct {
@@ -140,6 +153,9 @@ func filterDocThreads(raw []byte, repoRelPath string) ([]prReviewThread, int, er
 	var parsed rawGraphQLThreads
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, 0, err
+	}
+	if len(parsed.Errors) > 0 {
+		return nil, 0, errors.New(parsed.Errors[0].Message)
 	}
 	threads := []prReviewThread{}
 	unresolved := 0

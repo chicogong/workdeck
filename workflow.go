@@ -375,7 +375,7 @@ func (s *Store) run(in Input) (any, error) {
 		for _, c := range r.Checks {
 			criteria = append(criteria, c.Text)
 		}
-		p := Proposal{Title: r.Title, Body: r.Body, Product: r.Product, Priority: r.Priority, Criteria: criteria, Review: r.NeedsPlan, Assignee: r.Assignee}
+		p := Proposal{Title: r.Title, Body: r.Body, Product: r.Product, Priority: r.Priority, Doc: r.Doc, Criteria: criteria, Review: r.NeedsPlan, Assignee: r.Assignee}
 		if in.Title != "" {
 			p.Title = in.Title
 		}
@@ -387,6 +387,9 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		if in.Priority != "" {
 			p.Priority = in.Priority
+		}
+		if in.Doc != "" {
+			p.Doc = in.Doc
 		}
 		if in.Criteria != nil {
 			p.Criteria = in.Criteria
@@ -412,6 +415,7 @@ func (s *Store) run(in Input) (any, error) {
 		r.Body = p.Body
 		r.Product = p.Product
 		r.Priority = p.Priority
+		r.Doc = p.Doc
 		r.Assignee = p.Assignee
 		r.NeedsPlan = p.Review
 	case "ready":
