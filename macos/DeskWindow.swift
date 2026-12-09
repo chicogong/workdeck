@@ -102,6 +102,7 @@ import SwiftUI
       item.toolTip = "显示或隐藏侧栏"
       item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "显示或隐藏侧栏")
       item.isBordered = true
+      item.isNavigational = true
       item.target = self
       item.action = #selector(toggleSidebar(_:))
       return item

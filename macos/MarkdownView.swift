@@ -4,22 +4,13 @@ import SwiftUI
 private let mdLinkDetector = try? NSDataDetector(
   types: NSTextCheckingResult.CheckingType.link.rawValue)
 
-private enum MarkdownBlock: Identifiable {
+private enum MarkdownBlock {
   case heading(level: Int, text: String)
   case paragraph(String)
   case bullet(indent: Int, marker: String, text: String)
   case quote(String)
   case code(lang: String, text: String)
-
-  var id: String {
-    switch self {
-    case .heading(let l, let t): return "h\(l):\(t)"
-    case .paragraph(let t): return "p:\(t)"
-    case .bullet(let i, let m, let t): return "b\(i):\(m):\(t)"
-    case .quote(let t): return "q:\(t)"
-    case .code(let l, let t): return "c\(l):\(t)"
-    }
-  }
+  case divider
 }
 
 private func parseMarkdownBlocks(_ raw: String) -> [MarkdownBlock] {
@@ -57,6 +48,13 @@ private func parseMarkdownBlocks(_ raw: String) -> [MarkdownBlock] {
       }
       if i < lines.count { i += 1 }
       blocks.append(.code(lang: lang, text: codeLines.joined(separator: "\n")))
+      continue
+    }
+
+    if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+      flushPara()
+      blocks.append(.divider)
+      i += 1
       continue
     }
 
@@ -135,17 +133,31 @@ private func parseListLine(_ line: String) -> (Int, String, String)? {
   return nil
 }
 
-private func renderInlineMarkdown(_ text: String) -> AttributedString {
+private func renderInlineMarkdown(
+  _ text: String,
+  baseSize: CGFloat = 13,
+  baseWeight: Font.Weight = .regular
+) -> AttributedString {
   var result = AttributedString()
   let chars = Array(text)
   let n = chars.count
   var i = 0
   var bold = false
 
+  func fontFor(isBold: Bool, mono: Bool) -> Font {
+    let weight: Font.Weight = isBold ? .semibold : baseWeight
+    if mono {
+      return .system(size: max(baseSize - 0.5, 11.5), weight: weight, design: .monospaced)
+    }
+    return .system(size: baseSize, weight: weight)
+  }
+
   func appendPlain(_ s: String, isBold: Bool) {
     guard !s.isEmpty else { return }
     var attr = AttributedString(s)
-    if isBold { attr.font = .body.bold() }
+    if isBold || baseWeight != .regular {
+      attr.font = fontFor(isBold: isBold, mono: false)
+    }
     for match in mdLinkDetector?.matches(in: s, range: NSRange(s.startIndex..., in: s)) ?? [] {
       if let url = match.url, ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
         let sr = Range(match.range, in: s), let range = Range(sr, in: attr)
@@ -178,7 +190,7 @@ private func renderInlineMarkdown(_ text: String) -> AttributedString {
         flushBuffer()
         let codeText = String(chars[(i + 1)..<j])
         var codeAttr = AttributedString(codeText)
-        codeAttr.font = .system(.callout, design: .monospaced).weight(bold ? .semibold : .regular)
+        codeAttr.font = fontFor(isBold: bold, mono: true)
         codeAttr.backgroundColor = Color.secondary.opacity(0.14)
         result.append(codeAttr)
         i = j + 1
@@ -204,7 +216,9 @@ private func renderInlineMarkdown(_ text: String) -> AttributedString {
             flushBuffer()
             var linkAttr = AttributedString(label)
             linkAttr.link = url
-            if bold { linkAttr.font = .body.bold() }
+            if bold || baseWeight != .regular {
+              linkAttr.font = fontFor(isBold: bold, mono: false)
+            }
             result.append(linkAttr)
             i = closeParen + 1
             continue
@@ -227,12 +241,9 @@ struct MarkdownView: View {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         switch block {
         case .heading(let level, let headingText):
-          Text(renderInlineMarkdown(headingText))
-            .font(
-              level <= 2
-                ? .system(size: 16, weight: .semibold)
-                : .system(size: 14, weight: .semibold)
-            )
+          let size: CGFloat = level <= 2 ? 16 : 14
+          Text(renderInlineMarkdown(headingText, baseSize: size, baseWeight: .semibold))
+            .font(.system(size: size, weight: .semibold))
             .padding(.top, level <= 2 ? 10 : 6)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
@@ -267,6 +278,7 @@ struct MarkdownView: View {
               .textSelection(.enabled)
               .fixedSize(horizontal: false, vertical: true)
           }
+          .fixedSize(horizontal: false, vertical: true)
           .padding(.vertical, 2)
         case .code(_, let codeText):
           ScrollView(.horizontal, showsIndicators: false) {
@@ -279,6 +291,8 @@ struct MarkdownView: View {
           .background(
             RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.09))
           )
+        case .divider:
+          Divider().padding(.vertical, 4)
         }
       }
     }

@@ -196,7 +196,7 @@ final class TrayCell: NSTableCellView {
   private var isChecked = false
   @objc func didToggle() {
     isChecked.toggle()
-    refreshCheckAppearance()
+    refreshAppearance()
     toggle?()
   }
   private let title = NSTextField(labelWithString: "")
@@ -252,44 +252,55 @@ final class TrayCell: NSTableCellView {
     self.textField = title
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  private var rowState = ""
+  private var rowPriority: String?
   override var backgroundStyle: NSView.BackgroundStyle {
-    didSet { refreshCheckAppearance() }
+    didSet { refreshAppearance() }
   }
-  private func refreshCheckAppearance() {
+  private func refreshAppearance() {
+    let emphasized = backgroundStyle == .emphasized
     let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
     let symbol = isChecked ? "checkmark.square.fill" : "square"
     check.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(config)
-    if backgroundStyle == .emphasized {
+    if emphasized {
       check.contentTintColor = .white
+      mark.contentTintColor = .white
     } else {
       check.contentTintColor = isChecked ? .systemGreen : .secondaryLabelColor
+      mark.contentTintColor =
+        ["verify", "review"].contains(rowState)
+        ? .systemOrange : rowState == "completed" ? .systemGreen : .secondaryLabelColor
+    }
+    if let prio = rowPriority, ["P0", "P1"].contains(prio) {
+      priorityBadge.stringValue = " " + prio + " "
+      if emphasized {
+        priorityBadge.textColor = .white
+        priorityBadge.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+      } else {
+        priorityBadge.textColor = prio == "P0" ? .systemRed : .systemOrange
+        priorityBadge.layer?.backgroundColor =
+          (prio == "P0" ? NSColor.systemRed : NSColor.systemOrange).withAlphaComponent(0.14).cgColor
+      }
+      priorityBadge.isHidden = false
+    } else {
+      priorityBadge.isHidden = true
     }
   }
   func update(_ row: TrayRow) {
     title.stringValue = row.title
     subtitle.stringValue = row.subtitle
     subtitle.isHidden = row.subtitle.isEmpty
+    rowState = row.state
+    rowPriority = row.priority
     if !group {
       let isTodo = row.id.hasPrefix("TODO-")
       mark.isHidden = isTodo
       check.isHidden = !isTodo
       isChecked = row.state == "completed"
-      refreshCheckAppearance()
       check.setAccessibilityLabel(row.title)
       mark.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
-      mark.contentTintColor =
-        ["verify", "review"].contains(row.state)
-        ? .systemOrange : row.state == "completed" ? .systemGreen : .secondaryLabelColor
-      if let prio = row.priority, ["P0", "P1"].contains(prio) {
-        priorityBadge.stringValue = " " + prio + " "
-        priorityBadge.textColor = prio == "P0" ? .systemRed : .systemOrange
-        priorityBadge.layer?.backgroundColor =
-          (prio == "P0" ? NSColor.systemRed : NSColor.systemOrange).withAlphaComponent(0.14).cgColor
-        priorityBadge.isHidden = false
-      } else {
-        priorityBadge.isHidden = true
-      }
+      refreshAppearance()
     }
     toolTip = row.title
     if row.id == "section:todos" { toolTip = "将想法拖到这里，或拖动待办调整顺序" }
