@@ -80,7 +80,9 @@ Substitute the IDs WorkDeck returns. P0–P3 are eligible for normal polling. Ad
 
 `inbox/`, `todos/`, `tasks/` and `catalog/` hold one Markdown file per record. Front matter stores identity, revision, owner and events. The body holds the idea, plan, checklist and delivery. WorkDeck replays interrupted write batches under the shared directory lock. Preserve section markers when editing Markdown by hand.
 
-Use `workdeck export --path backup.zip`, initialize a new empty store, then run `workdeck --dir /path/to/new-store import --path backup.zip`. The archive contains protocol records. Product code, referenced files and Git history stay in their own locations. Active tasks are restored as blocked so ownership can be checked. A data directory can also be a separate private Git repository. Commit reviewed changes and use `workdeck sync status|pull|push` for an explicit handoff.
+Use `workdeck export --path backup.zip`, initialize a new empty store, then run `workdeck --dir /path/to/new-store import --path backup.zip`. The archive contains protocol records. Product code, referenced files and Git history stay in their own locations. Active tasks are restored as blocked so ownership can be checked.
+
+For a **Local-First + GitHub-Backed** setup, start from the public **[workdeck-workspace-template](https://github.com/chicogong/workdeck-workspace-template)** repository (**Use this template** → create a private repo). It ships with `AGENTS.md`, CI schema validation (`validate.yml`), and mobile GitHub Issue capture (`issue-to-workdeck.yml`) so cloud agents (ChatGPT, Claude, Copilot) and local tools share one Git-backed store. Use `workdeck sync status|pull|push` for explicit handoff, or `workdeck sync auto` to stage protocol records, auto-commit, rebase-pull (with automatic abort on conflict), and push. Local MCP clients can connect directly via `workdeck mcp` (`stdio` by default, or optional `--http 127.0.0.1:8787 --token ...`). See [docs/github-backed-workspace.md](docs/github-backed-workspace.md) for the full architecture.
 
 ## Build and verify
 
