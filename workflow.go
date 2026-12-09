@@ -169,10 +169,13 @@ func (s *Store) run(in Input) (any, error) {
 		return s.queue(in), nil
 	case "brief":
 		return s.brief(), nil
-	case "list", "inbox.list", "search":
+	case "list", "inbox.list", "todo.list", "search":
 		out := []Record{}
 		for _, r := range s.list() {
 			if in.Action == "inbox.list" && folder(r.ID) != "inbox" {
+				continue
+			}
+			if in.Action == "todo.list" && folder(r.ID) != "todos" {
 				continue
 			}
 			if in.Action == "list" && folder(r.ID) != "tasks" {
@@ -182,6 +185,9 @@ func (s *Store) run(in Input) (any, error) {
 				continue
 			}
 			if in.Product != "" && !strings.EqualFold(r.Product, in.Product) {
+				continue
+			}
+			if in.Priority != "" && !strings.EqualFold(r.Priority, in.Priority) {
 				continue
 			}
 			if in.Action == "search" {
@@ -242,12 +248,17 @@ func (s *Store) run(in Input) (any, error) {
 		if body == "" {
 			return nil, errors.New("请输入原始想法")
 		}
-		title := in.Title
+		title := strings.TrimSpace(in.Title)
 		if title == "" {
 			rs := []rune(strings.Split(body, "\n")[0])
 			title = string(rs[:min(64, len(rs))])
 		}
-		r := Record{ID: id("IDEA"), Title: title, Body: body, State: "inbox"}
+		priority := strings.ToUpper(strings.TrimSpace(in.Priority))
+		if priority != "" && !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, priority) {
+			return nil, errors.New("优先级须为 P0–P4")
+		}
+		product := strings.TrimSpace(in.Product)
+		r := Record{ID: id("IDEA"), Title: title, Body: body, State: "inbox", Product: product, Priority: priority}
 		if in.Action == "todo.add" {
 			r.ID = id("TODO")
 			r.State = "todo"
