@@ -309,6 +309,7 @@ private struct FlowRow: Layout {
     var x: CGFloat = 0
     var y: CGFloat = 0
     var rowHeight: CGFloat = 0
+    var usedWidth: CGFloat = 0
     for subview in subviews {
       let size = subview.sizeThatFits(.unspecified)
       if x > 0 && x + size.width > maxWidth {
@@ -316,10 +317,11 @@ private struct FlowRow: Layout {
         y += rowHeight + spacing
         rowHeight = 0
       }
+      usedWidth = max(usedWidth, x + size.width)
       rowHeight = max(rowHeight, size.height)
       x += size.width + spacing
     }
-    return CGSize(width: min(maxWidth, x), height: y + rowHeight)
+    return CGSize(width: min(maxWidth, usedWidth), height: y + rowHeight)
   }
   func placeSubviews(
     in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
