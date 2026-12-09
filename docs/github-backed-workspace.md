@@ -105,19 +105,27 @@ catalog-index.json
 - 优先级统一使用 `P0`–`P4`（默认 `P2`），明确归属时补充 `--product`。
 - 修改已有 `TASK-*` 状态或交付报告时，云端 Agent 走分支 + PR 提交，由 `validate.yml` 校验后再合并。
 
-### 4.3 协议门禁：`.github/workflows/validate.yml`
+### 4.3 协议门禁：`.github/workflows/validate.yml`（仅 PR 与手动巡检）
 
-- **触发时机**：`push` 与 `pull_request`（改动涉及 `inbox/**`、`todos/**`、`tasks/**`、`catalog/**`、`workdeck.version`）。
-- **校验动作**：安装或拉取对应版本 `workdeck` CLI，执行 `workdeck --dir . brief` 与 `workdeck --dir . list`。
-- **价值**：任何云端 Agent 或协作者手写错 ID、缺 YAML 字段、破坏状态机或漏验收清单，都会在 CI 阶段被直接拦截，保证拉回本地后桌面端永不报错。
+- **触发时机**：仅 `pull_request`（改动涉及 `inbox/**`、`todos/**`、`tasks/**`、`catalog/**`、`workdeck.version`）与 `workflow_dispatch`，**不挂 `push`**，并开启 `concurrency`（`cancel-in-progress: true`）取消连推旧任务。
+- **校验动作**：安装对应版本 `workdeck` CLI，拦截运行态脏文件，执行 `workdeck --dir . brief`、`list` 与 `inbox list`。
+- **价值**：把云端 Actions 分钟数集中在不可信的外部协作入口（团队 PR / 云端 Agent PR），个人日常本地推送零云端消耗。
 
 ### 4.4 手机离线收集：`.github/workflows/issue-to-workdeck.yml`
 
 - **入口**：配套 `.github/ISSUE_TEMPLATE/quick-capture.yml` 表单（字段：类型 `todo` / `idea`、优先级 `P0`–`P4`、产品名、内容）。
 - **执行流**：
   1. 手机在 GitHub App 中提交带 `quick-capture` 标签的 Issue。
-  2. Actions 解析表单，调用 `workdeck --dir . todo.add` 或 `inbox add`（自动带 `--actor github-issue`、`--priority`、`--product`）。
-  3. 自动 commit 并推送到默认分支，在 Issue 下回复生成的记录 ID（如 `TODO-xxxx` / `IDEA-xxxx`）并关闭 Issue。
+  2. Actions 解析表单，调用 `workdeck --dir . todo.add` 或 `inbox add`（自动带 `--actor github-issue`、`--priority`、`--product`），并在落盘前自带 `workdeck --dir . brief` 校验。
+  3. 自动 commit 并推送到默认分支，在 Issue 下回复生成的记录 ID（如 `TODO-xxxx` / `IDEA-xxxx`）并关闭 Issue（因 `validate.yml` 不监听 `push`，绝不二次计费）。
+
+### 4.5 三层省流校验与成本控制策略
+
+GitHub 对私有仓库 Actions 按每次运行向上取整 1 分钟计费，因此按场景分层执行校验：
+
+1. **本机高频层（0 分钟/月）**：日常读写和 `workdeck sync auto` 在 `withStore` 锁内本机 5ms 全量校验；模板仓附带 `.githooks/pre-push`（`git config core.hooksPath .githooks` 启用），防止原生 `git push` 提交脏文件或损坏记录。Mac 在线时的手机采集走本地代理（如轻舟），同样零云端消耗。
+2. **团队与云端 Agent PR 层（约 5–20 分钟/月）**：仅在 `pull_request` 触发 `validate.yml`，并自动取消同分支旧任务。
+3. **远程离线 Issue 层（约 5–15 分钟/月）**：仅在 Mac 离线提交 `quick-capture` Issue 时触发 `issue-to-workdeck.yml`，单次完成落盘、自检与关闭。
 
 ## 5. 并发、冲突与安全边界
 
