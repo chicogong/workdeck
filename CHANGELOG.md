@@ -12,6 +12,7 @@
 - `workdeck open` 与 `workdeck serve --open` CLI 命令，以及 macOS 桌面端侧栏/菜单栏「在浏览器中打开」（`⌘B`）入口。
 
 ### Changed
+- **Go 工程目录标准化（`chore/go-layout`）**：清理根目录散落的 20 个 `.go` 文件，根目录仅保留精简 `embed.go`；CLI 入口迁至 `cmd/workdeck/`，核心按严格无环分层拆入 `internal/{cli,server,mcp,workspace}`，同步更新 `Makefile`、`scripts/build.sh`、`scripts/package-npm.sh`、GitHub Actions CI 与 `AGENTS.md`。
 - **桌面端架构与性能优化**：拆分 `WorkspaceModel` 的全局 `busy` 锁与后台 `syncing` 状态（同步不再阻塞打字与勾选待办）；缓存 `rows()` 列表与 `recentDeliveryCount` 派生状态，消除捕捉框每击键全量重算。
 - 网页端记录详情（`TODO-*`、`IDEA-*`、`TASK-*`、产品、资源）支持 Markdown 渲染与零依赖 CSP 安全 Mermaid 流程图渲染。
 - `workdeck mcp` 零依赖 MCP 服务（stdio + HTTP）与原生 TODO `priority`/`product` 字段支持（PR #4）。

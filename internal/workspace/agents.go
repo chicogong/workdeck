@@ -1,8 +1,7 @@
-package main
+package workspace
 
 import (
 	"bytes"
-	"embed"
 	"errors"
 	"fmt"
 	"net/url"
@@ -11,13 +10,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	workdeck "workdeck.local/workdeck"
 )
-
-//go:embed skills/*/SKILL.md
-var skillFiles embed.FS
-
-//go:embed docs/agent-workflow.md
-var agentWorkflow string
 
 var roles = []string{"workspace-coordinator", "workspace-worker"}
 
@@ -25,7 +20,7 @@ func skillText(name string) (string, error) {
 	if name != roles[0] && name != roles[1] {
 		return "", errors.New("未知 Skill")
 	}
-	data, err := skillFiles.ReadFile("skills/" + name + "/SKILL.md")
+	data, err := workdeck.Skills.ReadFile("skills/" + name + "/SKILL.md")
 	return string(data), err
 }
 
@@ -90,7 +85,7 @@ func skillStatus(dir string) []SkillState {
 	locations = append(locations, location{filepath.Join(home, ".agents/skills"), "用户目录"}, location{filepath.Join(codexHome, "skills"), "Codex 用户目录"}, location{"/etc/codex/skills", "系统目录"})
 	out := []SkillState{}
 	for _, name := range roles {
-		bundled, _ := skillFiles.ReadFile("skills/" + name + "/SKILL.md")
+		bundled, _ := workdeck.Skills.ReadFile("skills/" + name + "/SKILL.md")
 		info := SkillState{Name: name}
 		for _, loc := range locations {
 			path := filepath.Join(loc.base, name, "SKILL.md")
@@ -128,7 +123,7 @@ func installSkill(dir, name string) (any, error) {
 			}
 		}
 		target := filepath.Join(base, "SKILL.md")
-		b, _ := skillFiles.ReadFile("skills/" + name + "/SKILL.md")
+		b, _ := workdeck.Skills.ReadFile("skills/" + name + "/SKILL.md")
 		// Publish a fully written file without replacing an existing skill.
 		temp, e := os.CreateTemp(base, ".skill-")
 		if e != nil {

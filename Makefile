@@ -23,12 +23,12 @@ test-go:
 
 test-flow:
 	mkdir -p build
-	go build -o build/workdeck .
+	go build -o build/workdeck ./cmd/workdeck
 	python3 scripts/test_flow.py
 
 test-ui:
 	mkdir -p build
-	go build -o build/workdeck .
+	go build -o build/workdeck ./cmd/workdeck
 	node scripts/test_ui.cjs
 
 build:

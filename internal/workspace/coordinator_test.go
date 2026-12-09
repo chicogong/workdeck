@@ -1,4 +1,4 @@
-package main
+package workspace
 
 import (
 	"encoding/json"
@@ -12,7 +12,7 @@ func TestLocalModelOnlyProposes(t *testing.T) {
 	if e := initDir(dir); e != nil {
 		t.Fatal(e)
 	}
-	value, e := dispatch(dir, dir, Input{Action: "inbox.add", Proposal: Proposal{Body: "先验证，再安排开发"}})
+	value, e := Dispatch(dir, dir, Input{Action: "inbox.add", Proposal: Proposal{Body: "先验证，再安排开发"}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -42,7 +42,7 @@ func TestLocalModelOnlyProposes(t *testing.T) {
 	if e != nil || result.(Pack).Idea != idea.ID {
 		t.Fatal(result, e)
 	}
-	tasks, e := dispatch(dir, dir, Input{Action: "list"})
+	tasks, e := Dispatch(dir, dir, Input{Action: "list"})
 	if e != nil || len(tasks.([]Record)) != 0 {
 		t.Fatal("provider published without selection")
 	}

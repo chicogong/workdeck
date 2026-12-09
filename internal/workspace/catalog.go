@@ -1,4 +1,4 @@
-package main
+package workspace
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+	workdeck "workdeck.local/workdeck"
 )
 
 type Repo struct {
@@ -251,10 +252,10 @@ func (l Location) catalog() Catalog {
 func (l Location) resource(path string) (any, error) {
 	root := l.Root
 	if path == blueprintPath {
-		return map[string]any{"title": "WorkDeck 产品蓝图", "body": workdeckBlueprint, "bundled": true}, nil
+		return map[string]any{"title": "WorkDeck 产品蓝图", "body": workdeck.Blueprint, "bundled": true}, nil
 	}
 	if path == "WorkDeck/workflow.md" {
-		return map[string]any{"title": "Agent 工作流程", "body": agentWorkflow, "bundled": true}, nil
+		return map[string]any{"title": "Agent 工作流程", "body": workdeck.AgentWorkflow, "bundled": true}, nil
 	}
 	for _, name := range roles {
 		if path == "WorkDeck/skills/"+name+"/SKILL.md" {

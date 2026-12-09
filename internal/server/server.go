@@ -1,10 +1,9 @@
-package main
+package server
 
 import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -17,47 +16,47 @@ import (
 	"runtime"
 	"sync"
 	"time"
-)
 
-//go:embed ui/*
-var assets embed.FS
+	workdeck "workdeck.local/workdeck"
+	"workdeck.local/workdeck/internal/workspace"
+)
 
 // Only read-only dashboard requests share decoded Markdown. Hash the bytes
 // under the store lock so external edits with unchanged timestamps are visible.
 type briefCache struct {
 	snapshot string
 	mu       sync.Mutex
-	previous map[[sha256.Size]byte]Record
+	previous map[[sha256.Size]byte]workspace.Record
 }
 
-func (c *briefCache) read(dir string, in Input) (any, error) {
+func (c *briefCache) read(dir string, in workspace.Input) (any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	current := make(map[[sha256.Size]byte]Record, len(c.previous))
+	current := make(map[[sha256.Size]byte]workspace.Record, len(c.previous))
 	changed := c.snapshot == ""
-	parse := func(raw []byte) (Record, error) {
+	parse := func(raw []byte) (workspace.Record, error) {
 		key := sha256.Sum256(raw)
 		r, ok := c.previous[key]
 		if !ok {
 			changed = true
 			var err error
-			r, err = decode(raw)
+			r, err = workspace.Decode(raw)
 			if err != nil {
-				return Record{}, err
+				return workspace.Record{}, err
 			}
 		}
 		current[key] = r
 		return r, nil
 	}
-	return readStore(dir, parse, func(s *Store) (any, error) {
+	return workspace.ReadStore(dir, parse, func(s *workspace.Store) (any, error) {
 		if changed || len(current) != len(c.previous) {
-			c.snapshot = id("view")
+			c.snapshot = workspace.NewID("view")
 		}
 		c.previous = current
 		if in.Since == c.snapshot {
 			return map[string]string{"snapshot": c.snapshot}, nil
 		}
-		result := s.brief()
+		result := s.Brief()
 		result["snapshot"] = c.snapshot
 		return result, nil
 	})
@@ -76,7 +75,8 @@ func openSystemBrowser(url string) {
 	_ = cmd.Start()
 }
 
-func serve(dir, root string, parent, openBrowser bool) error {
+// Serve starts the local HTTP API and static UI server.
+func Serve(dir, root string, parent, openBrowser bool) error {
 	l, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		return e
@@ -89,7 +89,7 @@ func serve(dir, root string, parent, openBrowser bool) error {
 	token := hex.EncodeToString(secret)
 	host := l.Addr().String()
 	origin := "http://" + host
-	files, _ := fs.Sub(assets, "ui")
+	files, _ := fs.Sub(workdeck.UI, "ui")
 	static := http.FileServer(http.FS(files))
 	var dashboard briefCache
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +109,7 @@ func serve(dir, root string, parent, openBrowser bool) error {
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		var in Input
+		var in workspace.Input
 		b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
 		if e == nil {
 			e = json.Unmarshal(b, &in)
@@ -121,14 +121,14 @@ func serve(dir, root string, parent, openBrowser bool) error {
 		if in.Action == "update" {
 			var fields map[string]json.RawMessage
 			_ = json.Unmarshal(b, &fields)
-			_, in.assignSet = fields["assignee"]
-			_, in.reviewSet = fields["review"]
+			_, in.AssignSet = fields["assignee"]
+			_, in.ReviewSet = fields["review"]
 		}
 		var out any
 		if in.Action == "brief" {
 			out, e = dashboard.read(dir, in)
 		} else {
-			out, e = dispatch(dir, root, in)
+			out, e = workspace.Dispatch(dir, root, in)
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if e != nil {

@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"bytes"
@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"workdeck.local/workdeck/internal/workspace"
 )
 
 func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 	dir := t.TempDir()
-	if err := initDir(dir); err != nil {
+	if err := workspace.InitDir(dir); err != nil {
 		t.Fatal(err)
 	}
 	m := &mcpServer{dir: dir, root: dir}
@@ -53,7 +55,7 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[2]), &addResp); err != nil || addResp.Result.IsError {
 		t.Fatalf("unexpected add_todo response: %s", lines[2])
 	}
-	var created Record
+	var created workspace.Record
 	if err := json.Unmarshal([]byte(addResp.Result.Content[0].Text), &created); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +74,7 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[3]), &todosResp); err != nil || todosResp.Result.IsError {
 		t.Fatalf("unexpected list_todos response: %s", lines[3])
 	}
-	var listed []Record
+	var listed []workspace.Record
 	if err := json.Unmarshal([]byte(todosResp.Result.Content[0].Text), &listed); err != nil || len(listed) != 1 || listed[0].ID != created.ID {
 		t.Fatalf("unexpected listed todos: %s", todosResp.Result.Content[0].Text)
 	}
@@ -80,7 +82,7 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 
 func TestMCPHTTPBearerAuthAndNonLoopbackGuard(t *testing.T) {
 	dir := t.TempDir()
-	if err := initDir(dir); err != nil {
+	if err := workspace.InitDir(dir); err != nil {
 		t.Fatal(err)
 	}
 	m := &mcpServer{dir: dir, root: dir}
@@ -131,13 +133,13 @@ func TestMCPHTTPBearerAuthAndNonLoopbackGuard(t *testing.T) {
 
 func TestTodoDocFieldAndSingleLineTitle(t *testing.T) {
 	dir := t.TempDir()
-	if err := initDir(dir); err != nil {
+	if err := workspace.InitDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	recAny, err := dispatch(dir, dir, Input{
+	recAny, err := workspace.Dispatch(dir, dir, workspace.Input{
 		Action: "todo.add",
 		Actor:  "gemini",
-		Proposal: Proposal{
+		Proposal: workspace.Proposal{
 			Title:    "第一行标题\n第二行补充",
 			Body:     "详细内容",
 			Priority: "P1",
@@ -148,7 +150,7 @@ func TestTodoDocFieldAndSingleLineTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := recAny.(Record)
+	rec := recAny.(workspace.Record)
 	if strings.ContainsAny(rec.Title, "\r\n") || rec.Title != "第一行标题 第二行补充" {
 		t.Fatalf("expected single-line title, got %q", rec.Title)
 	}
@@ -156,9 +158,9 @@ func TestTodoDocFieldAndSingleLineTitle(t *testing.T) {
 		t.Fatalf("expected doc path persisted, got %q", rec.Doc)
 	}
 	// Traversal path must be rejected.
-	if _, err := dispatch(dir, dir, Input{
+	if _, err := workspace.Dispatch(dir, dir, workspace.Input{
 		Action:   "todo.add",
-		Proposal: Proposal{Body: "bad doc", Doc: "../secret.md"},
+		Proposal: workspace.Proposal{Body: "bad doc", Doc: "../secret.md"},
 	}); err == nil {
 		t.Fatal("expected parent traversal doc path to be rejected")
 	}

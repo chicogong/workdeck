@@ -1,4 +1,4 @@
-package main
+package workspace
 
 import (
 	"path/filepath"
@@ -12,7 +12,7 @@ func TestTrayMovesAndSourcesSurviveRestore(t *testing.T) {
 	}
 	run := func(in Input) Record {
 		t.Helper()
-		v, e := dispatch(dir, dir, in)
+		v, e := Dispatch(dir, dir, in)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -30,10 +30,10 @@ func TestTrayMovesAndSourcesSurviveRestore(t *testing.T) {
 	if moved.Order != 1 || target.Order != 2 {
 		t.Fatal(moved.Order, target.Order)
 	}
-	if _, e := dispatch(dir, dir, Input{Action: "todo.move", ID: other.ID, Revision: other.Revision}); e == nil {
+	if _, e := Dispatch(dir, dir, Input{Action: "todo.move", ID: other.ID, Revision: other.Revision}); e == nil {
 		t.Fatal("stale move succeeded")
 	}
-	if _, e := dispatch(dir, dir, Input{Action: "todo.move", ID: other.ID, Before: idea.ID}); e == nil {
+	if _, e := Dispatch(dir, dir, Input{Action: "todo.move", ID: other.ID, Before: idea.ID}); e == nil {
 		t.Fatal("accepted non-todo target")
 	}
 	archive := filepath.Join(t.TempDir(), "copy.zip")
@@ -49,7 +49,7 @@ func TestTrayMovesAndSourcesSurviveRestore(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	v, e := dispatch(copyDir, copyDir, Input{Action: "show", ID: fromIdea.ID})
+	v, e := Dispatch(copyDir, copyDir, Input{Action: "show", ID: fromIdea.ID})
 	if e != nil || v.(Record).Order != 2 || v.(Record).Source[0] != idea.ID {
 		t.Fatal(v, e)
 	}

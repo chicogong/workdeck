@@ -1,4 +1,4 @@
-package main
+package workspace
 
 import (
 	"encoding/json"
@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	workdeck "workdeck.local/workdeck"
 )
 
 type Proposal struct {
@@ -33,11 +35,11 @@ type Input struct {
 	Blueprint string   `json:"blueprint"`
 	NextStep  string   `json:"nextStep"`
 	Repos     []string `json:"repos"`
-	assignSet bool
-	reviewSet bool
-	Action    string `json:"action"`
-	ID        string `json:"id,omitempty"`
-	Actor     string `json:"actor,omitempty"`
+	AssignSet bool     `json:"-"`
+	ReviewSet bool     `json:"-"`
+	Action    string   `json:"action"`
+	ID        string   `json:"id,omitempty"`
+	Actor     string   `json:"actor,omitempty"`
 	Proposal
 	Pack     *Pack  `json:"pack,omitempty"`
 	Revision int    `json:"revision,omitempty"`
@@ -394,10 +396,10 @@ func (s *Store) run(in Input) (any, error) {
 		if in.Criteria != nil {
 			p.Criteria = in.Criteria
 		}
-		if in.reviewSet {
+		if in.ReviewSet {
 			p.Review = in.Review
 		}
-		if in.assignSet {
+		if in.AssignSet {
 			p.Assignee = in.Assignee
 		}
 		p, e = normalize(p)
@@ -611,5 +613,5 @@ func (s *Store) brief() map[string]any {
 	for _, r := range records {
 		counts[r.State]++
 	}
-	return map[string]any{"counts": counts, "records": records, "workspace": s.Dir, "version": strings.TrimSpace(releaseVersion)}
+	return map[string]any{"counts": counts, "records": records, "workspace": s.Dir, "version": strings.TrimSpace(workdeck.Version)}
 }

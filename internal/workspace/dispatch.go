@@ -1,0 +1,110 @@
+package workspace
+
+import workdeck "workdeck.local/workdeck"
+
+// Dispatch routes a workspace action to its handler without depending on CLI,
+// HTTP server, or MCP transport packages.
+func Dispatch(dir, root string, in Input) (any, error) {
+	l := Location{Root: root, Data: dir}
+	switch in.Action {
+	case "sync":
+		return withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, in.State) })
+	case "workflow":
+		return workdeck.AgentWorkflow, nil
+	case "skills.show":
+		return skillText(in.Title)
+	case "agent.pollPrompt":
+		return pollPrompt(dir, root, in.Actor)
+	case "skills.status":
+		return skillStatus(dir), nil
+	case "skills.install":
+		return installSkill(dir, in.Title)
+	case "agent.draft", "agent.open":
+		return openHandoff(dir, root, in)
+	case "models", "suggest":
+		return localModel(dir, in, ollama)
+	case "catalog":
+		return l.catalog(), nil
+	case "catalog.scan":
+		return withStore(dir, func(_ *Store) (any, error) { return l.scanCatalog() })
+	case "resource":
+		return l.resource(in.Path)
+	case "repo.status", "open.repo", "open.guide":
+		return l.catalogAction(in.Path, in.Action)
+	case "activity":
+		return l.activity(in.Path)
+	case "doc.pr.comments":
+		return l.docPRComments(in.Path)
+	case "doc.pr.comment":
+		return l.docPRComment(in.Path, in.Note, in.ID)
+	case "doc.pr.resolve":
+		return l.docPRResolve(in.Path, in.ID, in.State)
+	}
+	return withStore(dir, func(s *Store) (any, error) { return s.run(in) })
+}
+
+// Exported facade helpers for internal/cli, internal/server, and internal/mcp.
+
+func WithStore(dir string, fn func(*Store) (any, error)) (any, error) {
+	return withStore(dir, fn)
+}
+
+func ReadStore(dir string, parse func([]byte) (Record, error), fn func(*Store) (any, error)) (any, error) {
+	return readStore(dir, parse, fn)
+}
+
+func Decode(raw []byte) (Record, error) {
+	return decode(raw)
+}
+
+func Encode(r Record) ([]byte, error) {
+	return encode(r)
+}
+
+func Filename(r Record) string {
+	return filename(r)
+}
+
+func NewID(prefix string) string {
+	return id(prefix)
+}
+
+func InitDir(dir string) error {
+	return initDir(dir)
+}
+
+func ResolveLocation(root, dir string) (Location, error) {
+	return resolveLocation(root, dir)
+}
+
+func ValidateLocation(path string) error {
+	return validateLocation(path)
+}
+
+func PreferencesDir() string {
+	return preferencesDir()
+}
+
+func AtomicWrite(dir, name string, data []byte) error {
+	return atomicWrite(dir, name, data)
+}
+
+func (l Location) Prepare() error {
+	return l.prepare()
+}
+
+func (l Location) InitializeCatalog() error {
+	return l.initializeCatalog()
+}
+
+func (s *Store) Brief() map[string]any {
+	return s.brief()
+}
+
+func (s *Store) Export(path string) (any, error) {
+	return s.export(path)
+}
+
+func (s *Store) Restore(path string) (any, error) {
+	return s.restore(path)
+}

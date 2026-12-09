@@ -131,7 +131,7 @@ flowchart LR
 | **单全局 `busy` 锁阻塞轻交互**（`macos/WorkspaceModel.swift`） | 执行慢操作（`sync auto`、`agent.open`、`catalog.scan`）时全局 `busy = true`，连勾选一条本地待办或敲字提交想法都被锁死 | 拆分为 `syncing`（后台同步指示）与 `mutating`（本地快速写），后台同步不阻断本地捕捉与勾选 | Phase A |
 | **双端 UI 职责边界模糊**（`TrayViews.swift` vs `ui/app.js`） | 同样的新功能（如体验入口、关联文档、PR 评审）要在 Swift 和 JS 写两遍，长期维护成本翻倍 | 确立清晰边界：**原生 SwiftUI 管高频列表、捕捉、导航、角标与通知；嵌入式 WebView 管富 Markdown、Mermaid、PR 评审与复杂表单** | Phase A 确立 |
 | **目录配置变更不热更新**（`catalog.json` → `model.catalog`） | 新增/编辑 `catalog.json` 文档后，`WorkDeck.app` 需重启或手动扫描才能看到新文档 | `⌘R` 或轮询检测到 `catalog.json` mtime 变化时自动触发轻量 `catalog` 刷新 | Phase B |
-| **根目录散落 21 个 Go 源文件**（根目录平铺 `*.go`） | 随着 MCP、依赖图、读缓存等模块增长，根目录越来越拥挤、包边界不清晰，不利于长期维护与单测隔离 | 在独立 PR（`chore/go-layout`）中重构为标准 Go 分层目录：根目录仅保留 `embed.go`（满足 `//go:embed` 不能跨父目录限制），入口迁至 `cmd/workdeck/`，业务拆入 `internal/{store,workflow,catalog,server}`，同步更新 `Makefile`、`scripts/build.sh` 与 CI | Phase B（独立 PR） |
+| **根目录散落 20 个 Go 源文件**（根目录平铺 `*.go`） | 随着 MCP、依赖图、读缓存等模块增长，根目录越来越拥挤、包边界不清晰，不利于长期维护与单测隔离 | **已完成（`chore/go-layout`）**：重构为标准 Go 分层目录，根目录仅保留 22 行 `embed.go`（集中导出 5 处 `//go:embed` 资源），入口迁至 `cmd/workdeck/`，内部按单向 DAG 拆分为 `internal/{cli,server,mcp,workspace}`，并同步更新 `Makefile`、`scripts/build.sh`、`scripts/package-npm.sh` 与 CI | 已完成（`chore/go-layout`） |
 
 ### 5.3 性能细节
 

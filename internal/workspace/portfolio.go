@@ -1,8 +1,7 @@
-package main
+package workspace
 
 import (
 	"bufio"
-	_ "embed"
 	"html"
 	"os"
 	"path/filepath"
@@ -10,9 +9,6 @@ import (
 	"sort"
 	"strings"
 )
-
-//go:embed BLUEPRINT.md
-var workdeckBlueprint string
 
 const blueprintPath = "WorkDeck/BLUEPRINT.md"
 

@@ -7,7 +7,7 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/WorkDeck.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 export MACOSX_DEPLOYMENT_TARGET=13.0
-go build -trimpath -o build/workdeck .
+go build -trimpath -o build/workdeck ./cmd/workdeck
 cp build/workdeck "$app/Contents/MacOS/workdeck-cli"
 swift build -c release --product WorkDeck --disable-automatic-resolution
 swift_bin=$(swift build -c release --show-bin-path)

@@ -1,7 +1,6 @@
-package main
+package cli
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,10 +8,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-)
 
-//go:embed VERSION
-var releaseVersion string
+	workdeck "workdeck.local/workdeck"
+	"workdeck.local/workdeck/internal/mcp"
+	"workdeck.local/workdeck/internal/server"
+	"workdeck.local/workdeck/internal/workspace"
+)
 
 const usage = `WorkDeck · 人与 Agent 的共享工作区
 workdeck init | brief | catalog | catalog.scan | list [--state ready] | show ID | search 词
@@ -39,22 +40,17 @@ workdeck serve [--open] | open | mcp [--http 127.0.0.1:8787] [--token SECRET]
 环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_MCP_TOKEN
 查询与写入默认输出 JSON。inbox prompt 默认输出可复制的纯文本。`
 
-func main() {
-	if e := entry(os.Args[1:]); e != nil {
-		fmt.Fprintln(os.Stderr, e)
-		os.Exit(1)
-	}
-}
-func entry(args []string) error {
+// Run parses CLI arguments and executes the requested WorkDeck command.
+func Run(args []string) error {
 	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		fmt.Print(releaseVersion)
+		fmt.Print(workdeck.Version)
 		return nil
 	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		fmt.Println(usage)
 		return nil
 	}
-	in := Input{}
+	in := workspace.Input{}
 	dir := os.Getenv("WORKDECK_HOME")
 	root := os.Getenv("WORKDECK_CATALOG")
 	var pos []string
@@ -69,7 +65,7 @@ func entry(args []string) error {
 		}
 		switch k {
 		case "--review", "--no-review":
-			in.reviewSet = true
+			in.ReviewSet = true
 			in.Review = k == "--review"
 			continue
 		case "--idle":
@@ -111,7 +107,7 @@ func entry(args []string) error {
 			in.Criteria = append(in.Criteria, v)
 		case "--assignee":
 			in.Assignee = v
-			in.assignSet = true
+			in.AssignSet = true
 		case "--actor", "--agent":
 			in.Actor = v
 		case "--note":
@@ -166,7 +162,7 @@ func entry(args []string) error {
 		}
 	}
 	if file != "" {
-		if e := validateLocation(file); e != nil {
+		if e := workspace.ValidateLocation(file); e != nil {
 			return e
 		}
 		b, e := os.ReadFile(file)
@@ -193,7 +189,7 @@ func entry(args []string) error {
 		root, dir = in.Path, ""
 	}
 	explicitCatalog := root != ""
-	location, e := resolveLocation(root, dir)
+	location, e := workspace.ResolveLocation(root, dir)
 	if e != nil {
 		return e
 	}
@@ -206,11 +202,11 @@ func entry(args []string) error {
 		return errors.New("扫描独立数据目录时请用 --catalog-root 指定要扫描的工作区")
 	}
 	prepare := func() error {
-		if err := location.prepare(); err != nil {
+		if err := location.Prepare(); err != nil {
 			return err
 		}
 		if scanOnInit {
-			return location.initializeCatalog()
+			return location.InitializeCatalog()
 		}
 		return nil
 	}
@@ -218,14 +214,14 @@ func entry(args []string) error {
 		if e := prepare(); e != nil {
 			return e
 		}
-		if e := os.MkdirAll(preferencesDir(), 0700); e != nil {
+		if e := os.MkdirAll(workspace.PreferencesDir(), 0700); e != nil {
 			return e
 		}
 		b, e := json.Marshal(location.Root)
 		if e != nil {
 			return e
 		}
-		if e := atomicWrite(preferencesDir(), "root.json", b); e != nil {
+		if e := workspace.AtomicWrite(workspace.PreferencesDir(), "root.json", b); e != nil {
 			return e
 		}
 		return json.NewEncoder(os.Stdout).Encode(location)
@@ -235,25 +231,25 @@ func entry(args []string) error {
 			return e
 		}
 		if in.Action == "serve" || in.Action == "open" {
-			return serve(dir, root, parent, openBrowser || in.Action == "open")
+			return server.Serve(dir, root, parent, openBrowser || in.Action == "open")
 		}
 		fmt.Printf("WorkDeck · %s\n", dir)
 		return nil
 	}
 	if in.Action == "mcp" {
-		return serveMCP(dir, root, mcpHTTP, mcpToken)
+		return mcp.Serve(dir, root, mcpHTTP, mcpToken)
 	}
 	var out any
 	switch in.Action {
 	case "export", "import":
-		out, e = withStore(dir, func(s *Store) (any, error) {
+		out, e = workspace.WithStore(dir, func(s *workspace.Store) (any, error) {
 			if in.Action == "export" {
-				return s.export(in.Path)
+				return s.Export(in.Path)
 			}
-			return s.restore(in.Path)
+			return s.Restore(in.Path)
 		})
 	default:
-		out, e = dispatch(dir, root, in)
+		out, e = workspace.Dispatch(dir, root, in)
 	}
 	if e != nil {
 		return e
@@ -265,42 +261,4 @@ func entry(args []string) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
-}
-func dispatch(dir, root string, in Input) (any, error) {
-	l := Location{root, dir}
-	switch in.Action {
-	case "sync":
-		return withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, in.State) })
-	case "workflow":
-		return agentWorkflow, nil
-	case "skills.show":
-		return skillText(in.Title)
-	case "agent.pollPrompt":
-		return pollPrompt(dir, root, in.Actor)
-	case "skills.status":
-		return skillStatus(dir), nil
-	case "skills.install":
-		return installSkill(dir, in.Title)
-	case "agent.draft", "agent.open":
-		return openHandoff(dir, root, in)
-	case "models", "suggest":
-		return localModel(dir, in, ollama)
-	case "catalog":
-		return l.catalog(), nil
-	case "catalog.scan":
-		return withStore(dir, func(_ *Store) (any, error) { return l.scanCatalog() })
-	case "resource":
-		return l.resource(in.Path)
-	case "repo.status", "open.repo", "open.guide":
-		return l.catalogAction(in.Path, in.Action)
-	case "activity":
-		return l.activity(in.Path)
-	case "doc.pr.comments":
-		return l.docPRComments(in.Path)
-	case "doc.pr.comment":
-		return l.docPRComment(in.Path, in.Note, in.ID)
-	case "doc.pr.resolve":
-		return l.docPRResolve(in.Path, in.ID, in.State)
-	}
-	return withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 }

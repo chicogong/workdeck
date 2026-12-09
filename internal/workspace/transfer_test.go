@@ -1,4 +1,4 @@
-package main
+package workspace
 
 import (
 	"os"
@@ -64,14 +64,14 @@ func TestGitSyncAutoProtocolOnlyAndRebasePush(t *testing.T) {
 	}
 
 	// Add a TODO in localA and an IDEA in localB concurrently.
-	if _, err := dispatch(localA, localA, Input{
+	if _, err := Dispatch(localA, localA, Input{
 		Action:   "todo.add",
 		Actor:    "gemini",
 		Proposal: Proposal{Title: "A-side todo", Body: "test auto sync", Priority: "P1", Product: "workdeck"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := dispatch(localB, localB, Input{
+	if _, err := Dispatch(localB, localB, Input{
 		Action:   "inbox.add",
 		Actor:    "github-issue",
 		Proposal: Proposal{Title: "B-side idea", Body: "remote concurrent idea"},
@@ -122,7 +122,7 @@ func TestGitSyncAutoConflictAbortsCleanly(t *testing.T) {
 	_, localA, localB := setupGitSyncPair(t)
 
 	// Create a shared TODO on localA and push it, then pull into localB.
-	recAny, err := dispatch(localA, localA, Input{
+	recAny, err := Dispatch(localA, localA, Input{
 		Action:   "todo.add",
 		Actor:    "human",
 		Proposal: Proposal{Title: "Shared todo", Body: "original body"},
@@ -187,7 +187,7 @@ func TestGitSyncAutoSkipsPrePushHookAndPreservesUnrelatedStagedFile(t *testing.T
 	}
 	runGitTest(t, localA, "add", "README.md")
 
-	if _, err := dispatch(localA, localA, Input{
+	if _, err := Dispatch(localA, localA, Input{
 		Action:   "todo.add",
 		Actor:    "gemini",
 		Proposal: Proposal{Title: "Hook-safe todo", Body: "verify no deadlock"},
@@ -195,7 +195,7 @@ func TestGitSyncAutoSkipsPrePushHookAndPreservesUnrelatedStagedFile(t *testing.T
 		t.Fatal(err)
 	}
 
-	if _, err := dispatch(localA, localA, Input{Action: "sync", State: "auto"}); err != nil {
+	if _, err := Dispatch(localA, localA, Input{Action: "sync", State: "auto"}); err != nil {
 		t.Fatalf("sync auto with pre-push hook failed: %v", err)
 	}
 

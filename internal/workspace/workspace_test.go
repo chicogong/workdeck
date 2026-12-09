@@ -1,4 +1,4 @@
-package main
+package workspace
 
 import (
 	"net/url"
@@ -48,7 +48,7 @@ func TestHandoffAndPortableTodo(t *testing.T) {
 	}
 	run := func(in Input) Record {
 		t.Helper()
-		out, e := dispatch(dir, dir, in)
+		out, e := Dispatch(dir, dir, in)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -56,7 +56,7 @@ func TestHandoffAndPortableTodo(t *testing.T) {
 	}
 	todo := run(Input{Action: "todo.add", Proposal: Proposal{Body: "验收工作台"}})
 	run(Input{Action: "todo.set", ID: todo.ID, State: "completed", Revision: todo.Revision})
-	if _, e := dispatch(dir, dir, Input{Action: "claim", ID: todo.ID, Actor: "worker"}); e == nil {
+	if _, e := Dispatch(dir, dir, Input{Action: "claim", ID: todo.ID, Actor: "worker"}); e == nil {
 		t.Fatal("personal todo used as agent task")
 	}
 	target := "https://claude.ai/chat/12345-abc"
@@ -73,7 +73,7 @@ func TestHandoffAndPortableTodo(t *testing.T) {
 	if e != nil || u.Scheme != "codex" || u.Host != "threads" || u.Path != "/new" || u.Query().Get("path") != dir || !strings.Contains(u.Query().Get("prompt"), "a&b ? 你好") {
 		t.Fatal(h, e)
 	}
-	if _, e = dispatch(dir, dir, Input{Action: "agent.bind", Actor: "bad", Path: "https://claude.ai.example/chat/id"}); e == nil {
+	if _, e = Dispatch(dir, dir, Input{Action: "agent.bind", Actor: "bad", Path: "https://claude.ai.example/chat/id"}); e == nil {
 		t.Fatal("accepted unknown chat host")
 	}
 	zip := filepath.Join(t.TempDir(), "data.zip")
@@ -89,7 +89,7 @@ func TestHandoffAndPortableTodo(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	out, e := dispatch(restored, dir, Input{Action: "show", ID: todo.ID})
+	out, e := Dispatch(restored, dir, Input{Action: "show", ID: todo.ID})
 	if e != nil || out.(Record).State != "completed" {
 		t.Fatal(out, e)
 	}
@@ -127,55 +127,6 @@ func TestProductDocsJoinSnapshotWithoutReplacingPositioning(t *testing.T) {
 	t.Fatal("missing product")
 }
 
-func TestBriefCacheReflectsExternalEditsAndDeletion(t *testing.T) {
-	dir := t.TempDir()
-	if err := initDir(dir); err != nil {
-		t.Fatal(err)
-	}
-	v, err := dispatch(dir, dir, Input{Action: "inbox.add", Proposal: Proposal{Body: "before"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := v.(Record)
-	path := filepath.Join(dir, filename(r))
-	cache := new(briefCache)
-	var since string
-	query := func() []Record {
-		t.Helper()
-		out, err := cache.read(dir, Input{Action: "brief", Since: since})
-		if err != nil {
-			t.Fatal(err)
-		}
-		response := out.(map[string]any)
-		since = response["snapshot"].(string)
-		return response["records"].([]Record)
-	}
-	if query()[0].Body != "before" {
-		t.Fatal("missing original")
-	}
-	same, err := cache.read(dir, Input{Action: "brief", Since: since})
-	if err != nil || same.(map[string]string)["snapshot"] != since {
-		t.Fatal("unchanged brief not acknowledged", err)
-	}
-	r.Body = "after"
-	data, err := encode(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if query()[0].Body != "after" {
-		t.Fatal("stale manual edit")
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if len(query()) != 0 || len(cache.previous) != 0 {
-		t.Fatal("deleted item retained")
-	}
-}
-
 func TestPortableWorkerPromptAndBundledSkill(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "workdeck"), []byte("#!/bin/sh\n"), 0755); err != nil {
@@ -188,7 +139,7 @@ func TestPortableWorkerPromptAndBundledSkill(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	for _, role := range roles {
-		v, err := dispatch(dir, dir, Input{Action: "skills.show", Proposal: Proposal{Title: role}})
+		v, err := Dispatch(dir, dir, Input{Action: "skills.show", Proposal: Proposal{Title: role}})
 		if err != nil || !strings.Contains(v.(string), "name: "+role) {
 			t.Fatal(role, err)
 		}

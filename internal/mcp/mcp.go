@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"bufio"
@@ -13,6 +13,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	workdeck "workdeck.local/workdeck"
+	"workdeck.local/workdeck/internal/workspace"
 )
 
 const mcpProtocolVersion = "2025-03-26"
@@ -178,7 +181,7 @@ func (m *mcpServer) handle(req mcpRequest) *mcpResponse {
 				},
 				"serverInfo": map[string]any{
 					"name":    "workdeck",
-					"version": strings.TrimSpace(releaseVersion),
+					"version": strings.TrimSpace(workdeck.Version),
 				},
 			},
 		}
@@ -249,13 +252,13 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 			return nil, fmt.Errorf("参数格式无效: %w", err)
 		}
 	}
-	in := Input{
+	in := workspace.Input{
 		ID:       args.ID,
 		Actor:    args.Actor,
 		State:    args.State,
 		Query:    args.Query,
 		Revision: args.Revision,
-		Proposal: Proposal{
+		Proposal: workspace.Proposal{
 			Title:    args.Title,
 			Body:     args.Body,
 			Product:  args.Product,
@@ -281,10 +284,11 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}
-	return dispatch(m.dir, m.root, in)
+	return workspace.Dispatch(m.dir, m.root, in)
 }
 
-func serveMCP(dir, root, httpAddr, token string) error {
+// Serve runs the WorkDeck MCP server over stdio or Streamable HTTP.
+func Serve(dir, root, httpAddr, token string) error {
 	m := &mcpServer{dir: dir, root: root}
 	if httpAddr != "" {
 		return m.serveHTTP(httpAddr, token)

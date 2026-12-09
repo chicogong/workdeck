@@ -28,7 +28,7 @@ fs.writeFileSync(process.argv[2] + "/package.json", JSON.stringify(manifest, nul
 JS
 for platform in darwin linux; do
   for arch in arm64 amd64; do
-    GOOS="$platform" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$stage/bin/workdeck-$platform-$arch" .
+    GOOS="$platform" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$stage/bin/workdeck-$platform-$arch" ./cmd/workdeck
   done
 done
 (cd "$stage" && npm pack --ignore-scripts --pack-destination "$dest" --silent)
