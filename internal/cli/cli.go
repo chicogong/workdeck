@@ -105,6 +105,11 @@ func Run(args []string) error {
 			in.Doc = v
 		case "--criterion":
 			in.Criteria = append(in.Criteria, v)
+		case "--depends-on":
+			in.DependsOnSet = true
+			if strings.TrimSpace(v) != "" {
+				in.DependsOn = append(in.DependsOn, v)
+			}
 		case "--assignee":
 			in.Assignee = v
 			in.AssignSet = true

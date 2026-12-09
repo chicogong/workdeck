@@ -67,6 +67,7 @@ let records = [],
   selection = null,
   catalogQuery = "",
   snapshot = "",
+  lastCatalogStamp = null,
   loadSequence = 0;
 let submitEditor = null,
   toastTimer = 0;
@@ -156,6 +157,16 @@ async function refresh(force = false) {
   if (n !== loadSequence || !data.records) return;
   snapshot = data.snapshot;
   records = data.records;
+  if (typeof data.catalogStamp === "string") {
+    const changed = lastCatalogStamp !== null && lastCatalogStamp !== data.catalogStamp;
+    lastCatalogStamp = data.catalogStamp;
+    if (changed) {
+      api("catalog").then((c) => {
+        catalog = c;
+        render();
+      }).catch(() => {});
+    }
+  }
   render();
   if (current && !detail.hidden && editor.hidden) {
     const rec = records.find((x) => x.id === current);
@@ -372,6 +383,17 @@ function recordDetail(id) {
       exp +
       markdownSection("任务要求", r.body) +
       (r.doc && !docInExp ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "");
+    if (r.depends_on?.length) {
+      const depItems = r.depends_on
+        .map((depId) => {
+          const pre = records.find((y) => y.id === depId);
+          if (!pre) return `<span class="pill blocked">${esc(depId)} · 前置缺失</span>`;
+          const badge = pre.state === "done" ? "done" : "review";
+          return `<button type="button" class="chip" data-act="show" data-arg="${esc(pre.id)}">${esc(pre.title)} <span class="pill ${badge}">${esc(states[pre.state] || pre.state)}</span></button>`;
+        })
+        .join("");
+      body += `<div class="section"><h3>前置依赖</h3><div class="actions">${depItems}</div></div>`;
+    }
     if (r.source?.length || r.target)
       body += `<div class="actions">${[...(r.source || []), ...(r.target ? [r.target] : [])].map((x) => btn(records.find((y) => y.id === x)?.title || x, "show", x, "chip")).join("")}</div>`;
     body +=

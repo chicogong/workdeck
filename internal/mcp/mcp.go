@@ -155,6 +155,111 @@ func mcpTools() []mcpTool {
 				},
 			},
 		},
+		{
+			Name:        "workdeck_add_task",
+			Description: "Create a new WorkDeck agent task in backlog state (never auto-ready) with at least one verifiable criterion and optional depends_on task IDs.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"title", "body", "criteria"},
+				"properties": map[string]any{
+					"title":      map[string]any{"type": "string", "description": "Single-line task title (1-200 chars)."},
+					"body":       map[string]any{"type": "string", "description": "Task requirements, scope, and constraints."},
+					"criteria":   map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string"}, "description": "At least one verifiable acceptance criterion."},
+					"priority":   prioritySchema,
+					"product":    map[string]any{"type": "string", "description": "Related product or repository name."},
+					"doc":        map[string]any{"type": "string", "description": "Optional workspace-relative Markdown doc path."},
+					"review":     map[string]any{"type": "boolean", "description": "Require plan review before implementation."},
+					"assignee":   map[string]any{"type": "string", "description": "Optional preferred worker actor name."},
+					"depends_on": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional prerequisite TASK-* IDs that must reach done before this task can be claimed."},
+					"actor":      map[string]any{"type": "string", "description": "Creator actor identifier (defaults to human)."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_next",
+			Description: "List claimable ready tasks for an agent actor, automatically excluding tasks whose depends_on prerequisites are not yet done.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"actor"},
+				"properties": map[string]any{
+					"actor":   map[string]any{"type": "string", "description": "Worker agent identifier."},
+					"idle":    map[string]any{"type": "boolean", "description": "Include P4 backlog-priority ready tasks when idle."},
+					"product": map[string]any{"type": "string", "description": "Optional product filter."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_claim",
+			Description: "Atomically claim a ready task for execution (enforcing depends_on completion and assignee/exclude rules).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "actor"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Worker agent identifier."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_plan",
+			Description: "Submit an implementation plan for a claimed task requiring plan review, moving it to review state.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "actor", "note"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Current owner agent identifier."},
+					"note":     map[string]any{"type": "string", "description": "Detailed implementation plan."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_check",
+			Description: "Mark a 1-based acceptance criterion item as verified on a claimed task before calling workdeck_report.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "index", "actor"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"index":    map[string]any{"type": "integer", "minimum": 1, "description": "1-based criterion index to mark checked."},
+					"actor":    map[string]any{"type": "string", "description": "Current owner agent identifier."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_report",
+			Description: "Deliver a claimed task for independent verification with result summary, verification evidence, and reproduction/experience steps.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "actor", "note", "evidence", "steps"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Current owner agent identifier."},
+					"note":     map[string]any{"type": "string", "description": "Delivery result summary."},
+					"evidence": map[string]any{"type": "string", "description": "Concrete test/command verification evidence."},
+					"steps":    map[string]any{"type": "string", "description": "Step-by-step experience/verification instructions (include PR/preview URLs or workspace paths)."},
+					"issues":   map[string]any{"type": "string", "description": "Optional known limitations or follow-up issues."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_block",
+			Description: "Mark a claimed task as blocked with a clear blocker reason.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "actor", "note"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Current owner agent identifier."},
+					"note":     map[string]any{"type": "string", "description": "Concrete reason the task is blocked."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
 	}
 }
 
@@ -236,16 +341,26 @@ func (m *mcpServer) handle(req mcpRequest) *mcpResponse {
 
 func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) {
 	var args struct {
-		ID       string `json:"id"`
-		Title    string `json:"title"`
-		Body     string `json:"body"`
-		Product  string `json:"product"`
-		Priority string `json:"priority"`
-		Doc      string `json:"doc"`
-		Actor    string `json:"actor"`
-		State    string `json:"state"`
-		Query    string `json:"query"`
-		Revision int    `json:"revision"`
+		ID        string   `json:"id"`
+		Title     string   `json:"title"`
+		Body      string   `json:"body"`
+		Product   string   `json:"product"`
+		Priority  string   `json:"priority"`
+		Doc       string   `json:"doc"`
+		Criteria  []string `json:"criteria"`
+		Review    bool     `json:"review"`
+		Assignee  string   `json:"assignee"`
+		DependsOn []string `json:"depends_on"`
+		Actor     string   `json:"actor"`
+		State     string   `json:"state"`
+		Query     string   `json:"query"`
+		Note      string   `json:"note"`
+		Evidence  string   `json:"evidence"`
+		Steps     string   `json:"steps"`
+		Issues    string   `json:"issues"`
+		Idle      bool     `json:"idle"`
+		Index     int      `json:"index"`
+		Revision  int      `json:"revision"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -257,13 +372,23 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Actor:    args.Actor,
 		State:    args.State,
 		Query:    args.Query,
+		Note:     args.Note,
+		Evidence: args.Evidence,
+		Steps:    args.Steps,
+		Issues:   args.Issues,
+		Idle:     args.Idle,
+		Index:    args.Index,
 		Revision: args.Revision,
 		Proposal: workspace.Proposal{
-			Title:    args.Title,
-			Body:     args.Body,
-			Product:  args.Product,
-			Priority: args.Priority,
-			Doc:      args.Doc,
+			Title:     args.Title,
+			Body:      args.Body,
+			Product:   args.Product,
+			Priority:  args.Priority,
+			Doc:       args.Doc,
+			Criteria:  args.Criteria,
+			Review:    args.Review,
+			Assignee:  args.Assignee,
+			DependsOn: args.DependsOn,
 		},
 	}
 	switch name {
@@ -281,6 +406,20 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "inbox.add"
 	case "workdeck_set_todo":
 		in.Action = "todo.set"
+	case "workdeck_add_task":
+		in.Action = "add"
+	case "workdeck_next":
+		in.Action = "next"
+	case "workdeck_claim":
+		in.Action = "claim"
+	case "workdeck_plan":
+		in.Action = "plan"
+	case "workdeck_check":
+		in.Action = "check"
+	case "workdeck_report":
+		in.Action = "report"
+	case "workdeck_block":
+		in.Action = "block"
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}

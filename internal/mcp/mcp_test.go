@@ -40,8 +40,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 7 {
-		t.Fatalf("unexpected tools/list response: %s", lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 14 {
+		t.Fatalf("unexpected tools/list response (want 14 tools): %s", lines[1])
 	}
 
 	var addResp struct {
@@ -163,5 +163,114 @@ func TestTodoDocFieldAndSingleLineTitle(t *testing.T) {
 		Proposal: workspace.Proposal{Body: "bad doc", Doc: "../secret.md"},
 	}); err == nil {
 		t.Fatal("expected parent traversal doc path to be rejected")
+	}
+}
+
+func TestMCPFullTaskLifecycleAndDependsOn(t *testing.T) {
+	dir := t.TempDir()
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	m := &mcpServer{dir: dir, root: dir}
+	call := func(name string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return m.callTool(name, raw)
+	}
+
+	// 1. workdeck_add_task requires >= 1 criterion and defaults to backlog.
+	if _, err := call("workdeck_add_task", map[string]any{"title": "缺标准", "body": "无验收项"}); err == nil {
+		t.Fatal("expected add_task without criteria to fail")
+	}
+	taskAAny, err := call("workdeck_add_task", map[string]any{
+		"title":    "基础协议",
+		"body":     "实现协议与测试",
+		"criteria": []string{"单测通过"},
+		"priority": "P1",
+		"review":   true,
+		"actor":    "coordinator",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskA := taskAAny.(workspace.Record)
+	if taskA.State != "backlog" {
+		t.Fatalf("expected backlog default state, got %s", taskA.State)
+	}
+
+	// 2. Dependent taskB must stay blocked in workdeck_next & workdeck_claim until taskA is done.
+	taskBAny, err := call("workdeck_add_task", map[string]any{
+		"title":      "下游任务",
+		"body":       "依赖基础协议",
+		"criteria":   []string{"集成通过"},
+		"depends_on": []string{taskA.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskB := taskBAny.(workspace.Record)
+
+	// Human marks both ready.
+	if _, err := workspace.Dispatch(dir, dir, workspace.Input{Action: "ready", ID: taskA.ID, Actor: "human"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workspace.Dispatch(dir, dir, workspace.Input{Action: "ready", ID: taskB.ID, Actor: "human"}); err != nil {
+		t.Fatal(err)
+	}
+
+	nextAny, err := call("workdeck_next", map[string]any{"actor": "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := nextAny.([]workspace.Record)
+	if len(next) != 1 || next[0].ID != taskA.ID {
+		t.Fatalf("expected only taskA claimable via MCP next, got %+v", next)
+	}
+	if _, err := call("workdeck_claim", map[string]any{"id": taskB.ID, "actor": "codex"}); err == nil {
+		t.Fatal("expected MCP claim of taskB before taskA done to fail")
+	}
+
+	// 3. Full lifecycle via MCP: claim -> plan -> (human approve) -> claim -> check -> report -> (human accept).
+	if _, err := call("workdeck_claim", map[string]any{"id": taskA.ID, "actor": "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call("workdeck_plan", map[string]any{"id": taskA.ID, "actor": "codex", "note": "分两步实施"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workspace.Dispatch(dir, dir, workspace.Input{Action: "approve", ID: taskA.ID, Actor: "human"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call("workdeck_claim", map[string]any{"id": taskA.ID, "actor": "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call("workdeck_check", map[string]any{"id": taskA.ID, "index": 1, "actor": "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	repAny, err := call("workdeck_report", map[string]any{
+		"id":       taskA.ID,
+		"actor":    "codex",
+		"note":     "已完成",
+		"evidence": "go test -race ./... OK",
+		"steps":    "运行 make check",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repAny.(workspace.Record).State != "verify" {
+		t.Fatalf("expected verify state, got %s", repAny.(workspace.Record).State)
+	}
+	if _, err := workspace.Dispatch(dir, dir, workspace.Input{Action: "accept", ID: taskA.ID, Actor: "human"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. taskB is now unlocked; test workdeck_claim + workdeck_block.
+	if _, err := call("workdeck_claim", map[string]any{"id": taskB.ID, "actor": "codex"}); err != nil {
+		t.Fatalf("expected taskB claimable after taskA done, got %v", err)
+	}
+	blkAny, err := call("workdeck_block", map[string]any{"id": taskB.ID, "actor": "codex", "note": "等待外部 API Key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blkAny.(workspace.Record).State != "blocked" {
+		t.Fatalf("expected blocked state, got %s", blkAny.(workspace.Record).State)
 	}
 }

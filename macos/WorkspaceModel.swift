@@ -22,9 +22,16 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     reportBy: String?
   let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
-  let repos, source: [String]?
+  let repos, source, dependsOn: [String]?
   let checks: [WorkCheck]?
   let history: [WorkEvent]?
+  enum CodingKeys: String, CodingKey {
+    case id, title, state, body, created, updated, revision, order
+    case product, priority, doc, owner, assignee, plan, report, evidence, steps, issues, planBy,
+      reportBy
+    case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history
+    case dependsOn = "depends_on"
+  }
   var isIdea: Bool { id.hasPrefix("IDEA-") }
   var isTodo: Bool { id.hasPrefix("TODO-") }
   var isTask: Bool { id.hasPrefix("TASK-") }
@@ -64,6 +71,7 @@ struct DirectoryInfo: Decodable {
 }
 struct Brief: Decodable {
   let snapshot: String
+  let catalogStamp: String?
   let records: [WorkRecord]?
 }
 struct SkillInfo: Decodable, Identifiable {
@@ -185,6 +193,7 @@ struct AgentInfo: Identifiable {
   }
   @Published var captureFocus = 0
   private var snapshot = ""
+  private var lastCatalogStamp: String?
   private var fetchSerial = 0
   private var messageSerial = 0
   init(endpoint: URL, location: WorkspaceLocation, chooseRoot: @escaping () -> Void) {
@@ -499,6 +508,15 @@ struct AgentInfo: Identifiable {
       if let updated = data.records {
         records = updated
         chooseFirst()
+      }
+      if let stamp = data.catalogStamp {
+        let changed = lastCatalogStamp != nil && lastCatalogStamp != stamp
+        lastCatalogStamp = stamp
+        if changed {
+          if let fresh = try? await api.get(DirectoryInfo.self, "catalog") {
+            catalog = fresh
+          }
+        }
       }
     } catch { if serial == fetchSerial { notify(error.localizedDescription) } }
   }

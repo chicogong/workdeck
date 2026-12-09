@@ -24,9 +24,10 @@ import (
 // Only read-only dashboard requests share decoded Markdown. Hash the bytes
 // under the store lock so external edits with unchanged timestamps are visible.
 type briefCache struct {
-	snapshot string
-	mu       sync.Mutex
-	previous map[[sha256.Size]byte]workspace.Record
+	snapshot     string
+	catalogStamp string
+	mu           sync.Mutex
+	previous     map[[sha256.Size]byte]workspace.Record
 }
 
 func (c *briefCache) read(dir string, in workspace.Input) (any, error) {
@@ -49,14 +50,16 @@ func (c *briefCache) read(dir string, in workspace.Input) (any, error) {
 		return r, nil
 	}
 	return workspace.ReadStore(dir, parse, func(s *workspace.Store) (any, error) {
-		if changed || len(current) != len(c.previous) {
+		result := s.Brief()
+		catStamp, _ := result["catalogStamp"].(string)
+		if changed || len(current) != len(c.previous) || catStamp != c.catalogStamp {
 			c.snapshot = workspace.NewID("view")
+			c.catalogStamp = catStamp
 		}
 		c.previous = current
 		if in.Since == c.snapshot {
 			return map[string]string{"snapshot": c.snapshot}, nil
 		}
-		result := s.Brief()
 		result["snapshot"] = c.snapshot
 		return result, nil
 	})
@@ -123,6 +126,7 @@ func Serve(dir, root string, parent, openBrowser bool) error {
 			_ = json.Unmarshal(b, &fields)
 			_, in.AssignSet = fields["assignee"]
 			_, in.ReviewSet = fields["review"]
+			_, in.DependsOnSet = fields["depends_on"]
 		}
 		var out any
 		if in.Action == "brief" {

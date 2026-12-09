@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -46,6 +48,7 @@ type Record struct {
 	Product          string   `json:"product,omitempty"`
 	Priority         string   `json:"priority,omitempty"`
 	Doc              string   `json:"doc,omitempty"`
+	DependsOn        []string `json:"depends_on,omitempty"`
 	Source           []string `json:"source,omitempty"`
 	Assignee         string   `json:"assignee,omitempty"`
 	Owner            string   `json:"owner,omitempty"`
@@ -341,11 +344,74 @@ type Store struct {
 	Records map[string]Record
 }
 
+type cachedRecord struct {
+	mtimeNano int64
+	size      int64
+	hash      [sha256.Size]byte
+	rec       Record
+}
+
+var (
+	recordCacheMu sync.RWMutex
+	recordCache   = map[string]cachedRecord{}
+)
+
+func cloneRecord(r Record) Record {
+	r.Repos = slices.Clone(r.Repos)
+	r.DependsOn = slices.Clone(r.DependsOn)
+	r.Source = slices.Clone(r.Source)
+	r.History = slices.Clone(r.History)
+	r.Checks = slices.Clone(r.Checks)
+	return r
+}
+
+func decodeCached(fullPath string, st os.FileInfo) (Record, error) {
+	mtimeNano := st.ModTime().UnixNano()
+	size := st.Size()
+	recordCacheMu.RLock()
+	cached, ok := recordCache[fullPath]
+	recordCacheMu.RUnlock()
+	// Git-style racy-clean guard: skip ReadFile only when mtime is >2s old so
+	// same-timestamp external overwrites are always detected via content hash.
+	if ok && cached.mtimeNano == mtimeNano && cached.size == size && time.Since(st.ModTime()) > 2*time.Second {
+		return cloneRecord(cached.rec), nil
+	}
+	b, e := os.ReadFile(fullPath)
+	if e != nil {
+		return Record{}, e
+	}
+	sum := sha256.Sum256(b)
+	if ok && cached.hash == sum {
+		if cached.mtimeNano != mtimeNano || cached.size != size {
+			recordCacheMu.Lock()
+			recordCache[fullPath] = cachedRecord{mtimeNano: mtimeNano, size: size, hash: sum, rec: cached.rec}
+			recordCacheMu.Unlock()
+		}
+		return cloneRecord(cached.rec), nil
+	}
+	r, e := decode(b)
+	if e != nil {
+		return Record{}, e
+	}
+	recordCacheMu.Lock()
+	recordCache[fullPath] = cachedRecord{mtimeNano: mtimeNano, size: size, hash: sum, rec: cloneRecord(r)}
+	recordCacheMu.Unlock()
+	return r, nil
+}
+
 func withStore(dir string, f func(*Store) (any, error)) (any, error) {
-	return readStore(dir, decode, f)
+	return loadStore(dir, true, nil, f)
+}
+
+func readOnlyStore(dir string, f func(*Store) (any, error)) (any, error) {
+	return loadStore(dir, false, nil, f)
 }
 
 func readStore(dir string, parse func([]byte) (Record, error), f func(*Store) (any, error)) (any, error) {
+	return loadStore(dir, false, parse, f)
+}
+
+func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f func(*Store) (any, error)) (any, error) {
 	if e := validateDataDir(dir); e != nil {
 		return nil, e
 	}
@@ -362,27 +428,55 @@ func readStore(dir string, parse func([]byte) (Record, error), f func(*Store) (a
 		return nil, e
 	}
 	defer fd.Close()
-	if e = syscall.Flock(int(fd.Fd()), syscall.LOCK_EX); e != nil {
+	lockMode := syscall.LOCK_SH
+	if exclusive {
+		lockMode = syscall.LOCK_EX
+	}
+	if e = syscall.Flock(int(fd.Fd()), lockMode); e != nil {
 		return nil, e
 	}
 	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
 	s := &Store{dir, map[string]Record{}}
-	for _, d := range []string{"inbox", "tasks", "catalog", "todos"} {
-		p := filepath.Join(dir, d)
-		st, e := os.Lstat(p)
-		if os.IsNotExist(e) {
-			e = os.Mkdir(p, 0700)
-		} else if e == nil && !st.IsDir() {
-			return nil, fmt.Errorf("工作区子目录无效 %s", d)
+	subdirs := []string{"inbox", "tasks", "catalog", "todos"}
+	needsWrite := exclusive
+	if !needsWrite {
+		// Upgrade to LOCK_EX if any managed subdir is missing or a crash journal exists.
+		if _, je := os.Lstat(filepath.Join(dir, journal)); !os.IsNotExist(je) {
+			needsWrite = true
 		}
-		if e != nil {
+		if !needsWrite {
+			for _, d := range subdirs {
+				if st, de := os.Lstat(filepath.Join(dir, d)); de != nil || !st.IsDir() {
+					needsWrite = true
+					break
+				}
+			}
+		}
+		if needsWrite {
+			if e = syscall.Flock(int(fd.Fd()), syscall.LOCK_EX); e != nil {
+				return nil, e
+			}
+		}
+	}
+	if needsWrite {
+		for _, d := range subdirs {
+			p := filepath.Join(dir, d)
+			st, e := os.Lstat(p)
+			if os.IsNotExist(e) {
+				e = os.Mkdir(p, 0700)
+			} else if e == nil && !st.IsDir() {
+				return nil, fmt.Errorf("工作区子目录无效 %s", d)
+			}
+			if e != nil {
+				return nil, e
+			}
+		}
+		if e = s.recover(); e != nil {
 			return nil, e
 		}
 	}
-	if e = s.recover(); e != nil {
-		return nil, e
-	}
-	for _, d := range []string{"inbox", "tasks", "catalog", "todos"} {
+	seenPaths := map[string]bool{}
+	for _, d := range subdirs {
 		entries, e := os.ReadDir(filepath.Join(dir, d))
 		if e != nil {
 			return nil, e
@@ -392,14 +486,25 @@ func readStore(dir string, parse func([]byte) (Record, error), f func(*Store) (a
 				continue
 			}
 			p := filepath.Join(d, x.Name())
-			if e = regular(dir, p); e != nil {
-				return nil, e
-			}
-			b, e := os.ReadFile(filepath.Join(dir, p))
+			fullPath := filepath.Join(dir, p)
+			seenPaths[fullPath] = true
+			st, e := os.Lstat(fullPath)
 			if e != nil {
 				return nil, e
 			}
-			r, e := parse(b)
+			if !st.Mode().IsRegular() {
+				return nil, fmt.Errorf("工作区文件类型无效 %s", p)
+			}
+			var r Record
+			if parse != nil {
+				b, e := os.ReadFile(fullPath)
+				if e != nil {
+					return nil, e
+				}
+				r, e = parse(b)
+			} else {
+				r, e = decodeCached(fullPath, st)
+			}
 			if e != nil {
 				return nil, fmt.Errorf("%s: %w", p, e)
 			}
@@ -408,6 +513,16 @@ func readStore(dir string, parse func([]byte) (Record, error), f func(*Store) (a
 			}
 			s.Records[r.ID] = r
 		}
+	}
+	if parse == nil {
+		prefix := filepath.Clean(dir) + string(os.PathSeparator)
+		recordCacheMu.Lock()
+		for k := range recordCache {
+			if strings.HasPrefix(k, prefix) && !seenPaths[k] {
+				delete(recordCache, k)
+			}
+		}
+		recordCacheMu.Unlock()
 	}
 	return f(s)
 }

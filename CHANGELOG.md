@@ -5,6 +5,11 @@
 ## [Unreleased]
 
 ### Added
+- **V2 Phase B 多 Agent 协议底座、依赖图与性能升级**：
+  - `workdeck mcp` 新增 7 个全生命周期任务工具（`workdeck_add_task` 默认落入 `backlog` 且强制 ≥1 条验收标准、`workdeck_next`、`workdeck_claim`、`workdeck_plan`、`workdeck_check`、`workdeck_report`、`workdeck_block`），覆盖从派单到交付的完整 MCP 闭环。
+  - `TASK-*` 新增纯 Markdown `depends_on` 依赖字段（Go/CLI/MCP/Swift/Web 双端同步）：支持 DFS 循环依赖与自依赖拦截、`next`/`poll`/`claim` 双重前置完成门控、悬空 ID 容错加载，并在桌面端与网页端展示依赖状态与一键跳转。
+  - `store.go` 只读操作降级为 `LOCK_SH` 共享锁并引入 Git 风格 racy-clean `(path, mtime, size, hash)` 读缓存；`brief` 携带 `catalogStamp` 支持 `.workdeck/catalog.json` 热更新。
+  - 独立浏览器工作台支持 `@media (prefers-color-scheme: dark)` 暗色模式（含 Mermaid 图与体验入口适配）。
 - **V2 Phase A 验收闭环与原生体验增强**：
   - 交付详情「一键直达体验入口」（网页端与 macOS 原生端同步支持）：自动提取并清洗 GitHub PR、在线/本机预览（标注端口）、工作区 `.md` 文档与本地路径，按优先级排序并上限展示 4 项。
   - macOS 原生待验收/待评审/受阻通知（点击直达目标记录）、零权限 Dock 红色角标（实时显示 `verify + review` 待确认数）以及前台 3 秒 / 后台 15 秒双速轮询。

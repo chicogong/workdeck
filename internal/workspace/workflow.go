@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -15,31 +16,33 @@ import (
 )
 
 type Proposal struct {
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	Product  string   `json:"product"`
-	Priority string   `json:"priority"`
-	Doc      string   `json:"doc,omitempty"`
-	Criteria []string `json:"criteria"`
-	Review   bool     `json:"review"`
-	Assignee string   `json:"assignee,omitempty"`
+	Title     string   `json:"title"`
+	Body      string   `json:"body"`
+	Product   string   `json:"product"`
+	Priority  string   `json:"priority"`
+	Doc       string   `json:"doc,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"`
+	Criteria  []string `json:"criteria"`
+	Review    bool     `json:"review"`
+	Assignee  string   `json:"assignee,omitempty"`
 }
 type Pack struct {
 	Idea  string     `json:"idea"`
 	Tasks []Proposal `json:"tasks"`
 }
 type Input struct {
-	Since     string   `json:"since,omitempty"`
-	Before    string   `json:"before,omitempty"`
-	Shape     string   `json:"shape"`
-	Blueprint string   `json:"blueprint"`
-	NextStep  string   `json:"nextStep"`
-	Repos     []string `json:"repos"`
-	AssignSet bool     `json:"-"`
-	ReviewSet bool     `json:"-"`
-	Action    string   `json:"action"`
-	ID        string   `json:"id,omitempty"`
-	Actor     string   `json:"actor,omitempty"`
+	Since        string   `json:"since,omitempty"`
+	Before       string   `json:"before,omitempty"`
+	Shape        string   `json:"shape"`
+	Blueprint    string   `json:"blueprint"`
+	NextStep     string   `json:"nextStep"`
+	Repos        []string `json:"repos"`
+	AssignSet    bool     `json:"-"`
+	ReviewSet    bool     `json:"-"`
+	DependsOnSet bool     `json:"-"`
+	Action       string   `json:"action"`
+	ID           string   `json:"id,omitempty"`
+	Actor        string   `json:"actor,omitempty"`
 	Proposal
 	Pack     *Pack  `json:"pack,omitempty"`
 	Revision int    `json:"revision,omitempty"`
@@ -84,6 +87,11 @@ func normalize(p Proposal) (Proposal, error) {
 		return p, err
 	}
 	p.Doc = doc
+	deps, err := cleanDependsOn(p.DependsOn)
+	if err != nil {
+		return p, err
+	}
+	p.DependsOn = deps
 	if p.Title == "" || utf8.RuneCountInString(p.Title) > 200 || strings.ContainsAny(p.Title, "\r\n") {
 		return p, errors.New("任务标题须为 1–200 个字符的单行文字")
 	}
@@ -107,8 +115,82 @@ func normalize(p Proposal) (Proposal, error) {
 	}
 	return p, nil
 }
+func cleanDependsOn(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		dep := strings.TrimSpace(item)
+		if dep == "" {
+			continue
+		}
+		if !strings.HasPrefix(dep, "TASK-") || !idPattern.MatchString(dep) {
+			return nil, fmt.Errorf("前置依赖须为有效的 TASK 编号：%s", dep)
+		}
+		if !seen[dep] {
+			seen[dep] = true
+			out = append(out, dep)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+func (s *Store) validateDependencies(selfID string, deps []string) error {
+	if len(deps) == 0 {
+		return nil
+	}
+	for _, dep := range deps {
+		if selfID != "" && dep == selfID {
+			return errors.New("任务不能依赖自身")
+		}
+	}
+	if selfID == "" {
+		return nil
+	}
+	// DFS cycle detection: check whether selfID is reachable from any proposed dependency.
+	visited := make(map[string]bool)
+	var reachesSelf func(cur string) bool
+	reachesSelf = func(cur string) bool {
+		if cur == selfID {
+			return true
+		}
+		if visited[cur] {
+			return false
+		}
+		visited[cur] = true
+		rec, ok := s.Records[cur]
+		if !ok {
+			return false
+		}
+		for _, next := range rec.DependsOn {
+			if reachesSelf(next) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, dep := range deps {
+		if reachesSelf(dep) {
+			return errors.New("前置依赖存在循环引用")
+		}
+	}
+	return nil
+}
+func (s *Store) depsSatisfied(r Record) bool {
+	for _, dep := range r.DependsOn {
+		pre, ok := s.Records[dep]
+		if !ok || pre.State != "done" {
+			return false
+		}
+	}
+	return true
+}
 func task(p Proposal, actor string) Record {
-	r := Record{ID: id("TASK"), Title: p.Title, Body: p.Body, State: "backlog", Product: p.Product, Priority: p.Priority, Doc: p.Doc, NeedsPlan: p.Review, Assignee: p.Assignee}
+	r := Record{ID: id("TASK"), Title: p.Title, Body: p.Body, State: "backlog", Product: p.Product, Priority: p.Priority, Doc: p.Doc, DependsOn: p.DependsOn, NeedsPlan: p.Review, Assignee: p.Assignee}
 	for _, v := range p.Criteria {
 		r.Checks = append(r.Checks, Check{Text: v})
 	}
@@ -304,6 +386,9 @@ func (s *Store) run(in Input) (any, error) {
 			return nil, e
 		}
 		r := task(p, who(in.Actor))
+		if e = s.validateDependencies(r.ID, r.DependsOn); e != nil {
+			return nil, e
+		}
 		return r, s.save(r)
 	}
 	r, ok := s.Records[in.ID]
@@ -377,7 +462,7 @@ func (s *Store) run(in Input) (any, error) {
 		for _, c := range r.Checks {
 			criteria = append(criteria, c.Text)
 		}
-		p := Proposal{Title: r.Title, Body: r.Body, Product: r.Product, Priority: r.Priority, Doc: r.Doc, Criteria: criteria, Review: r.NeedsPlan, Assignee: r.Assignee}
+		p := Proposal{Title: r.Title, Body: r.Body, Product: r.Product, Priority: r.Priority, Doc: r.Doc, DependsOn: r.DependsOn, Criteria: criteria, Review: r.NeedsPlan, Assignee: r.Assignee}
 		if in.Title != "" {
 			p.Title = in.Title
 		}
@@ -393,6 +478,9 @@ func (s *Store) run(in Input) (any, error) {
 		if in.Doc != "" {
 			p.Doc = in.Doc
 		}
+		if in.DependsOnSet || in.DependsOn != nil {
+			p.DependsOn = in.DependsOn
+		}
 		if in.Criteria != nil {
 			p.Criteria = in.Criteria
 		}
@@ -404,6 +492,9 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		p, e = normalize(p)
 		if e != nil {
+			return nil, e
+		}
+		if e = s.validateDependencies(r.ID, p.DependsOn); e != nil {
 			return nil, e
 		}
 		if p.Title != r.Title || p.Body != r.Body || p.Product != r.Product || !slices.Equal(criteria, p.Criteria) || p.Review != r.NeedsPlan {
@@ -418,6 +509,7 @@ func (s *Store) run(in Input) (any, error) {
 		r.Product = p.Product
 		r.Priority = p.Priority
 		r.Doc = p.Doc
+		r.DependsOn = p.DependsOn
 		r.Assignee = p.Assignee
 		r.NeedsPlan = p.Review
 	case "ready":
@@ -432,6 +524,9 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		if !eligible(r, in.Actor) {
 			return nil, errors.New("此任务与领取人不匹配")
+		}
+		if !s.depsSatisfied(r) {
+			return nil, errors.New("前置依赖任务尚未全部验收完成")
 		}
 		r.take(in.Actor)
 	case "reclaim":
@@ -589,7 +684,7 @@ func (r *Record) take(actor string) {
 func (s *Store) queue(in Input) []Record {
 	out := []Record{}
 	for _, r := range s.Records {
-		if r.State == "ready" && eligible(r, in.Actor) && (in.Idle || r.Priority != "P4") &&
+		if r.State == "ready" && eligible(r, in.Actor) && s.depsSatisfied(r) && (in.Idle || r.Priority != "P4") &&
 			(in.Product == "" || strings.EqualFold(r.Product, in.Product)) && (in.State == "" || in.State == r.State) {
 			out = append(out, r)
 		}
@@ -607,11 +702,25 @@ func (s *Store) queue(in Input) []Record {
 	return out
 }
 
+func catalogStamp(dir string) string {
+	st, err := os.Stat(filepath.Join(dir, "catalog.json"))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", st.ModTime().UnixNano(), st.Size())
+}
+
 func (s *Store) brief() map[string]any {
 	records := s.list()
 	counts := map[string]int{}
 	for _, r := range records {
 		counts[r.State]++
 	}
-	return map[string]any{"counts": counts, "records": records, "workspace": s.Dir, "version": strings.TrimSpace(workdeck.Version)}
+	return map[string]any{
+		"counts":       counts,
+		"records":      records,
+		"workspace":    s.Dir,
+		"version":      strings.TrimSpace(workdeck.Version),
+		"catalogStamp": catalogStamp(s.Dir),
+	}
 }

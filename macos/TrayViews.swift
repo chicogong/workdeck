@@ -450,6 +450,28 @@ struct RecordDetail: View {
       if let url = URL(string: r.body), url.isFileURL, !r.body.contains("\n") {
         Button("在 Finder 中显示") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
       }
+      if let deps = r.dependsOn, !deps.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("前置依赖").font(.headline)
+          ForEach(deps, id: \.self) { depID in
+            if let pre = model.records.first(where: { $0.id == depID }) {
+              Button {
+                model.reveal(pre)
+              } label: {
+                Label(
+                  "\(pre.title) · \(pre.stateName)",
+                  systemImage: pre.state == "done" ? "checkmark.circle.fill" : "clock"
+                )
+                .foregroundStyle(pre.state == "done" ? Color.green : Color.orange)
+              }.buttonStyle(.link)
+            } else {
+              Label("\(depID) · 前置缺失", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .textSelection(.enabled)
+            }
+          }
+        }
+      }
       if let checks = r.checks, !checks.isEmpty {
         VStack(alignment: .leading, spacing: 7) {
           Text("验收清单").font(.headline)

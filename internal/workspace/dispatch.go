@@ -39,6 +39,8 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return l.docPRComment(in.Path, in.Note, in.ID)
 	case "doc.pr.resolve":
 		return l.docPRResolve(in.Path, in.ID, in.State)
+	case "brief", "list", "inbox.list", "todo.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
+		return readOnlyStore(dir, func(s *Store) (any, error) { return s.run(in) })
 	}
 	return withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 }

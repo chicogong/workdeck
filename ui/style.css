@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --ink: #26262d;
   --soft: #666873;
   --faint: #8a8b97;
@@ -903,48 +903,6 @@ summary {
 .native-panel .actions {
   gap: 7px;
 }
-@media (prefers-color-scheme: dark) {
-  .native-panel {
-    --ink: #ecece9;
-    --soft: #bcbeb9;
-    --line: #424642;
-    --faint: #aaaca6;
-    --tint: #72c7a0;
-  }
-  .native-panel
-    :is(
-      input,
-      textarea,
-      select,
-      .secondary,
-      .close,
-      .chip,
-      .guide th,
-      .guide code,
-      .pre,
-      .pr-box,
-      .mermaid-figure
-    ) {
-    background: #393c39;
-    color: #eee;
-  }
-  .native-panel .mm-sub-rect {
-    fill: #2f3330;
-    stroke: #565d58;
-  }
-  .native-panel .mm-node-rect {
-    fill: #3e433f;
-    stroke: #6f7c73;
-  }
-  .native-panel .mm-node-db {
-    fill: #31423a;
-    stroke: #72c7a0;
-  }
-  .native-panel .mm-edge-label-bg {
-    fill: #2f3330;
-    stroke: #565d58;
-  }
-}
 
 .guide h4 {
   font-size: 14px;
@@ -1096,6 +1054,151 @@ summary {
   border-color: #c8ddd4;
 }
 @media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #ecece9;
+    --soft: #b8bbb6;
+    --line: #36393c;
+    --faint: #8e9296;
+    --tint: #72c7a0;
+    --bg: #181a1b;
+    --card: #1f2123;
+    --lilac: #282634;
+  }
+  body,
+  main {
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .topbar {
+    background: #1d1f21;
+    border-bottom-color: var(--line);
+  }
+  #rail,
+  .reading #rail {
+    background: #1c1e20;
+    border-left-color: var(--line);
+  }
+  .nav {
+    color: var(--soft);
+  }
+  .nav.active {
+    background: #2b2e33;
+    color: var(--ink);
+  }
+  .nav:hover,
+  #search-button:hover,
+  .secondary:hover,
+  .entry:hover,
+  .row:hover,
+  .todo-line:hover,
+  .person:hover,
+  .product-entry:hover {
+    background: #26292d;
+  }
+  .composer {
+    background: #222428;
+    border-color: #3a3d45;
+    box-shadow: none;
+  }
+  .decision {
+    background: #28241d;
+    border-color: #4b402d;
+  }
+  .decision-label {
+    color: #e3be76;
+  }
+  .lead-card {
+    background: #202a25;
+    border-color: #35473e;
+  }
+  .entry.selected,
+  .product-entry.selected,
+  .row.selected,
+  .todo-line.selected {
+    background: #223029;
+    box-shadow: inset 2px 0 0 #5ca684;
+  }
+  .pill,
+  .prio {
+    background: #2c2f34;
+    color: var(--soft);
+  }
+  .pill.review,
+  .pill.verify,
+  .prio.P0,
+  .prio.P1 {
+    background: #3e311d;
+    color: #f0c97e;
+  }
+  .pill.doing {
+    background: #2d2842;
+    color: #c2b6f5;
+  }
+  .pill.done,
+  .pill.completed {
+    background: #1f3327;
+    color: #8ad6a9;
+  }
+  .pill.blocked {
+    background: #3d2224;
+    color: #f29b9b;
+  }
+  .workname {
+    color: #c8cacf;
+  }
+  :is(
+      input,
+      textarea,
+      select,
+      .secondary,
+      .close,
+      .chip,
+      .guide th,
+      .guide code,
+      .pre,
+      .pr-box,
+      .mermaid-figure
+    ) {
+    background: #272a2d;
+    border-color: #3d4146;
+    color: var(--ink);
+  }
+  .experience-bar {
+    background: #222926;
+    border-color: #394740;
+  }
+  .exp-chip {
+    color: var(--tint);
+    border-color: #466055;
+  }
+  .mm-sub-rect {
+    fill: #242827;
+    stroke: #4d5450;
+  }
+  .mm-node-rect {
+    fill: #2f3432;
+    stroke: #66736b;
+  }
+  .mm-node-db {
+    fill: #263931;
+    stroke: #72c7a0;
+  }
+  .mm-edge-label-bg {
+    fill: #242827;
+    stroke: #4d5450;
+  }
+  .native-panel {
+    --ink: #ecece9;
+    --soft: #bcbeb9;
+    --line: #424642;
+    --faint: #aaaca6;
+    --tint: #72c7a0;
+  }
+  .native-panel body,
+  .native-panel #rail {
+    background: Canvas;
+    color: CanvasText;
+  }
   .native-panel .experience-bar {
     background: #2f3532;
     border-color: #46504b;
