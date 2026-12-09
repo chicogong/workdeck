@@ -218,7 +218,9 @@ struct AgentInfo: Identifiable {
     let candidates = detectNotificationCandidates(previousStates: prev, records: records)
     guard !candidates.isEmpty else { return }
     let center = UNUserNotificationCenter.current()
+    let appActive = NSApp?.isActive == true
     for item in candidates {
+      if appActive && selected == item.recordID { continue }
       let content = UNMutableNotificationContent()
       content.title = item.title
       content.body = item.body

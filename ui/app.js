@@ -265,7 +265,7 @@ function extractExperienceActions(r) {
     };
   };
   const classifyPath = (raw) => {
-    const cleaned = trimPunct(raw);
+    const cleaned = trimPunct(raw).replace(/^(?:\.\/)+/, "");
     if (
       !cleaned ||
       cleaned.includes("://") ||
@@ -276,7 +276,16 @@ function extractExperienceActions(r) {
     )
       return null;
     const base = cleaned.split("/").pop() || cleaned;
+    const normDoc = (r.doc || "").replace(/^(?:\.\/)+/, "");
+    const inKnownRepo = (catalog.repos || []).find(
+      (item) => cleaned === item.path || cleaned.startsWith(item.path + "/"),
+    );
     if (/\.md$/i.test(cleaned)) {
+      const knownGuide =
+        cleaned === normDoc ||
+        (catalog.resources || []).some((g) => g.path === cleaned) ||
+        Boolean(inKnownRepo);
+      if (!knownGuide) return null;
       return {
         id: "guide:" + cleaned,
         label: "阅读 " + base,
@@ -285,16 +294,13 @@ function extractExperienceActions(r) {
         target: cleaned,
       };
     }
-    const repo = (catalog.repos || []).find(
-      (item) => cleaned === item.path || cleaned.startsWith(item.path + "/"),
-    );
-    if (repo) {
+    if (inKnownRepo) {
       return {
-        id: "repo:" + repo.path,
-        label: "打开仓库 " + repo.name,
+        id: "repo:" + inKnownRepo.path,
+        label: "打开仓库 " + inKnownRepo.name,
         priority: 3,
         kind: "repo",
-        target: repo.path,
+        target: inKnownRepo.path,
       };
     }
     return null;

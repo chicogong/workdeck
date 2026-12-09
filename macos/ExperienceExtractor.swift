@@ -101,7 +101,8 @@ private func classifyURL(_ raw: String) -> ExperienceAction? {
 }
 
 private func resolveWorkspacePath(_ raw: String, workspaceRoot: URL) -> ExperienceAction? {
-  let cleaned = cleanExtractedToken(raw)
+  var cleaned = cleanExtractedToken(raw)
+  while cleaned.hasPrefix("./") { cleaned = String(cleaned.dropFirst(2)) }
   guard !cleaned.isEmpty,
     !cleaned.contains("://"),
     !cleaned.hasPrefix("/"),

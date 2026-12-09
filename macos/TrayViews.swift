@@ -336,7 +336,8 @@ private struct FlowRow: Layout {
         y += rowHeight + spacing
         rowHeight = 0
       }
-      subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+      let clamped = CGSize(width: min(size.width, bounds.width), height: size.height)
+      subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(clamped))
       rowHeight = max(rowHeight, size.height)
       x += size.width + spacing
     }
@@ -373,9 +374,10 @@ struct RecordDetail: View {
   @ObservedObject var model: WorkspaceModel
   let r: WorkRecord
   var body: some View {
-    let experience = extractExperienceActions(for: r, workspaceRoot: model.root)
+    let experience = r.isTask ? extractExperienceActions(for: r, workspaceRoot: model.root) : []
     let docShownInBar = r.doc.map { doc in
-      experience.contains { $0.id == "guide:" + doc }
+      let norm = doc.hasPrefix("./") ? String(doc.dropFirst(2)) : doc
+      return experience.contains { $0.id == "guide:" + norm }
     } ?? false
     DetailPage(
       label: [r.priority, r.stateName, r.product, r.owner ?? r.reportBy].compactMap { $0 }.joined(
