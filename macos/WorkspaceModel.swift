@@ -207,7 +207,7 @@ struct AgentInfo: Identifiable {
   }
   private func updateDockBadge() {
     let pending = records.filter { $0.isTask && ["verify", "review"].contains($0.state) }.count
-    NSApp.dockTile.badgeLabel = pending > 0 ? String(pending) : nil
+    NSApp?.dockTile.badgeLabel = pending > 0 ? String(pending) : nil
   }
   private func dispatchNotificationsIfNeeded() {
     let currentStates = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.state) })

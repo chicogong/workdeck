@@ -63,6 +63,7 @@ let records = [],
   catalog = { repos: [], resources: [], legacy: [], notices: [] },
   page = "today",
   current = "",
+  currentRevision = -1,
   selection = null,
   catalogQuery = "",
   snapshot = "",
@@ -157,9 +158,12 @@ async function refresh(force = false) {
   records = data.records;
   render();
   if (current && !detail.hidden && editor.hidden) {
-    const scroll = detail.scrollTop;
-    recordDetail(current);
-    detail.scrollTop = scroll;
+    const rec = records.find((x) => x.id === current);
+    if (rec && (force || rec.revision !== currentRevision)) {
+      const scroll = detail.scrollTop;
+      recordDetail(current);
+      detail.scrollTop = scroll;
+    }
   }
 }
 function go(p) {
@@ -281,17 +285,16 @@ function extractExperienceActions(r) {
         target: cleaned,
       };
     }
-    if (
-      (catalog.repos || []).some(
-        (repo) => cleaned === repo.path || cleaned.startsWith(repo.path + "/"),
-      )
-    ) {
+    const repo = (catalog.repos || []).find(
+      (item) => cleaned === item.path || cleaned.startsWith(item.path + "/"),
+    );
+    if (repo) {
       return {
-        id: "open:" + cleaned,
-        label: "打开 " + base,
+        id: "repo:" + repo.path,
+        label: "打开仓库 " + repo.name,
         priority: 3,
-        kind: "open",
-        target: cleaned,
+        kind: "repo",
+        target: repo.path,
       };
     }
     return null;
@@ -301,7 +304,7 @@ function extractExperienceActions(r) {
   const texts = [r.steps, r.evidence, r.report, r.state === "review" ? r.plan : ""].filter(
     Boolean,
   );
-  const urlRe = /https?:\/\/[^\s<>"')\]]+/gi;
+  const urlRe = /https?:\/\/[^\s<>"')\]\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/gi;
   const pathRe = /(?:^|[\s`('"（【])((?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+(?:\.[A-Za-z0-9]+)?)/g;
   for (const t of texts) {
     for (const m of t.matchAll(urlRe)) add(classifyUrl(m[0]));
@@ -318,7 +321,7 @@ function experienceBar(r) {
       if (x.kind === "url")
         return `<a rel="noreferrer noopener" class="chip exp-chip" target="_blank" href="${esc(x.target)}">${esc(x.label)} ↗</a>`;
       if (x.kind === "guide") return btn(x.label, "guide", x.target, "chip exp-chip");
-      return btn(x.label, "open.guide", x.target, "chip exp-chip");
+      return btn(x.label, "open.repo", x.target, "chip exp-chip");
     })
     .join("");
   return `<div class="experience-bar"><small>一键体验入口</small><div class="actions">${buttons}</div></div>`;
@@ -327,6 +330,7 @@ function recordDetail(id) {
   const r = records.find((x) => x.id === id);
   if (!r) return;
   current = id;
+  currentRevision = r.revision ?? -1;
   let body =
     modalHead(r.title, r.id) +
     `<div class="actions">${pill(r.state)} ${priority(r.priority)} <small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;

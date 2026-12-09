@@ -113,9 +113,10 @@ private func resolveWorkspacePath(_ raw: String, workspaceRoot: URL) -> Experien
     return nil
   }
 
-  let rootStd = workspaceRoot.standardizedFileURL.path
-  let candidate = workspaceRoot.appendingPathComponent(cleaned).standardizedFileURL
-  guard candidate.path == rootStd || candidate.path.hasPrefix(rootStd + "/") else { return nil }
+  let rootReal = workspaceRoot.resolvingSymlinksInPath().standardizedFileURL.path
+  let candidate = workspaceRoot.appendingPathComponent(cleaned).resolvingSymlinksInPath().standardizedFileURL
+  guard candidate.path == rootReal || candidate.path.hasPrefix(rootReal + "/") else { return nil }
+  if candidate.path.lowercased().contains("/personal/notes/") { return nil }
   guard FileManager.default.fileExists(atPath: candidate.path) else { return nil }
 
   let base = candidate.lastPathComponent
@@ -138,7 +139,7 @@ private func resolveWorkspacePath(_ raw: String, workspaceRoot: URL) -> Experien
 }
 
 private let urlRegex = try? NSRegularExpression(
-  pattern: #"https?://[^\s<>\"'\)\]\u{3000}-\u{303F}\u{FF00}-\u{FFEF}]+"#,
+  pattern: #"https?://[^\s<>\"'\)\]\u{3000}-\u{303F}\u{4E00}-\u{9FFF}\u{FF00}-\u{FFEF}]+"#,
   options: [.caseInsensitive]
 )
 
@@ -205,7 +206,6 @@ func detectNotificationCandidates(
   previousStates: [String: String],
   records: [WorkRecord]
 ) -> [NotificationCandidate] {
-  guard !previousStates.isEmpty else { return [] }
   var out: [NotificationCandidate] = []
   for r in records where r.isTask {
     let prev = previousStates[r.id]

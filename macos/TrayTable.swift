@@ -241,6 +241,7 @@ final class TrayCell: NSTableCellView {
     if !group {
       mark.widthAnchor.constraint(equalToConstant: 19).isActive = true
       priorityBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
+      priorityBadge.heightAnchor.constraint(equalToConstant: 16).isActive = true
     }
     self.textField = title
   }

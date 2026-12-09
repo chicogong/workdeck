@@ -246,6 +246,7 @@ struct WorkspaceLocation: Decodable {
     alert.runModal()
   }
   private func stop() {
+    NSApp?.dockTile.badgeLabel = nil
     desk?.stop()
     try? parentPipe?.fileHandleForWriting.close()
     parentPipe = nil

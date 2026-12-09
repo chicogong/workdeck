@@ -64,7 +64,7 @@ import SwiftUI
       while !Task.isCancelled {
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         guard !Task.isCancelled else { break }
-        if NSApp.isActive {
+        if NSApp?.isActive == true {
           backgroundTicks = 0
           await model.refresh()
         } else {

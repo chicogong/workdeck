@@ -302,6 +302,44 @@ struct DetailText: View {
     }
   }
 }
+private struct FlowRow: Layout {
+  var spacing: CGFloat = 8
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let maxWidth = proposal.width ?? .infinity
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var rowHeight: CGFloat = 0
+    for subview in subviews {
+      let size = subview.sizeThatFits(.unspecified)
+      if x > 0 && x + size.width > maxWidth {
+        x = 0
+        y += rowHeight + spacing
+        rowHeight = 0
+      }
+      rowHeight = max(rowHeight, size.height)
+      x += size.width + spacing
+    }
+    return CGSize(width: min(maxWidth, x), height: y + rowHeight)
+  }
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    var x = bounds.minX
+    var y = bounds.minY
+    var rowHeight: CGFloat = 0
+    for subview in subviews {
+      let size = subview.sizeThatFits(.unspecified)
+      if x > bounds.minX && x + size.width > bounds.maxX {
+        x = bounds.minX
+        y += rowHeight + spacing
+        rowHeight = 0
+      }
+      subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+      rowHeight = max(rowHeight, size.height)
+      x += size.width + spacing
+    }
+  }
+}
 private struct ExperienceBar: View {
   @ObservedObject var model: WorkspaceModel
   let actions: [ExperienceAction]
@@ -309,7 +347,7 @@ private struct ExperienceBar: View {
     if !actions.isEmpty {
       VStack(alignment: .leading, spacing: 6) {
         Text("一键体验入口").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-        HStack(spacing: 8) {
+        FlowRow(spacing: 8) {
           ForEach(actions) { action in
             Button {
               switch action.kind {
@@ -414,7 +452,8 @@ struct RecordDetail: View {
       }
       if let link = r.url
         ?? (r.body.hasPrefix("https://") && !r.body.contains("\n") ? r.body : nil),
-        let url = URL(string: link), url.scheme == "https"
+        let url = URL(string: link), url.scheme == "https",
+        !(r.isTask && experience.contains { $0.id == "url:" + url.absoluteString })
       {
         Link("打开链接 ↗", destination: url)
       }
