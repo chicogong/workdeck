@@ -418,9 +418,35 @@ function recordDetail(id) {
     if (r.state === "blocked" || r.need_decision) {
       body += `<div class="urgent-banner"><strong>${r.need_decision ? "需要你拍板决策" : "任务当前已阻塞"}</strong><p>${esc(r.issues || "确认结论或协调资源后，点击下方按钮即可恢复执行。")}</p><div class="actions">${btn("拍板并开放领取", "ready", id, "primary small")}${btn("与 Bot 讨论 ↗", "chat", "coordinator", "secondary small")}</div></div>`;
     }
+    let acts = [];
+    if (r.state === "backlog")
+      acts.push(btn("开放领取", "ready", id, "primary"));
+    if (r.state === "review")
+      acts.push(
+        btn("批准方案", "approve", id, "primary"),
+        btn("退回修改", "reopen", id),
+      );
+    if (r.state === "verify")
+      acts.push(
+        btn("验收通过", "accept", id, "primary"),
+        btn("退回修改", "reopen", id),
+        ...(!r.target ? [btn("交给其他 Agent 验收", "delegate", id)] : []),
+      );
+    if (r.state === "doing") acts.push(btn("收回领取", "reclaim", id));
+    if (r.state === "done") acts.push(btn("重新打开", "reopen", id));
+    if (["backlog", "ready"].includes(r.state))
+      acts.push(btn("调整任务", "edit", id));
+    acts.push(
+      btn(
+        "与 Agent 对话 ↗",
+        "chat",
+        r.owner || r.assignee || r.reportBy || "coordinator",
+      ),
+    );
     const exp = experienceBar(r);
     const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
     body +=
+      `<div class="actions detail-action-bar">${acts.join("")}</div>` +
       exp +
       markdownSection("任务要求", r.body) +
       (r.doc && !docInExp ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "");
@@ -446,31 +472,6 @@ function recordDetail(id) {
       markdownSection("遗留问题", r.issues);
     const children = tasks().filter((x) => x.target === id);
     if (children.length) body += panel("独立验收", rows(children));
-    let acts = [
-      btn(
-        "与 Agent 对话 ↗",
-        "chat",
-        r.owner || r.assignee || r.reportBy || "coordinator",
-      ),
-    ];
-    if (["backlog", "ready"].includes(r.state))
-      acts.push(btn("调整任务", "edit", id));
-    if (r.state === "doing") acts.push(btn("收回领取", "reclaim", id));
-    if (r.state === "backlog")
-      acts.push(btn("开放领取", "ready", id, "primary"));
-    if (r.state === "review")
-      acts.push(
-        btn("批准方案", "approve", id, "primary"),
-        btn("退回修改", "reopen", id),
-      );
-    if (r.state === "verify")
-      acts.push(
-        btn("验收通过", "accept", id, "primary"),
-        btn("退回修改", "reopen", id),
-        ...(!r.target ? [btn("交给其他 Agent 验收", "delegate", id)] : []),
-      );
-    if (r.state === "done") acts.push(btn("重新打开", "reopen", id));
-    body += `<div class="actions">${acts.join("")}</div>`;
     if (r.state === "ready" || r.state === "doing")
       body += section(
         "Worker 命令",

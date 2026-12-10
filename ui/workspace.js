@@ -2,6 +2,7 @@
 const names = { today: "工作台", products: "产品", resources: "资料库" };
 let selectedAgent = "",
   skillStates = [],
+  syncState = null,
   draftText = "",
   captureKind = "inbox",
   scopeFilter = "active",
@@ -74,12 +75,13 @@ function renderOverview() {
         `<div class="skill-mini"><span>${s.name === "workspace-coordinator" ? "协调员" : "执行者"}</span><small>${s.scope ? "已安装 · " + esc(s.scope) : "未安装"}</small></div>`,
     )
     .join("");
+  const syncBlock =
+    syncState?.available === false
+      ? `<div class="skill-mini"><span>Git 远端同步</span><small>未配置远端</small></div>`
+      : `<div class="skill-mini"><span>${esc(syncState?.label || "Git 远端同步")}</span>${btn("一键同步", "sync", "auto", "secondary small")}</div>`;
   $("#overview").innerHTML =
     `<div class="lead-card"><div class="person-title"><span class="avatar-wrap">${avatar("主", true)}<i class="status-dot online" aria-hidden="true"></i></span><div><h3>WorkDeck Bot</h3><small>工作区指挥官 · 在线</small></div>${btn("设置", "agent", "coordinator", "text-btn")}</div><button type="button" class="lead-button" data-act="chat" data-arg="coordinator">发起对话 ↗ <kbd class="kbd-pill">⌘J</kbd></button></div>` +
-    region(
-      "工作区同步",
-      `<div class="skill-mini"><span>Git 远端同步</span>${btn("一键同步", "sync", "auto", "secondary small")}</div>`,
-    ) +
+    region("工作区同步", syncBlock) +
     region(
       "执行团队",
       agentRows(),
@@ -172,12 +174,25 @@ function sourceActor(r) {
   const actor = r.history?.[0]?.actor;
   return actor && actor !== "human" ? actor : "";
 }
+function parseTodoDisplay(r) {
+  let prio = r.priority || "";
+  let title = r.title || "";
+  if (!prio) {
+    const m = title.match(/^\[(P[0-4])\]\s*/i);
+    if (m) {
+      prio = m[1].toUpperCase();
+      title = title.slice(m[0].length) || title;
+    }
+  }
+  return { prio, title };
+}
 function todoRow(r) {
   if (r.id.startsWith("TODO-")) {
+    const { prio, title } = parseTodoDisplay(r);
     const meta = [r.product, sourceActor(r), r.doc ? "关联文档" : ""]
       .filter(Boolean)
       .join(" · ");
-    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(r.title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${esc(r.title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(r.priority)}${meta ? "" : "<small>个人</small>"}</div>`;
+    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : "<small>个人</small>"}</div>`;
   }
   return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
 }
@@ -640,7 +655,7 @@ async function deskAction(a, arg) {
       return true;
     case "sync": {
       const res = await api("sync", { state: arg || "auto" });
-      await refresh(true);
+      await Promise.all([refresh(true), checkSyncStatus()]);
       toast(
         res?.message ||
           (res?.committed ? "已同步：" + res.summary : "工作区已是最新"),
@@ -714,11 +729,27 @@ async function captureSubmit(form) {
     b.disabled = false;
   }
 }
+async function checkSyncStatus() {
+  try {
+    const raw = await api("sync", { state: "status" });
+    const lines = String(raw || "").split("\n").map((x) => x.trim()).filter(Boolean);
+    const dirty = lines.filter((x) => !x.startsWith("##")).length;
+    const ahead = lines.some((x) => x.startsWith("##") && /ahead\s+\d+/i.test(x));
+    syncState = {
+      available: true,
+      label: dirty > 0 ? `${dirty} 项变更待同步` : ahead ? "有提交待推送" : "已是最新",
+    };
+  } catch {
+    syncState = { available: false, label: "未配置远端" };
+  }
+  renderOverview();
+}
 async function boot() {
   try {
     if (!nativePanel) {
       [catalog, skillStates] = await Promise.all([api("catalog"), api("skills.status")]);
       await refresh(true);
+      checkSyncStatus();
       return;
     }
     const args = new URLSearchParams(location.search), action = args.get("panel"), id = args.get("arg") || "";

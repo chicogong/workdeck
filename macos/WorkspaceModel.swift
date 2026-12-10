@@ -357,9 +357,21 @@ struct AgentInfo: Identifiable {
       r.isTodo ? nil : r.stateName,
     ]
       .compactMap { $0 }.joined(separator: " · ")
+    var displayTitle = r.title
+    var displayPriority = r.priority
+    if r.isTodo, displayPriority == nil || displayPriority!.isEmpty,
+      displayTitle.hasPrefix("["), let close = displayTitle.firstIndex(of: "]")
+    {
+      let tag = String(displayTitle[displayTitle.index(after: displayTitle.startIndex)..<close]).uppercased()
+      if ["P0", "P1", "P2", "P3", "P4"].contains(tag) {
+        displayPriority = tag
+        let rest = String(displayTitle[displayTitle.index(after: close)...]).trimmingCharacters(in: .whitespaces)
+        if !rest.isEmpty { displayTitle = rest }
+      }
+    }
     return TrayRow(
-      id: r.id, title: r.title, subtitle: info, symbol: symbol, state: r.state,
-      priority: r.priority, revision: r.revision
+      id: r.id, title: displayTitle, subtitle: info, symbol: symbol, state: r.state,
+      priority: displayPriority, revision: r.revision
     )
   }
   func rows() -> [TrayRow] {
