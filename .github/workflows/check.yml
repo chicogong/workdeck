@@ -17,7 +17,7 @@ jobs:
       - run: go test -race ./...
       - run: go build -o build/workdeck ./cmd/workdeck
       - run: python3 scripts/test_flow.py
-      - run: node --check ui/app.js && node --check ui/workspace.js && node --check ui/markdown.js
+      - run: node --check ui/helpers.js && node --check ui/app.js && node --check ui/workspace.js && node --check ui/markdown.js
 
   mac-chat:
     timeout-minutes: 20

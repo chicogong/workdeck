@@ -125,13 +125,6 @@ function decisionRecords() {
       b.updated.localeCompare(a.updated),
   );
 }
-function previewSummary(raw) {
-  return String(raw || "")
-    .replace(/```mermaid[\s\S]*?```/gi, "「含架构流程图」")
-    .replace(/```[\s\S]*?```/g, "「含代码片段」")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 function decisions(items = null) {
   const waiting = items || decisionRecords();
   if (!waiting.length)
