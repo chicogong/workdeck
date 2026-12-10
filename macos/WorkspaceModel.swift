@@ -39,6 +39,16 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   var isIdea: Bool { id.hasPrefix("IDEA-") }
   var isTodo: Bool { id.hasPrefix("TODO-") }
   var isTask: Bool { id.hasPrefix("TASK-") }
+  var isUrgentDecision: Bool { isTask && (state == "blocked" || needDecision == true) }
+  var kindLabel: String? {
+    switch kind {
+    case "bug": return "Bug"
+    case "feature": return "需求"
+    case "decision": return "决策"
+    case "chore": return "杂项"
+    default: return nil
+    }
+  }
   var stateName: String { stateNames[state] ?? state }
 }
 let stateNames = [
@@ -128,6 +138,25 @@ struct SyncAutoResult: Decodable {
   let committed, pulled, pushed: Bool
   let summary, message, status: String?
 }
+enum WorkflowStage: String, CaseIterable, Identifiable {
+  case all = "全部"
+  case inbox = "收集"
+  case plan = "规划"
+  case doing = "执行中"
+  case confirm = "待确认"
+  case done = "已完成"
+  var id: String { rawValue }
+  func matches(_ r: WorkRecord) -> Bool {
+    switch self {
+    case .all: return true
+    case .inbox: return r.state == "inbox"
+    case .plan: return r.isTask && ["backlog", "review"].contains(r.state)
+    case .doing: return r.isTask && ["ready", "doing"].contains(r.state)
+    case .confirm: return r.isTask && (["verify", "blocked", "review"].contains(r.state) || r.needDecision == true)
+    case .done: return ["done", "completed"].contains(r.state)
+    }
+  }
+}
 enum DeskArea: String {
   static let workspaceAreas: [Self] = [.tray, .products, .library]
   case agent = "协作"
@@ -155,6 +184,7 @@ struct AgentInfo: Identifiable {
     let search: String
     let showCompleted: Bool
     let includeRepos: Bool
+    let workflowStage: WorkflowStage
   }
   private var recordsVersion = 0
   private var catalogVersion = 0
@@ -185,6 +215,7 @@ struct AgentInfo: Identifiable {
   @Published var captureTodo = false
   @Published var showCompleted = false
   @Published var includeRepos = false
+  @Published var workflowStage: WorkflowStage = .all
   @Published var message = ""
   @Published var busy = false
   @Published var syncing = false
@@ -218,8 +249,15 @@ struct AgentInfo: Identifiable {
         }
     }.count
   }
+  var pendingAttentionCount: Int {
+    records.filter { $0.isTask && (["verify", "review", "blocked"].contains($0.state) || $0.needDecision == true) }.count
+  }
+  func stageCount(_ stage: WorkflowStage) -> Int {
+    if stage == .all { return records.filter { !$0.state.isEmpty && !["product", "resource", "agent", "done", "completed", "organized"].contains($0.state) }.count }
+    return records.filter { stage.matches($0) }.count
+  }
   private func updateDockBadge() {
-    let pending = records.filter { $0.isTask && ["verify", "review"].contains($0.state) }.count
+    let pending = pendingAttentionCount
     NSApp?.dockTile.badgeLabel = pending > 0 ? String(pending) : nil
   }
   private func dispatchNotificationsIfNeeded() {
@@ -311,7 +349,13 @@ struct AgentInfo: Identifiable {
     case "done": symbol = "checkmark.circle"
     default: symbol = "circle.dotted"
     }
-    let info = [r.product, r.owner ?? r.assignee ?? r.reportBy, r.isTodo ? nil : r.stateName]
+    let info = [
+      r.needDecision == true ? "需拍板" : nil,
+      r.kindLabel,
+      r.product,
+      r.owner ?? r.assignee ?? r.reportBy,
+      r.isTodo ? nil : r.stateName,
+    ]
       .compactMap { $0 }.joined(separator: " · ")
     return TrayRow(
       id: r.id, title: r.title, subtitle: info, symbol: symbol, state: r.state,
@@ -322,7 +366,7 @@ struct AgentInfo: Identifiable {
     let key = RowsCacheKey(
       recordsVersion: recordsVersion, catalogVersion: catalogVersion, area: area,
       agentName: agentName, search: search, showCompleted: showCompleted,
-      includeRepos: includeRepos)
+      includeRepos: includeRepos, workflowStage: workflowStage)
     if rowsCacheKey == key { return cachedRows }
     let computed = computeRows()
     rowsCacheKey = key
@@ -351,7 +395,9 @@ struct AgentInfo: Identifiable {
         group("ideas", "待整理想法", records.filter { $0.state == "inbox" }.map(workRow))
         group("backlog", "待安排", records.filter { $0.state == "backlog" }.map(workRow))
         group(
-          "review", "待我确认", records.filter { ["review", "verify"].contains($0.state) }.map(workRow))
+          "review", "待我拍板与验收",
+          records.filter { $0.isUrgentDecision || ["review", "verify"].contains($0.state) }
+            .sorted { ($0.isUrgentDecision ? 0 : 1) < ($1.isUrgentDecision ? 0 : 1) }.map(workRow))
       } else {
         let worker = agents.first { $0.id == agentName }
         let pending = records.filter { $0.state == "ready" && $0.assignee == agentName }
@@ -365,18 +411,32 @@ struct AgentInfo: Identifiable {
         group("recent", "最近工作", recent.map(workRow))
       }
     case .tray:
-      group(
-        "review", "待我确认", records.filter { ["review", "verify"].contains($0.state) }.map(workRow))
-      group("todos", "个人待办", openTodos.map(workRow), always: true)
-      group(
-        "tasks", "Agent 任务",
-        records.filter { $0.isTask && ["ready", "doing", "blocked", "backlog"].contains($0.state) }
-          .sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }.map(workRow))
-      group("ideas", "待整理想法", records.filter { $0.state == "inbox" }.map(workRow))
-      if showCompleted || !search.isEmpty {
+      if workflowStage != .all {
+        let filtered = records.filter { workflowStage.matches($0) }
+          .sorted { a, b in
+            if a.isUrgentDecision != b.isUrgentDecision { return a.isUrgentDecision }
+            return (a.priority ?? "P2") < (b.priority ?? "P2")
+          }
+        group("stage-" + workflowStage.rawValue, workflowStage.rawValue, filtered.map(workRow), always: true)
+      } else {
+        let attention = records.filter {
+          $0.isUrgentDecision || ["review", "verify"].contains($0.state)
+        }.sorted { a, b in
+          if a.isUrgentDecision != b.isUrgentDecision { return a.isUrgentDecision }
+          return (a.priority ?? "P2") < (b.priority ?? "P2")
+        }
+        group("review", "待我拍板与验收", attention.map(workRow))
+        group("todos", "个人待办", openTodos.map(workRow), always: true)
         group(
-          "complete", "已处理",
-          records.filter { ["completed", "done", "organized"].contains($0.state) }.map(workRow))
+          "tasks", "Agent 任务",
+          records.filter { $0.isTask && ["ready", "doing", "backlog"].contains($0.state) }
+            .sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }.map(workRow))
+        group("ideas", "收集箱", records.filter { $0.state == "inbox" }.map(workRow))
+        if showCompleted || !search.isEmpty {
+          group(
+            "complete", "已处理",
+            records.filter { ["completed", "done", "organized"].contains($0.state) }.map(workRow))
+        }
       }
     case .products:
       group(

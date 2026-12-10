@@ -5,6 +5,14 @@
 ## [Unreleased]
 
 ### Added
+- **V3.3 远端多人协作（GitHub Issue 单向入库与回写）**：
+  - 新增 `.github/ISSUE_TEMPLATE/workdeck-request.yml` 结构化提单模板（支持手机/浏览器快速提报需求、Bug、决策项与验收标准）。
+  - 新增零依赖脚本 `scripts/import_issue.py` 与 `.github/workflows/workdeck-issue-intake.yml` 模板：支持 Issue 自动入库到 `.workdeck`（携带 `source_channel: github-issue`、`issue_url`、`reporter`）以及任务验收后单向评论并关闭 Issue。
+- **V3.2 5 阶段 Workflow 流水线、聚焦拍板与双节奏提醒**：
+  - Web 端与 macOS 原生端同步上线 5 阶段可视化流水线筛选条（`① 收集` → `② 规划/待审` → `③ AI 执行中` → `④ 待我确认` → `⑤ 已完成`），带实时计数与一键阶段聚焦。
+  - 将 `blocked` 与 `need_decision` 置顶为「急需拍板」暖红卡片/横幅，附一键「拍板并开放领取」与「与 WorkDeck Bot 讨论」；详情与列表完整展示 `kind`（需求/Bug/决策/杂项）、提报人/来源/审查人元数据以及可点击的 `打开 Issue ↗` 入口。
+  - macOS 原生端启用双节奏提醒：仅对 `blocked` / `need_decision` / `review` 触发即时弹窗通知，常规 `verify` 交付静默累计到 Dock 角标与工作托盘徽章。
+  - 双端补齐 `⌘R`（立即刷新）与 `⌘K`（全局搜索，Web 端支持 `↑↓` / `↵` 键盘直达）快捷键，全面打磨按钮按压微动效、Toast 反馈与暗色模式细节。
 - **V3.1 需求单精简协议、上下文接力与通用 ACP 底座**：
   - Go `Record` / CLI / MCP / Server 与 Swift `WorkRecord` 同步新增 7 个可选元数据字段（`kind`、`reporter`、`source_channel`、`reviewer`、`verifier`、`issue_url`、`need_decision`），100% 向下兼容旧版 Markdown；`block --need-decision` 标记待决策并在 `ready`/`accept` 时自动清除。
   - `claim` 与 `poll` 领取带 `depends_on` 的任务时自动附带已完成前置任务的 `upstream` 交付摘要（`report`、`evidence`、`steps`、`doc`、`url`），实现多 Agent 上下文接力且不污染磁盘 frontmatter。

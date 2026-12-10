@@ -54,16 +54,14 @@ struct SourceColumn: View {
               symbol: area == .tray
                 ? "tray.full" : area == .products ? "square.stack.3d.up" : "folder"
             )
-            .badge(
-              area == .tray
-                ? model.records.filter { ["verify", "review"].contains($0.state) }.count : 0
-            )
+            .badge(area == .tray ? model.pendingAttentionCount : 0)
             .tag(area.rawValue)
           }
         }
         Section("协作") {
-          SidebarLabel(title: "主 Agent", symbol: "bubble.left.and.bubble.right").tag(
-            "agent:coordinator")
+          SidebarLabel(
+            title: model.coordinator.botName, symbol: "bubble.left.and.bubble.right"
+          ).tag("agent:coordinator")
           ForEach(model.agents.filter { $0.id != "coordinator" }) { agent in
             let recent = agent.active.first?.title ?? agent.recent.first?.0.title
             SidebarLabel(
@@ -111,7 +109,8 @@ struct TrayColumn: View {
       HStack {
         Text(
           model.area == .agent
-            ? (model.agentName == "coordinator" ? "主 Agent" : model.agentName) : model.area.rawValue
+            ? (model.agentName == "coordinator" ? model.coordinator.botName : model.agentName)
+            : model.area.rawValue
         ).font(.system(size: 23, weight: .semibold)).accessibilityAddTraits(
           .isHeader)
         Spacer()
@@ -170,7 +169,53 @@ struct TrayColumn: View {
           RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor))
         )
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.24)))
-        .padding(.horizontal, 12).padding(.bottom, 9)
+        .padding(.horizontal, 12).padding(.bottom, 7)
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 5) {
+            ForEach(WorkflowStage.allCases) { stage in
+              let active = model.workflowStage == stage
+              let count = model.stageCount(stage)
+              let isAlert = stage == .confirm && count > 0
+              Button {
+                withAnimation(.easeInOut(duration: 0.14)) {
+                  model.workflowStage = stage
+                  model.chooseFirst()
+                }
+              } label: {
+                HStack(spacing: 4) {
+                  Text(stage.rawValue)
+                  if stage != .all {
+                    Text(String(count))
+                      .font(.system(size: 10, weight: .semibold))
+                      .padding(.horizontal, 4)
+                      .padding(.vertical, 1)
+                      .background(
+                        Capsule().fill(
+                          active
+                            ? Color.white.opacity(0.24)
+                            : isAlert ? Color.orange.opacity(0.22) : Color.secondary.opacity(0.14)
+                        )
+                      )
+                  }
+                }
+                .font(.caption.weight(active ? .semibold : .medium))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                  Capsule().fill(
+                    active
+                      ? adaptivePine
+                      : isAlert ? Color.orange.opacity(0.12) : Color.secondary.opacity(0.08)
+                  )
+                )
+                .foregroundStyle(active ? Color.white : isAlert ? Color.orange : Color.primary)
+              }
+              .buttonStyle(.plain)
+            }
+          }
+          .padding(.horizontal, 12)
+          .padding(.bottom, 8)
+        }
       }
       Divider()
       if model.area == .agent && model.rows().isEmpty {
@@ -365,11 +410,56 @@ struct RecordDetail: View {
       let norm = doc.hasPrefix("./") ? String(doc.dropFirst(2)) : doc
       return experience.contains { $0.id == "guide:" + norm }
     } ?? false
+    let metaItems = [
+      r.reporter.map { "提报人: " + $0 },
+      r.sourceChannel.map { "来源: " + $0 },
+      r.reviewer.map { "审查: " + $0 },
+      r.verifier.map { "验收: " + $0 },
+    ].compactMap { $0 }
     DetailPage(
-      label: [r.priority, r.stateName, r.product, r.owner ?? r.reportBy].compactMap { $0 }.joined(
-        separator: "  ·  "), title: r.title,
+      label: [r.priority, r.kindLabel, r.stateName, r.product, r.owner ?? r.reportBy]
+        .compactMap { $0 }.joined(separator: "  ·  "),
+      title: r.title,
       icon: r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
     ) {
+      if !metaItems.isEmpty || (r.issueURL != nil && !r.issueURL!.isEmpty) {
+        FlowRow(spacing: 10) {
+          ForEach(metaItems, id: \.self) { item in
+            Text(item).font(.caption).foregroundStyle(.secondary)
+          }
+          if let raw = r.issueURL, let url = URL(string: raw), url.scheme == "https",
+            !experience.contains(where: { $0.id == "url:" + url.absoluteString })
+          {
+            Link("打开关联 Issue ↗", destination: url).font(.caption)
+          }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.secondary.opacity(0.08)))
+      }
+      if r.isUrgentDecision {
+        VStack(alignment: .leading, spacing: 8) {
+          Label(
+            r.needDecision == true ? "需要你拍板决策" : "任务当前已阻塞",
+            systemImage: "exclamationmark.triangle.fill"
+          )
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(.red)
+          Text(r.issues?.isEmpty == false ? r.issues! : "确认结论或协调资源后，点击下方按钮即可恢复执行。")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+          HStack {
+            Button("拍板并开放领取") { model.act("ready", r) }.buttonStyle(.borderedProminent)
+            Button("与 \(model.coordinator.botName) 讨论") {
+              model.openChat("coordinator", record: r)
+            }
+          }.disabled(model.busy)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.red.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.red.opacity(0.25)))
+      }
       if let doc = r.doc, !doc.isEmpty, !docShownInBar {
         Button {
           model.panel("guide", doc)
@@ -643,9 +733,9 @@ struct WorkspaceSettings: View {
       }
       Divider()
       VStack(alignment: .leading, spacing: 6) {
-        Text("交付与评审提醒").font(.headline)
-        Toggle("任务进入待验收、待评审或阻塞时发送 macOS 通知", isOn: $model.notifyEnabled)
-        Text("Dock 图标角标会始终同步显示当前待确认任务数，无需额外通知权限。")
+        Text("双节奏提醒").font(.headline)
+        Toggle("任务阻塞、需拍板或待方案评审时发送即时 macOS 通知", isOn: $model.notifyEnabled)
+        Text("常规待验收交付会静默累计在 Dock 图标角标与工作托盘徽章中，方便你随时批量验收，不打断思路。")
           .font(.caption).foregroundStyle(.secondary)
       }
       Divider()

@@ -80,6 +80,7 @@ struct WorkspaceLocation: Decodable {
       self
     let edit = menu("编辑")
     file.addItem(withTitle: "记下想法", action: #selector(newIdea), keyEquivalent: "n").target = self
+    edit.addItem(withTitle: "快速搜索", action: #selector(findItems), keyEquivalent: "k").target = self
     edit.addItem(withTitle: "查找", action: #selector(findItems), keyEquivalent: "f").target = self
     for (label, action, key) in [
       ("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"),
@@ -88,6 +89,7 @@ struct WorkspaceLocation: Decodable {
       edit.addItem(withTitle: label, action: NSSelectorFromString(action), keyEquivalent: key)
     }
     let view = menu("显示")
+    view.addItem(withTitle: "立即刷新", action: #selector(refreshWorkspace), keyEquivalent: "r").target = self
     let toggle = view.addItem(
       withTitle: "显示或隐藏侧栏", action: #selector(toggleSource), keyEquivalent: "s")
     toggle.keyEquivalentModifierMask = [.control, .command]
@@ -117,6 +119,7 @@ struct WorkspaceLocation: Decodable {
   @objc private func settings() { desk?.model.navigate(.settings) }
   @objc private func addAgent() { desk?.model.panel("registeragent") }
   @objc private func toggleSource() { desk?.toggleSidebar(nil) }
+  @objc private func refreshWorkspace() { desk?.refreshWorkspace() }
   @objc private func newIdea() { desk?.newIdea() }
   @objc private func findItems() { desk?.findItems() }
   @objc private func openInBrowser() {

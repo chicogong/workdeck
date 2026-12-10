@@ -112,6 +112,20 @@ const link = (label, url) =>
   /^https:\/\//i.test(url || "")
     ? `<a rel="noreferrer noopener" class="link" target="_blank" href="${esc(url)}">${esc(label)} ↗</a>`
     : "";
+const kindLabels = {
+  bug: "Bug",
+  feature: "需求",
+  decision: "决策",
+  chore: "杂项",
+};
+const kindBadge = (k) =>
+  k && kindLabels[k]
+    ? `<span class="kind-pill kind-${esc(k)}">${esc(kindLabels[k])}</span>`
+    : "";
+const decisionBadge = (r) =>
+  r?.need_decision
+    ? '<span class="pill urgent-pill">需拍板</span>'
+    : "";
 const pill = (state) =>
   `<span class="pill ${esc(state)}">${esc(states[state] || state)}</span>`;
 const priority = (p) =>
@@ -132,14 +146,17 @@ function toast(msg) {
   const t = $("#toast");
   t.textContent = msg;
   t.hidden = false;
-  toastTimer = setTimeout(() => (t.hidden = true), 3500);
+  t.classList.remove("toast-in");
+  void t.offsetWidth;
+  t.classList.add("toast-in");
+  toastTimer = setTimeout(() => (t.hidden = true), 3200);
 }
 function rows(items, empty = "这里还没有记录") {
   return items.length
     ? items
         .map(
           (r) =>
-            `<button class="row" data-act="show" data-arg="${esc(r.id)}">${priority(r.priority)}<span class="grow"><span class="title">${esc(r.title)}</span><small class="meta line">${esc([r.product, r.owner || r.assignee, stamp(r.updated)].filter(Boolean).join(" · "))}</small></span>${pill(r.state)}</button>`,
+            `<button class="row" data-act="show" data-arg="${esc(r.id)}">${priority(r.priority)}${kindBadge(r.kind)}<span class="grow"><span class="title">${esc(r.title)}</span><small class="meta line">${esc([r.product, r.owner || r.assignee, r.reporter ? "提报:" + r.reporter : "", stamp(r.updated)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`,
         )
         .join("")
     : `<div class="empty">${esc(empty)}</div>`;
@@ -250,6 +267,17 @@ function extractExperienceActions(r) {
           target: u.href,
         };
       }
+      const issueIdx = parts.indexOf("issues");
+      if (issueIdx >= 0 && parts[issueIdx + 1]) {
+        const num = parts[issueIdx + 1];
+        return {
+          id: "url:" + u.href,
+          label: /^\d+$/.test(num) ? `打开 Issue #${num}` : "打开 Issue",
+          priority: 1,
+          kind: "url",
+          target: u.href,
+        };
+      }
       if (parts.includes("actions")) {
         return {
           id: "url:" + u.href,
@@ -316,6 +344,7 @@ function extractExperienceActions(r) {
     }
     return null;
   };
+  if (r.issue_url) add(classifyUrl(r.issue_url));
   if (r.url) add(classifyUrl(r.url));
   if (r.doc) add(classifyPath(r.doc));
   const texts = [r.steps, r.evidence, r.report, r.state === "review" ? r.plan : ""].filter(
@@ -348,9 +377,18 @@ function recordDetail(id) {
   if (!r) return;
   current = id;
   currentRevision = r.revision ?? -1;
+  const metaParts = [
+    r.reporter ? `提报人: ${r.reporter}` : "",
+    r.source_channel ? `来源: ${r.source_channel}` : "",
+    r.reviewer ? `审查: ${r.reviewer}` : "",
+    r.verifier ? `验收: ${r.verifier}` : "",
+  ].filter(Boolean);
   let body =
     modalHead(r.title, r.id) +
-    `<div class="actions">${pill(r.state)} ${priority(r.priority)} <small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
+    `<div class="actions">${pill(r.state)} ${decisionBadge(r)} ${priority(r.priority)} ${kindBadge(r.kind)} <small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
+  if (metaParts.length || r.issue_url) {
+    body += `<div class="meta-strip">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}${r.issue_url ? link("关联 Issue", r.issue_url) : ""}</div>`;
+  }
   if (r.id.startsWith("IDEA-")) {
     body +=
       markdownSection("原始想法", r.body) +
@@ -377,6 +415,9 @@ function recordDetail(id) {
         rows(tasks().filter((t) => t.product === r.title)),
       );
   } else {
+    if (r.state === "blocked" || r.need_decision) {
+      body += `<div class="urgent-banner"><strong>${r.need_decision ? "需要你拍板决策" : "任务当前已阻塞"}</strong><p>${esc(r.issues || "确认结论或协调资源后，点击下方按钮即可恢复执行。")}</p><div class="actions">${btn("拍板并开放领取", "ready", id, "primary small")}${btn("与 Bot 讨论 ↗", "chat", "coordinator", "secondary small")}</div></div>`;
+    }
     const exp = experienceBar(r);
     const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
     body +=
@@ -415,7 +456,7 @@ function recordDetail(id) {
     if (["backlog", "ready"].includes(r.state))
       acts.push(btn("调整任务", "edit", id));
     if (r.state === "doing") acts.push(btn("收回领取", "reclaim", id));
-    if (["backlog", "blocked"].includes(r.state))
+    if (r.state === "backlog")
       acts.push(btn("开放领取", "ready", id, "primary"));
     if (r.state === "review")
       acts.push(
@@ -477,12 +518,15 @@ async function saved(r) {
     recordDetail(r.id);
   }
 }
+const kindSelect = (k = "") =>
+  `<label for="f-kind">任务类型（可选）</label><select id="f-kind" name="kind">${[["", "未指定"], ["feature", "需求"], ["bug", "Bug"], ["decision", "决策"], ["chore", "杂项"]].map(([v, l]) => `<option value="${v}" ${v === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
 function newTask() {
   showEditor(
     "新建任务",
     field("任务标题", "title") +
       field("目标与范围", "body", "area") +
       field("所属产品", "product", "text", "", false) +
+      kindSelect("") +
       priorities("P2") +
       field("验收标准 · 每行一项", "criteria", "area") +
       '<label><input type="checkbox" name="review">实施前需要方案评审</label>',
@@ -539,18 +583,30 @@ async function preview(id) {
       )
       .join("") + btn("确认所选任务", "apply", id, "primary");
 }
+let searchIndex = 0;
 function searchDialog() {
+  searchIndex = 0;
   showEditor(
     "搜索工作区",
-    '<input id="search-q" aria-label="搜索" placeholder="任务、想法、产品或仓库"><div id="search-results"></div>',
+    '<input id="search-q" aria-label="搜索" placeholder="任务、想法、产品或仓库（↑↓ 选择，↵ 打开）"><div id="search-results"></div>',
   );
   searchResults();
 }
+function highlightSearchItem() {
+  const items = [...document.querySelectorAll("#search-results [data-act]")];
+  if (!items.length) return;
+  searchIndex = ((searchIndex % items.length) + items.length) % items.length;
+  items.forEach((el, i) => {
+    el.classList.toggle("kbd-focus", i === searchIndex);
+    if (i === searchIndex) el.scrollIntoView({ block: "nearest" });
+  });
+}
 function searchResults() {
   const q = $("#search-q").value.trim().toLowerCase();
+  searchIndex = 0;
   const result = records
     .filter((r) =>
-      [r.id, r.title, r.body, r.product, r.plan, r.evidence, r.steps].some(
+      [r.id, r.title, r.body, r.product, r.kind, r.reporter, r.plan, r.evidence, r.steps].some(
         (v) => v?.toLowerCase().includes(q),
       ),
     )
@@ -559,8 +615,10 @@ function searchResults() {
     ? catalog.repos.filter((r) => r.path.toLowerCase().includes(q)).slice(0, 6)
     : [];
   $("#search-results").innerHTML =
+    (q ? `<p class="search-meta">找到 ${result.length + repo.length} 项匹配</p>` : "") +
     rows(result, repo.length ? "没有匹配的工作记录。" : "没有匹配的记录。") +
-    repo.map((r) => btn(r.path, "repo", r.path, "chip")).join("");
+    (repo.length ? `<div class="actions">${repo.map((r) => btn(r.path, "repo", r.path, "chip")).join("")}</div>` : "");
+  highlightSearchItem();
 }
 async function dispatch(a, arg, el) {
   $("#form-error")?.replaceChildren();
@@ -877,20 +935,53 @@ document.addEventListener("input", (e) => {
     $("#proposals")?.replaceChildren();
   }
 });
+async function manualRefresh() {
+  const btnEl = $("#refresh-button");
+  if (btnEl) btnEl.classList.add("spinning");
+  try {
+    await refresh(true);
+    toast("工作区已刷新");
+  } catch (err) {
+    fail(err);
+  } finally {
+    setTimeout(() => btnEl?.classList.remove("spinning"), 360);
+  }
+}
 $("#search-button").onclick = searchDialog;
+if ($("#refresh-button")) $("#refresh-button").onclick = manualRefresh;
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     if (editor.hidden) searchDialog();
+    else $("#search-q")?.focus();
+    return;
   }
-});
-if (!nativePanel) setInterval(() => {
-  if (!document.hidden && editor.hidden) refresh().catch(fail);
-}, 4000);
-if (!nativePanel) window.addEventListener("focus", () => {
-  if (editor.hidden) refresh().catch(fail);
-});
-document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "r" && !e.shiftKey) {
+    e.preventDefault();
+    manualRefresh();
+    return;
+  }
+  if (!editor.hidden && $("#search-q") && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) {
+    const items = [...document.querySelectorAll("#search-results [data-act]")];
+    if (!items.length) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      searchIndex += 1;
+      highlightSearchItem();
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      searchIndex -= 1;
+      highlightSearchItem();
+      return;
+    }
+    if (e.key === "Enter" && document.activeElement?.id === "search-q") {
+      e.preventDefault();
+      items[searchIndex]?.click();
+      return;
+    }
+  }
   if (e.key === "Escape" && (!detail.hidden || !editor.hidden)) {
     e.preventDefault();
     closeSide();
@@ -901,6 +992,12 @@ document.addEventListener("keydown", (e) => {
     e.target.id === "capture-text"
   )
     $("#capture-form").requestSubmit();
+});
+if (!nativePanel) setInterval(() => {
+  if (!document.hidden && editor.hidden) refresh().catch(fail);
+}, 4000);
+if (!nativePanel) window.addEventListener("focus", () => {
+  if (editor.hidden) refresh().catch(fail);
 });
 async function loadDocPR(docPath, requestEpoch) {
   const box = $("#doc-pr-panel");

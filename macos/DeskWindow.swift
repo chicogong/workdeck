@@ -114,6 +114,12 @@ import SwiftUI
     model.chooseFirst()
   }
   @objc func findItems() { searchItem.beginSearchInteraction() }
+  @objc func refreshWorkspace() {
+    Task {
+      await model.refresh()
+      model.notify("工作区已刷新")
+    }
+  }
   @objc func newIdea() {
     searchItem.searchField.stringValue = ""
     model.navigate(.tray)

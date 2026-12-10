@@ -136,6 +136,7 @@ small,
   font-weight: 540;
   border-radius: 6px;
   padding: 6px 15px;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .nav.active {
   background: #eeedf3;
@@ -143,6 +144,7 @@ small,
 }
 .nav:hover,
 #search-button:hover,
+.icon-btn:hover,
 .secondary:hover,
 .entry:hover,
 .row:hover,
@@ -151,8 +153,41 @@ small,
 .product-entry:hover {
   background: #f0f0f4;
 }
-#search-button {
+.topbar-tools {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.icon-btn {
+  width: 30px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--soft);
+  font-size: 14px;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+.icon-btn:active,
+.primary:active,
+.secondary:active,
+.lead-button:active,
+.chip:active,
+.wf-step:active {
+  transform: scale(0.97);
+}
+.icon-btn.spinning .refresh-glyph {
+  display: inline-block;
+  animation: spin360 0.4s ease;
+}
+@keyframes spin360 {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+#search-button {
   display: flex;
   align-items: center;
   gap: 30px;
@@ -161,6 +196,7 @@ small,
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 4px 8px;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 kbd {
   font:
@@ -245,6 +281,7 @@ main {
   font-size: 12px;
   font-weight: 520;
   padding: 7px 12px;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
 }
 .primary {
   background: #3e384f;
@@ -253,6 +290,7 @@ main {
 .primary:hover,
 .lead-button:hover {
   background: #51465d;
+  box-shadow: 0 2px 8px #3e384f24;
 }
 .primary span {
   margin-left: 10px;
@@ -328,19 +366,121 @@ main {
 .section-head small {
   color: var(--faint);
 }
+.wf-wrap {
+  margin-top: 14px;
+}
+.wf-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+}
+.wf-sep {
+  color: var(--faint);
+  font-size: 13px;
+  flex-shrink: 0;
+  user-select: none;
+}
+.wf-step {
+  flex: 1 1 0;
+  min-width: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #fafafc;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
+}
+.wf-step:hover {
+  background: #f2f2f7;
+  border-color: #d2d2dc;
+}
+.wf-step.active {
+  background: #eef6f2;
+  border-color: var(--tint);
+  box-shadow: 0 2px 8px #19654e16;
+}
+.wf-step.has-alert:not(.active) {
+  background: #fff9f2;
+  border-color: #ead3b1;
+}
+.wf-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.wf-num {
+  font-size: 11px;
+  color: var(--faint);
+}
+.wf-label {
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.wf-count {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--soft);
+  background: #ececf1;
+  border-radius: 99px;
+  min-width: 22px;
+  padding: 1px 7px;
+  text-align: center;
+}
+.wf-step.active .wf-count {
+  background: var(--tint);
+  color: white;
+}
+.wf-step.has-alert:not(.active) .wf-count {
+  background: #d97724;
+  color: white;
+}
+.wf-reset {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
 .decision {
   border: 1px solid #e5ded0;
   background: #fffcf5;
   border-radius: 10px;
   padding: 13px 15px;
-  margin: 7px 0;
+  margin: 8px 0;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.decision:hover {
+  border-color: #d5c7ad;
+  box-shadow: 0 2px 10px #4f45330e;
+}
+.decision.urgent {
+  border-color: #e6b8b0;
+  background: #fff7f6;
+}
+.decision.urgent .decision-label {
+  color: #a6342a;
+}
+.decision.urgent .decision-label i {
+  background: #d44235;
+}
+.decision.urgent .primary {
+  background: #a6342a;
+}
+.decision.urgent .primary:hover {
+  background: #8c2920;
 }
 .decision-label {
   color: #876a38;
   font-size: 11px;
   gap: 6px;
 }
-.decision-label span {
+.decision-label span:last-child {
   color: #827b70;
   margin-left: auto;
 }
@@ -379,11 +519,97 @@ main {
 .decision .primary {
   background: #4f4533;
 }
+.urgent-banner {
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #e6b8b0;
+  background: #fff7f6;
+  border-radius: 10px;
+}
+.urgent-banner strong {
+  display: block;
+  color: #a6342a;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.urgent-banner p {
+  font-size: 12.5px;
+  color: var(--soft);
+}
+.urgent-banner .primary {
+  background: #a6342a;
+}
+.urgent-banner .primary:hover {
+  background: #8c2920;
+}
+.meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--soft);
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f4f4f8;
+  margin: 6px 0 12px;
+}
+.kind-pill {
+  font-size: 10px;
+  font-weight: 560;
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.kind-bug {
+  background: #fdeaea;
+  color: #b53232;
+}
+.kind-feature {
+  background: #e4f3ef;
+  color: #19654e;
+}
+.kind-decision {
+  background: #efeafc;
+  color: #5d459e;
+}
+.kind-chore {
+  background: #ededf1;
+  color: #5c5e69;
+}
+.pill.urgent-pill,
+.pill.blocked {
+  background: #fdeaea;
+  color: #b53232;
+}
+.task-symbol.blocked {
+  border-color: #d44235;
+}
+.task-symbol.doing {
+  border-color: #66579c;
+}
 .empty {
   color: var(--faint);
   font-size: 12px;
-  padding: 11px 0;
+  padding: 12px 0;
   border-top: 1px solid var(--line);
+}
+.empty-ok {
+  color: var(--tint);
+  background: #f3faf6;
+  border: 1px solid #d7ebdf;
+  border-radius: 8px;
+  padding: 10px 13px;
+  font-weight: 520;
+}
+.search-meta {
+  font-size: 11.5px;
+  color: var(--faint);
+  margin: 6px 0 4px;
+}
+.kbd-focus {
+  background: #edf5f1 !important;
+  border-radius: 6px;
+  box-shadow: inset 2px 0 0 var(--tint);
 }
 .todo-line,
 .entry,
@@ -725,15 +951,23 @@ summary {
 }
 #toast {
   position: fixed;
-  bottom: 18px;
+  bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 8px 15px;
+  padding: 8px 16px;
   color: white;
-  background: #3b3943;
-  border-radius: 7px;
-  box-shadow: 0 3px 12px #0002;
-  z-index: 4;
+  background: #2f2e36;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px #0003;
+  z-index: 10;
+  font-size: 13px;
+}
+#toast.toast-in {
+  animation: toastPop 0.18s ease-out;
+}
+@keyframes toastPop {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
 }
 .guide button {
   white-space: normal;
@@ -1100,12 +1334,52 @@ summary {
     border-color: #3a3d45;
     box-shadow: none;
   }
+  .wf-step {
+    background: #212327;
+    border-color: #34373d;
+  }
+  .wf-step:hover {
+    background: #282b30;
+    border-color: #464a52;
+  }
+  .wf-step.active {
+    background: #1e3129;
+    border-color: #5ca684;
+  }
+  .wf-step.has-alert:not(.active) {
+    background: #2f251c;
+    border-color: #63492c;
+  }
+  .wf-count {
+    background: #2f3238;
+    color: var(--soft);
+  }
   .decision {
     background: #28241d;
     border-color: #4b402d;
   }
+  .decision.urgent,
+  .urgent-banner {
+    background: #302022;
+    border-color: #663438;
+  }
+  .decision.urgent .decision-label,
+  .urgent-banner strong {
+    color: #f49b94;
+  }
   .decision-label {
     color: #e3be76;
+  }
+  .meta-strip {
+    background: #24262b;
+  }
+  .empty-ok {
+    background: #1e2c25;
+    border-color: #314b3e;
+    color: #8ad6a9;
+  }
+  .kbd-focus {
+    background: #223029 !important;
   }
   .lead-card {
     background: #202a25;
@@ -1119,9 +1393,24 @@ summary {
     box-shadow: inset 2px 0 0 #5ca684;
   }
   .pill,
-  .prio {
+  .prio,
+  .kind-chore {
     background: #2c2f34;
     color: var(--soft);
+  }
+  .kind-bug,
+  .pill.urgent-pill,
+  .pill.blocked {
+    background: #3d2224;
+    color: #f29b9b;
+  }
+  .kind-feature {
+    background: #1e332c;
+    color: #7cd4b0;
+  }
+  .kind-decision {
+    background: #2d2642;
+    color: #c5b6f5;
   }
   .pill.review,
   .pill.verify,
@@ -1138,10 +1427,6 @@ summary {
   .pill.completed {
     background: #1f3327;
     color: #8ad6a9;
-  }
-  .pill.blocked {
-    background: #3d2224;
-    color: #f29b9b;
   }
   .workname {
     color: #c8cacf;

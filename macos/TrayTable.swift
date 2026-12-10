@@ -269,8 +269,13 @@ final class TrayCell: NSTableCellView {
     } else {
       check.contentTintColor = isChecked ? .systemGreen : .secondaryLabelColor
       mark.contentTintColor =
-        ["verify", "review"].contains(rowState)
-        ? .systemOrange : rowState == "completed" ? .systemGreen : .secondaryLabelColor
+        rowState == "blocked"
+        ? .systemRed
+        : ["verify", "review"].contains(rowState)
+          ? .systemOrange
+          : rowState == "doing"
+            ? .systemPurple
+            : rowState == "completed" || rowState == "done" ? .systemGreen : .secondaryLabelColor
     }
     if let prio = rowPriority, ["P0", "P1"].contains(prio) {
       priorityBadge.stringValue = " " + prio + " "

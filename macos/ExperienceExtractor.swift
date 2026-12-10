@@ -73,6 +73,16 @@ private func classifyURL(_ raw: String) -> ExperienceAction? {
         kind: .externalURL(url)
       )
     }
+    if let issueIdx = parts.firstIndex(of: "issues"), issueIdx + 1 < parts.count {
+      let num = parts[issueIdx + 1]
+      return ExperienceAction(
+        id: "url:" + url.absoluteString,
+        label: Int(num) != nil ? "打开 Issue #\(num)" : "打开 Issue",
+        symbol: "exclamationmark.circle",
+        priority: 1,
+        kind: .externalURL(url)
+      )
+    }
     if parts.contains("actions") {
       return ExperienceAction(
         id: "url:" + url.absoluteString,
@@ -162,6 +172,9 @@ func extractExperienceActions(
     results.append(action)
   }
 
+  if let issue = record.issueURL, !issue.isEmpty {
+    add(classifyURL(issue))
+  }
   if let u = record.url, !u.isEmpty {
     add(classifyURL(u))
   }
@@ -203,6 +216,7 @@ func extractExperienceActions(
   return results
 }
 
+/// V3.2 双节奏提醒：仅对阻塞/需拍板/方案评审发送即时通知；verify 交付静默累计到 Dock 角标，留给人批量验收。
 func detectNotificationCandidates(
   previousStates: [String: String],
   records: [WorkRecord]
@@ -212,14 +226,6 @@ func detectNotificationCandidates(
     let prev = previousStates[r.id]
     guard prev != r.state else { continue }
     switch r.state {
-    case "verify":
-      let actor = r.reportBy ?? r.owner ?? "Agent"
-      out.append(
-        NotificationCandidate(
-          recordID: r.id,
-          title: "待验收 · WorkDeck",
-          body: "\(r.title)（\(actor) 已提交交付）"
-        ))
     case "review":
       let actor = r.planBy ?? r.owner ?? "Agent"
       out.append(
@@ -230,11 +236,12 @@ func detectNotificationCandidates(
         ))
     case "blocked":
       let actor = r.owner ?? "Agent"
+      let urgent = r.needDecision == true
       out.append(
         NotificationCandidate(
           recordID: r.id,
-          title: "任务受阻 · WorkDeck",
-          body: "\(r.title)（\(actor) 登记了阻塞）"
+          title: urgent ? "急需拍板 · WorkDeck" : "任务受阻 · WorkDeck",
+          body: "\(r.title)（\(actor) \(urgent ? "需要你拍板后继续" : "登记了阻塞")）"
         ))
     default:
       break

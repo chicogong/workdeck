@@ -1,0 +1,58 @@
+name: WorkDeck 任务提报
+description: 通过手机或浏览器提交新需求、Bug 或决策项，自动进入 WorkDeck 工作区
+title: "[WorkDeck] "
+labels: ["workdeck"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交后，如果已启用 `workdeck-issue-intake` 工作流，此 Issue 会自动入库到 `.workdeck` 任务池，由 WorkDeck Bot 分发给 Agent 执行，完成后单向回写结论并关闭。
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 任务类型
+      options:
+        - feature
+        - bug
+        - decision
+        - chore
+      default: 0
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 优先级
+      options:
+        - P0
+        - P1
+        - P2
+        - P3
+      default: 2
+    validations:
+      required: true
+  - type: input
+    id: product
+    attributes:
+      label: 所属产品线（可选）
+      placeholder: 例如 workdeck / voxflow / aimake
+  - type: textarea
+    id: description
+    attributes:
+      label: 背景与目标
+      placeholder: 简要说明想解决什么问题或希望达到的效果
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: 验收标准（每行一条，可选）
+      placeholder: |
+        桌面端和网页端展示正常
+        全量单元测试通过
+  - type: checkboxes
+    id: review
+    attributes:
+      label: 评审选项
+      options:
+        - label: 实施前需要先提交方案由我评审（简单改动可不勾选，直接执行）

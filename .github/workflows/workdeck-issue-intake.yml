@@ -1,0 +1,49 @@
+name: WorkDeck Issue Intake
+
+on:
+  issues:
+    types: [opened, labeled]
+
+jobs:
+  import-to-workdeck:
+    if: contains(github.event.issue.labels.*.name, 'workdeck') && vars.WORKDECK_DATA_REPO != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout WorkDeck tooling
+        uses: actions/checkout@v4
+        with:
+          path: workdeck-tool
+
+      - name: Checkout private .workdeck data repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.WORKDECK_DATA_REPO }}
+          token: ${{ secrets.WORKDECK_DATA_TOKEN }}
+          path: workdeck-data
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Build workdeck CLI
+        working-directory: workdeck-tool
+        run: go build -o ../workdeck-bin ./cmd/workdeck
+
+      - name: Import GitHub Issue into .workdeck
+        run: |
+          python3 workdeck-tool/scripts/import_issue.py \
+            --bin ./workdeck-bin \
+            --dir ./workdeck-data \
+            import --event "${{ github.event_path }}"
+
+      - name: Commit and push .workdeck
+        working-directory: workdeck-data
+        run: |
+          git config user.name "WorkDeck Bot"
+          git config user.email "workdeck-bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(intake): import issue #${{ github.event.issue.number }}"
+            git push
+          fi

@@ -16,9 +16,14 @@
         <img src="/mark.png" width="36" height="36" alt="" />WorkDeck
       </div>
       <nav id="nav" aria-label="主导航"></nav>
-      <button id="search-button" aria-label="搜索工作区">
-        搜索 <kbd>⌘ K</kbd>
-      </button>
+      <div class="topbar-tools">
+        <button id="refresh-button" class="icon-btn" title="刷新工作区 (⌘R)" aria-label="刷新工作区">
+          <span class="refresh-glyph" aria-hidden="true">↻</span>
+        </button>
+        <button id="search-button" aria-label="搜索工作区">
+          搜索 <kbd>⌘ K</kbd>
+        </button>
+      </div>
     </header>
     <div class="layout">
       <main id="main" tabindex="-1"></main>
