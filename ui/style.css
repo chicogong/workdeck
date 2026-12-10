@@ -218,6 +218,7 @@ kbd {
 main,
 #rail {
   overflow: auto;
+  overscroll-behavior: contain;
   min-width: 0;
   min-height: 0;
 }
@@ -1360,6 +1361,7 @@ summary {
   }
   .nav:hover,
   #search-button:hover,
+  .icon-btn:hover,
   .secondary:hover,
   .entry:hover,
   .row:hover,
@@ -1538,7 +1540,7 @@ summary {
 .todo-line,
 .person,
 .product-entry {
-  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease, padding-left 0.12s ease;
 }
 .check {
   transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -1551,7 +1553,8 @@ summary {
   60% { transform: scale(1.1); }
   100% { transform: scale(1); }
 }
-#detail-content.detail-in {
+#detail-content.detail-in,
+#editor-content.detail-in {
   animation: detailIn 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes detailIn {

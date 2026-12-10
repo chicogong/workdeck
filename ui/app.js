@@ -529,11 +529,15 @@ function recordDetail(id) {
 }
 function showEditor(title, html, fn = null, submit = "保存") {
   submitEditor = fn;
-  $("#editor-content").innerHTML =
+  const box = $("#editor-content");
+  box.innerHTML =
     modalHead(title) +
     `<form id="ef">${html}<p class="error" role="alert" id="form-error"></p>${fn ? `<div class="actions"><button class="primary" type="submit">${esc(submit)}</button></div>` : ""}</form>`;
   sideVisibility("editor");
   $("#rail").scrollTop = 0;
+  box.classList.remove("detail-in");
+  void box.offsetWidth;
+  box.classList.add("detail-in");
   requestAnimationFrame(() =>
     $("#ef textarea,#ef input:not([type=checkbox])")?.focus(),
   );

@@ -50,6 +50,39 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     }
   }
   var stateName: String { stateNames[state] ?? state }
+  var parsedMeta: (title: String, priority: String?, product: String?) {
+    var displayTitle = title
+    var displayPriority = priority
+    var displayProduct = product
+    if isTodo || isIdea {
+      for _ in 0..<2 {
+        let open: Character? = displayTitle.first == "[" ? "[" : displayTitle.first == "【" ? "【" : nil
+        let closeChar: Character? = open == "[" ? "]" : open == "【" ? "】" : nil
+        guard let closeChar,
+          let closeIdx = displayTitle.firstIndex(of: closeChar),
+          closeIdx > displayTitle.startIndex
+        else { break }
+        let token = String(displayTitle[displayTitle.index(after: displayTitle.startIndex)..<closeIdx])
+          .trimmingCharacters(in: .whitespaces)
+        let rest = String(displayTitle[displayTitle.index(after: closeIdx)...])
+          .trimmingCharacters(in: .whitespaces)
+        guard !token.isEmpty, !rest.isEmpty else { break }
+        let upper = token.uppercased()
+        if (displayPriority == nil || displayPriority!.isEmpty),
+          ["P0", "P1", "P2", "P3", "P4"].contains(upper)
+        {
+          displayPriority = upper
+          displayTitle = rest
+        } else if (displayProduct == nil || displayProduct!.isEmpty), token.count <= 16 {
+          displayProduct = token
+          displayTitle = rest
+        } else {
+          break
+        }
+      }
+    }
+    return (displayTitle, displayPriority, displayProduct)
+  }
 }
 let stateNames = [
   "review": "待审方案", "verify": "待验收", "backlog": "待安排", "ready": "待领取", "doing": "执行中",
@@ -361,47 +394,18 @@ struct AgentInfo: Identifiable {
     case "done": symbol = "checkmark.circle"
     default: symbol = "circle.dotted"
     }
-    var displayTitle = r.title
-    var displayPriority = r.priority
-    var displayProduct = r.product
-    if r.isTodo || r.isIdea {
-      for _ in 0..<2 {
-        let open: Character? = displayTitle.first == "[" ? "[" : displayTitle.first == "【" ? "【" : nil
-        let closeChar: Character? = open == "[" ? "]" : open == "【" ? "】" : nil
-        guard let closeChar,
-          let closeIdx = displayTitle.firstIndex(of: closeChar),
-          closeIdx > displayTitle.startIndex
-        else { break }
-        let token = String(displayTitle[displayTitle.index(after: displayTitle.startIndex)..<closeIdx])
-          .trimmingCharacters(in: .whitespaces)
-        let rest = String(displayTitle[displayTitle.index(after: closeIdx)...])
-          .trimmingCharacters(in: .whitespaces)
-        guard !token.isEmpty, !rest.isEmpty else { break }
-        let upper = token.uppercased()
-        if (displayPriority == nil || displayPriority!.isEmpty),
-          ["P0", "P1", "P2", "P3", "P4"].contains(upper)
-        {
-          displayPriority = upper
-          displayTitle = rest
-        } else if (displayProduct == nil || displayProduct!.isEmpty), token.count <= 16 {
-          displayProduct = token
-          displayTitle = rest
-        } else {
-          break
-        }
-      }
-    }
+    let meta = r.parsedMeta
     let info = [
       r.needDecision == true ? "需拍板" : nil,
       r.kindLabel,
-      displayProduct,
+      meta.product,
       r.owner ?? r.assignee ?? r.reportBy,
       r.isTodo ? nil : (stateNames[currentState] ?? currentState),
     ]
       .compactMap { $0 }.joined(separator: " · ")
     return TrayRow(
-      id: r.id, title: displayTitle, subtitle: info, symbol: symbol, state: currentState,
-      priority: displayPriority, revision: r.revision
+      id: r.id, title: meta.title, subtitle: info, symbol: symbol, state: currentState,
+      priority: meta.priority, revision: r.revision
     )
   }
   func rows() -> [TrayRow] {

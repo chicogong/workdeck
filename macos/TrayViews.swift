@@ -623,10 +623,12 @@ struct RecordDetail: View {
       r.reviewer.map { "审查: " + $0 },
       r.verifier.map { "验收: " + $0 },
     ].compactMap { $0 }
+    let meta = r.parsedMeta
+    let currentState = model.effectiveState(r)
     DetailPage(
-      label: [r.priority, r.kindLabel, r.stateName, r.product, r.owner ?? r.reportBy]
+      label: [meta.priority, r.kindLabel, stateNames[currentState] ?? currentState, meta.product, r.owner ?? r.reportBy]
         .compactMap { $0 }.joined(separator: "  ·  "),
-      title: r.title,
+      title: meta.title,
       icon: r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
     ) {
       if !metaItems.isEmpty || (r.issueURL != nil && !r.issueURL!.isEmpty) {
