@@ -219,7 +219,11 @@ struct AgentInfo: Identifiable {
   @Published var workflowStage: WorkflowStage = .all
   @Published var message = ""
   @Published var busy = false
+  @Published private(set) var inFlightIDs: Set<String> = []
+  @Published private(set) var optimisticStates: [String: String] = [:]
   @Published var syncing = false
+  func isInFlight(_ id: String) -> Bool { inFlightIDs.contains(id) }
+  func effectiveState(_ r: WorkRecord) -> String { optimisticStates[r.id] ?? r.state }
   @Published var syncAvailable = false
   @Published var notifyEnabled: Bool = {
     if UserDefaults.standard.object(forKey: "workdeck.notifyEnabled") == nil { return true }
@@ -345,8 +349,9 @@ struct AgentInfo: Identifiable {
     search.isEmpty || text.localizedCaseInsensitiveContains(search)
   }
   func workRow(_ r: WorkRecord) -> TrayRow {
+    let currentState = effectiveState(r)
     let symbol: String
-    switch r.state {
+    switch currentState {
     case "verify", "review": symbol = "tray.and.arrow.down"
     case "todo": symbol = "square"
     case "completed": symbol = "checkmark.square.fill"
@@ -391,11 +396,11 @@ struct AgentInfo: Identifiable {
       r.kindLabel,
       displayProduct,
       r.owner ?? r.assignee ?? r.reportBy,
-      r.isTodo ? nil : r.stateName,
+      r.isTodo ? nil : (stateNames[currentState] ?? currentState),
     ]
       .compactMap { $0 }.joined(separator: " · ")
     return TrayRow(
-      id: r.id, title: displayTitle, subtitle: info, symbol: symbol, state: r.state,
+      id: r.id, title: displayTitle, subtitle: info, symbol: symbol, state: currentState,
       priority: displayPriority, revision: r.revision
     )
   }
@@ -672,9 +677,43 @@ struct AgentInfo: Identifiable {
   func act(
     _ action: String, _ r: WorkRecord, _ extra: [String: Any] = [:], selectResult: Bool = false
   ) {
-    mutate(
-      action, extra.merging(["id": r.id, "revision": r.revision, "actor": "human"]) { _, b in b },
-      selectResult: selectResult)
+    guard !inFlightIDs.contains(r.id) else { return }
+    let optimistic: String? = {
+      switch action {
+      case "todo.set": return extra["state"] as? String
+      case "ready", "approve": return "ready"
+      case "accept": return "done"
+      default: return nil
+      }
+    }()
+    inFlightIDs.insert(r.id)
+    if let optimistic {
+      optimisticStates[r.id] = optimistic
+      recordsVersion += 1
+    }
+    let initialArea = area
+    let fields = extra.merging(["id": r.id, "revision": r.revision, "actor": "human"]) { _, b in b }
+    Task {
+      defer {
+        inFlightIDs.remove(r.id)
+        if optimistic != nil {
+          optimisticStates.removeValue(forKey: r.id)
+          recordsVersion += 1
+        }
+      }
+      do {
+        let row = try await api.get(WorkRecord.self, action, fields)
+        await refresh()
+        if selectResult && area == initialArea {
+          search = ""
+          selected = row.id
+          route = nil
+        }
+      } catch {
+        notify(error.localizedDescription)
+        await refresh()
+      }
+    }
   }
   func moveTodo(_ r: WorkRecord, by delta: Int) {
     let items = openTodos

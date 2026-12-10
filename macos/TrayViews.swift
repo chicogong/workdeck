@@ -114,6 +114,60 @@ private struct WorkerSidebarRow: View {
   }
 }
 
+private struct PressScaleButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .scaleEffect(configuration.isPressed ? 0.97 : 1)
+      .opacity(configuration.isPressed ? 0.85 : 1)
+      .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+  }
+}
+
+private struct StagePillButton: View {
+  let title: String
+  let count: Int?
+  let active: Bool
+  let isAlert: Bool
+  let action: () -> Void
+  @State private var hovering = false
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 4) {
+        Text(title)
+        if let count {
+          Text(String(count))
+            .font(.system(size: 10, weight: .semibold))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(
+              Capsule().fill(
+                active
+                  ? Color.white.opacity(0.24)
+                  : isAlert ? Color.orange.opacity(0.22) : Color.secondary.opacity(0.14)
+              )
+            )
+        }
+      }
+      .font(.caption.weight(active ? .semibold : .medium))
+      .padding(.horizontal, 8)
+      .padding(.vertical, 4)
+      .background(
+        Capsule().fill(
+          active
+            ? adaptivePine
+            : isAlert
+              ? Color.orange.opacity(hovering ? 0.20 : 0.12)
+              : Color.secondary.opacity(hovering ? 0.16 : 0.08)
+        )
+      )
+      .foregroundStyle(active ? Color.white : isAlert ? Color.orange : Color.primary)
+      .contentShape(Capsule())
+    }
+    .buttonStyle(PressScaleButtonStyle())
+    .onHover { hovering = $0 }
+  }
+}
+
 private struct FooterIconButton: View {
   let symbol, help: String
   var active = false
@@ -133,8 +187,9 @@ private struct FooterIconButton: View {
                 : hovering ? Color.primary.opacity(0.07) : Color.clear
             )
         )
+        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
-    .buttonStyle(.plain)
+    .buttonStyle(PressScaleButtonStyle())
     .onHover { hovering = $0 }
     .help(help)
     .accessibilityLabel(help)
@@ -354,42 +409,16 @@ struct TrayColumn: View {
         .padding(.horizontal, 12).padding(.bottom, 7)
         FlowRow(spacing: 5) {
           ForEach(WorkflowStage.allCases) { stage in
-            let active = model.workflowStage == stage
             let count = model.stageCount(stage)
-            let isAlert = stage == .confirm && count > 0
-            Button {
+            StagePillButton(
+              title: stage.rawValue,
+              count: stage == .all ? nil : count,
+              active: model.workflowStage == stage,
+              isAlert: stage == .confirm && count > 0
+            ) {
               model.workflowStage = stage
               model.chooseFirst()
-            } label: {
-              HStack(spacing: 4) {
-                Text(stage.rawValue)
-                if stage != .all {
-                  Text(String(count))
-                    .font(.system(size: 10, weight: .semibold))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(
-                      Capsule().fill(
-                        active
-                          ? Color.white.opacity(0.24)
-                          : isAlert ? Color.orange.opacity(0.22) : Color.secondary.opacity(0.14)
-                      )
-                    )
-                }
-              }
-              .font(.caption.weight(active ? .semibold : .medium))
-              .padding(.horizontal, 8)
-              .padding(.vertical, 4)
-              .background(
-                Capsule().fill(
-                  active
-                    ? adaptivePine
-                    : isAlert ? Color.orange.opacity(0.12) : Color.secondary.opacity(0.08)
-                )
-              )
-              .foregroundStyle(active ? Color.white : isAlert ? Color.orange : Color.primary)
             }
-            .buttonStyle(.plain)
           }
         }
         .padding(.horizontal, 12)
@@ -631,7 +660,7 @@ struct RecordDetail: View {
             Button("与 \(model.coordinator.botName) 讨论") {
               model.openChat("coordinator", record: r)
             }
-          }.disabled(model.busy)
+          }.disabled(model.isInFlight(r.id))
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -660,7 +689,7 @@ struct RecordDetail: View {
               Image(systemName: "ellipsis")
             }.fixedSize().help("更多操作")
           }
-        }.disabled(model.busy)
+        }.disabled(model.isInFlight(r.id))
         Divider()
         DetailText(title: "如何体验", value: r.steps)
         DetailText(title: "验证证据", value: r.evidence)
@@ -675,7 +704,7 @@ struct RecordDetail: View {
               Button("与 \(model.coordinator.botName) 对话") { model.openChat("coordinator", record: r) }
               Button("整理为任务…") { model.panel("triage", r.id) }
             }.fixedSize()
-          }.disabled(model.busy)
+          }.disabled(model.isInFlight(r.id))
         } else if r.isTodo {
           if r.state == "todo", model.openTodos.count > 1,
             let i = model.openTodos.firstIndex(where: { $0.id == r.id })
@@ -684,7 +713,7 @@ struct RecordDetail: View {
               Button("上移") { model.moveTodo(r, by: -1) }
                 .disabled(i == 0)
               Button("下移") { model.moveTodo(r, by: 1) }.disabled(i + 1 >= model.openTodos.count)
-            }.fixedSize().disabled(model.busy)
+            }.fixedSize().disabled(model.isInFlight(r.id))
           }
         } else if r.isTask {
           HStack {
@@ -699,7 +728,7 @@ struct RecordDetail: View {
             }
             if r.state == "doing" { Button("收回领取") { model.panel("reclaim", r.id) } }
             if r.state == "done" { Button("重新打开") { model.panel("reopen", r.id) } }
-          }.disabled(model.busy)
+          }.disabled(model.isInFlight(r.id))
           ExperienceBar(model: model, actions: experience)
           DetailText(title: "实施方案", value: r.plan)
           DetailText(title: "交付结果", value: r.report)

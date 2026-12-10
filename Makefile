@@ -1,7 +1,8 @@
 .PHONY: help check test test-go test-flow test-ui build install clean
 
 APP_DEST := /Applications/WorkDeck.app
-NPM_BIN := /opt/homebrew/lib/node_modules/workdeck/bin/workdeck-darwin-arm64
+NPM_ROOT := $(shell npm root -g 2>/dev/null)
+NPM_BIN := $(if $(NPM_ROOT),$(NPM_ROOT),/opt/homebrew/lib/node_modules)/workdeck/bin/workdeck-darwin-arm64
 
 help:
 	@echo "WorkDeck 常用开发与验证命令："

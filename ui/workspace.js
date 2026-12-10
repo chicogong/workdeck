@@ -174,28 +174,7 @@ function sourceActor(r) {
   const actor = r.history?.[0]?.actor;
   return actor && actor !== "human" ? actor : "";
 }
-function parseBracketMeta(r) {
-  let prio = r.priority || "";
-  let tag = r.product || "";
-  let title = r.title || "";
-  for (let i = 0; i < 2; i++) {
-    const m = title.match(/^(?:\[([^\]]{1,20})\]|【([^】]{1,20})】)\s*/);
-    if (!m) break;
-    const token = (m[1] || m[2] || "").trim();
-    const rest = title.slice(m[0].length).trim();
-    if (!rest) break;
-    if (!prio && /^P[0-4]$/i.test(token)) {
-      prio = token.toUpperCase();
-      title = rest;
-    } else if (!tag && token.length <= 16) {
-      tag = token;
-      title = rest;
-    } else {
-      break;
-    }
-  }
-  return { prio, tag, title };
-}
+
 function ideaRow(r) {
   const { prio, tag, title } = parseBracketMeta(r);
   const meta = [
@@ -580,6 +559,7 @@ async function deskAction(a, arg) {
   switch (a) {
     case "stage":
       workflowStage = workflowStage === arg ? "all" : arg;
+      mainFocusIndex = -1;
       render();
       return true;
     case "product":
@@ -666,12 +646,25 @@ async function deskAction(a, arg) {
     }
     case "toggle": {
       const r = records.find((x) => x.id === arg);
-      await api("todo.set", {
-        id: arg,
-        state: r.state === "completed" ? "todo" : "completed",
-        revision: r.revision,
-      });
-      await refresh();
+      if (!r) return true;
+      const prevState = r.state;
+      const nextState = prevState === "completed" ? "todo" : "completed";
+      r.state = nextState;
+      render();
+      if (current === arg && !detail.hidden) recordDetail(arg);
+      try {
+        await api("todo.set", {
+          id: arg,
+          state: nextState,
+          revision: r.revision,
+        });
+        await refresh();
+      } catch (err) {
+        r.state = prevState;
+        render();
+        if (current === arg && !detail.hidden) recordDetail(arg);
+        throw err;
+      }
       return true;
     }
   }

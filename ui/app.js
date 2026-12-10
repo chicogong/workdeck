@@ -151,13 +151,37 @@ function toast(msg) {
   t.classList.add("toast-in");
   toastTimer = setTimeout(() => (t.hidden = true), 3200);
 }
+function parseBracketMeta(r) {
+  let prio = r.priority || "";
+  let tag = r.product || "";
+  let title = r.title || "";
+  if (r.id?.startsWith("IDEA-") || r.id?.startsWith("TODO-")) {
+    for (let i = 0; i < 2; i++) {
+      const m = title.match(/^(?:\[([^\]]{1,20})\]|【([^】]{1,20})】)\s*/);
+      if (!m) break;
+      const token = (m[1] || m[2] || "").trim();
+      const rest = title.slice(m[0].length).trim();
+      if (!rest) break;
+      if (!prio && /^P[0-4]$/i.test(token)) {
+        prio = token.toUpperCase();
+        title = rest;
+      } else if (!tag && token.length <= 16) {
+        tag = token;
+        title = rest;
+      } else {
+        break;
+      }
+    }
+  }
+  return { prio, tag, title };
+}
 function rows(items, empty = "这里还没有记录") {
   return items.length
     ? items
-        .map(
-          (r) =>
-            `<button class="row" data-act="show" data-arg="${esc(r.id)}">${priority(r.priority)}${kindBadge(r.kind)}<span class="grow"><span class="title">${esc(r.title)}</span><small class="meta line">${esc([r.product, r.owner || r.assignee, r.reporter ? "提报:" + r.reporter : "", stamp(r.updated)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`,
-        )
+        .map((r) => {
+          const { prio, tag, title } = parseBracketMeta(r);
+          return `<button class="row" data-act="show" data-arg="${esc(r.id)}">${priority(prio)}${kindBadge(r.kind)}<span class="grow"><span class="title">${esc(title)}</span><small class="meta line">${esc([tag, r.owner || r.assignee, r.reporter ? "提报:" + r.reporter : "", stamp(r.updated)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
+        })
         .join("")
     : `<div class="empty">${esc(empty)}</div>`;
 }
@@ -198,6 +222,7 @@ function go(p) {
   page = p;
   catalogQuery = "";
   current = "";
+  mainFocusIndex = -1;
   sideEpoch++;
   sideTrail = [];
   sideView = null;
@@ -215,10 +240,19 @@ const markdownSection = (title, body) =>
   body
     ? `<div class="section"><h3>${esc(title)}</h3>${guideMarkup(body, "", catalog.resources || [])}</div>`
     : "";
-function openDetail(html) {
-  $("#detail-content").innerHTML = html;
+function skeletonMarkup() {
+  return '<div class="skeleton-wrap" aria-busy="true" aria-label="加载中"><div class="skeleton-line w-60"></div><div class="skeleton-line w-95"></div><div class="skeleton-line w-85"></div><div class="skeleton-line w-70"></div></div>';
+}
+function openDetail(html, animate = true) {
+  const box = $("#detail-content");
+  box.innerHTML = html;
   sideVisibility("detail");
   $("#rail").scrollTop = 0;
+  if (animate) {
+    box.classList.remove("detail-in");
+    void box.offsetWidth;
+    box.classList.add("detail-in");
+  }
 }
 function extractExperienceActions(r) {
   const seen = new Set();
@@ -383,9 +417,10 @@ function recordDetail(id) {
     r.reviewer ? `审查: ${r.reviewer}` : "",
     r.verifier ? `验收: ${r.verifier}` : "",
   ].filter(Boolean);
+  const { prio, tag, title } = parseBracketMeta(r);
   let body =
-    modalHead(r.title, r.id) +
-    `<div class="actions">${pill(r.state)} ${decisionBadge(r)} ${priority(r.priority)} ${kindBadge(r.kind)} <small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
+    modalHead(title, r.id) +
+    `<div class="actions">${pill(r.state)} ${decisionBadge(r)} ${priority(prio)} ${kindBadge(r.kind)} <small>${esc([tag, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
   if (metaParts.length || r.issue_url) {
     body += `<div class="meta-strip">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}${r.issue_url ? link("关联 Issue", r.issue_url) : ""}</div>`;
   }
@@ -646,6 +681,7 @@ async function dispatch(a, arg, el) {
     } else if (el && !el.closest("#rail")) sideTrail = [];
     sideView = { a, arg };
     sideEpoch++;
+    markSelection();
   }
   if (await deskAction(a, arg)) return;
   switch (a) {
@@ -717,6 +753,7 @@ async function dispatch(a, arg, el) {
     }
     case "guide": {
       const request = sideEpoch;
+      openDetail(modalHead("正在加载文档…", arg) + skeletonMarkup(), false);
       const g = await api("resource", { path: arg });
       if (request !== sideEpoch) return;
       current = "";
@@ -822,9 +859,23 @@ async function dispatch(a, arg, el) {
   if (!r) throw Error("记录不存在，请刷新工作区");
   const base = { id: arg, actor: "human", revision: r.revision };
   if (["ready", "approve", "accept"].includes(a)) {
-    await api(a, base);
-    await refresh(true);
-    toast("状态已更新");
+    const prevState = r.state;
+    const prevNeed = r.need_decision;
+    r.state = a === "accept" ? "done" : "ready";
+    if (a === "ready") r.need_decision = false;
+    render();
+    if (current === arg && !detail.hidden) recordDetail(arg);
+    toast(a === "accept" ? "已验收通过" : a === "approve" ? "方案已批准" : "已开放领取");
+    try {
+      await api(a, base);
+      await refresh(true);
+    } catch (err) {
+      r.state = prevState;
+      r.need_decision = prevNeed;
+      render();
+      if (current === arg && !detail.hidden) recordDetail(arg);
+      throw err;
+    }
     return;
   }
   if (["reopen", "delegate", "edit", "reclaim"].includes(a)) {
@@ -950,6 +1001,17 @@ async function manualRefresh() {
 }
 $("#search-button").onclick = searchDialog;
 if ($("#refresh-button")) $("#refresh-button").onclick = manualRefresh;
+let mainFocusIndex = -1;
+function focusMainItem(delta) {
+  const items = [...$main.querySelectorAll('.todo-line [data-act="show"], .entry[data-act="show"], .row[data-act="show"], .product-entry[data-act="product"]')];
+  if (!items.length) return;
+  items.forEach((el) => el.closest(".todo-line, .entry, .row, .product-entry")?.classList.remove("kbd-focus"));
+  mainFocusIndex = mainFocusIndex < 0 ? (delta > 0 ? 0 : items.length - 1) : (mainFocusIndex + delta + items.length) % items.length;
+  const target = items[mainFocusIndex];
+  const rowEl = target.closest(".todo-line, .entry, .row, .product-entry") || target;
+  rowEl.classList.add("kbd-focus");
+  rowEl.scrollIntoView({ block: "nearest" });
+}
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -991,6 +1053,33 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && (!detail.hidden || !editor.hidden)) {
     e.preventDefault();
     closeSide();
+    return;
+  }
+  const typing = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+  if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && editor.hidden) {
+    if (e.key === "j" || e.key === "ArrowDown") {
+      e.preventDefault();
+      focusMainItem(1);
+      return;
+    }
+    if (e.key === "k" || e.key === "ArrowUp") {
+      e.preventDefault();
+      focusMainItem(-1);
+      return;
+    }
+    if (e.key === "Enter" && mainFocusIndex >= 0) {
+      const focused = $main.querySelector(".kbd-focus [data-act='show'], .kbd-focus[data-act='show'], .kbd-focus[data-act='product']");
+      if (focused) {
+        e.preventDefault();
+        focused.click();
+        return;
+      }
+    }
+    if (e.key === "c" && $("#capture-text")) {
+      e.preventDefault();
+      $("#capture-text").focus();
+      return;
+    }
   }
   if (
     (e.metaKey || e.ctrlKey) &&
