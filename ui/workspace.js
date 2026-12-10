@@ -174,22 +174,44 @@ function sourceActor(r) {
   const actor = r.history?.[0]?.actor;
   return actor && actor !== "human" ? actor : "";
 }
-function parseTodoDisplay(r) {
+function parseBracketMeta(r) {
   let prio = r.priority || "";
+  let tag = r.product || "";
   let title = r.title || "";
-  if (!prio) {
-    const m = title.match(/^\[(P[0-4])\]\s*/i);
-    if (m) {
-      prio = m[1].toUpperCase();
-      title = title.slice(m[0].length) || title;
+  for (let i = 0; i < 2; i++) {
+    const m = title.match(/^(?:\[([^\]]{1,20})\]|【([^】]{1,20})】)\s*/);
+    if (!m) break;
+    const token = (m[1] || m[2] || "").trim();
+    const rest = title.slice(m[0].length).trim();
+    if (!rest) break;
+    if (!prio && /^P[0-4]$/i.test(token)) {
+      prio = token.toUpperCase();
+      title = rest;
+    } else if (!tag && token.length <= 16) {
+      tag = token;
+      title = rest;
+    } else {
+      break;
     }
   }
-  return { prio, title };
+  return { prio, tag, title };
+}
+function ideaRow(r) {
+  const { prio, tag, title } = parseBracketMeta(r);
+  const meta = [
+    tag,
+    sourceActor(r),
+    r.state === "organized" ? "已整理" : "",
+    stamp(r.created),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">✧</span><span class="grow"><strong>${esc(title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ""}</span>${priority(prio)}<span class="arrow">›</span></button>`;
 }
 function todoRow(r) {
   if (r.id.startsWith("TODO-")) {
-    const { prio, title } = parseTodoDisplay(r);
-    const meta = [r.product, sourceActor(r), r.doc ? "关联文档" : ""]
+    const { prio, tag, title } = parseBracketMeta(r);
+    const meta = [tag, sourceActor(r), r.doc ? "关联文档" : ""]
       .filter(Boolean)
       .join(" · ");
     return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : "<small>个人</small>"}</div>`;
@@ -314,27 +336,7 @@ function dashboard() {
     ) +
     region(
       "收集箱",
-      ideas.length
-        ? ideas
-            .map((r) =>
-              actionRow(
-                r.title,
-                [
-                  r.priority,
-                  r.product,
-                  sourceActor(r),
-                  r.state === "organized" ? "已整理" : "",
-                  stamp(r.created),
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-                "show",
-                r.id,
-                "✧",
-              ),
-            )
-            .join("")
-        : quiet("暂无想法"),
+      ideas.length ? ideas.map(ideaRow).join("") : quiet("暂无想法"),
     )
   );
 }

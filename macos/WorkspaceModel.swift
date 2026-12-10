@@ -356,26 +356,44 @@ struct AgentInfo: Identifiable {
     case "done": symbol = "checkmark.circle"
     default: symbol = "circle.dotted"
     }
+    var displayTitle = r.title
+    var displayPriority = r.priority
+    var displayProduct = r.product
+    if r.isTodo || r.isIdea {
+      for _ in 0..<2 {
+        let open: Character? = displayTitle.first == "[" ? "[" : displayTitle.first == "【" ? "【" : nil
+        let closeChar: Character? = open == "[" ? "]" : open == "【" ? "】" : nil
+        guard let closeChar,
+          let closeIdx = displayTitle.firstIndex(of: closeChar),
+          closeIdx > displayTitle.startIndex
+        else { break }
+        let token = String(displayTitle[displayTitle.index(after: displayTitle.startIndex)..<closeIdx])
+          .trimmingCharacters(in: .whitespaces)
+        let rest = String(displayTitle[displayTitle.index(after: closeIdx)...])
+          .trimmingCharacters(in: .whitespaces)
+        guard !token.isEmpty, !rest.isEmpty else { break }
+        let upper = token.uppercased()
+        if (displayPriority == nil || displayPriority!.isEmpty),
+          ["P0", "P1", "P2", "P3", "P4"].contains(upper)
+        {
+          displayPriority = upper
+          displayTitle = rest
+        } else if (displayProduct == nil || displayProduct!.isEmpty), token.count <= 16 {
+          displayProduct = token
+          displayTitle = rest
+        } else {
+          break
+        }
+      }
+    }
     let info = [
       r.needDecision == true ? "需拍板" : nil,
       r.kindLabel,
-      r.product,
+      displayProduct,
       r.owner ?? r.assignee ?? r.reportBy,
       r.isTodo ? nil : r.stateName,
     ]
       .compactMap { $0 }.joined(separator: " · ")
-    var displayTitle = r.title
-    var displayPriority = r.priority
-    if r.isTodo, displayPriority == nil || displayPriority!.isEmpty,
-      displayTitle.hasPrefix("["), let close = displayTitle.firstIndex(of: "]")
-    {
-      let tag = String(displayTitle[displayTitle.index(after: displayTitle.startIndex)..<close]).uppercased()
-      if ["P0", "P1", "P2", "P3", "P4"].contains(tag) {
-        displayPriority = tag
-        let rest = String(displayTitle[displayTitle.index(after: close)...]).trimmingCharacters(in: .whitespaces)
-        if !rest.isEmpty { displayTitle = rest }
-      }
-    }
     return TrayRow(
       id: r.id, title: displayTitle, subtitle: info, symbol: symbol, state: r.state,
       priority: displayPriority, revision: r.revision
