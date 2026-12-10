@@ -219,6 +219,7 @@ main,
 #rail {
   overflow: auto;
   min-width: 0;
+  min-height: 0;
 }
 main {
   padding: 30px clamp(24px, 4.5vw, 82px) 45px;
@@ -504,8 +505,10 @@ main {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.6;
-  max-height: 8em;
-  overflow: auto;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .decision-actions,
 .actions,

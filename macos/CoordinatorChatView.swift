@@ -6,6 +6,7 @@ struct CoordinatorChatView: View {
   @State private var followsTail = true
   @State private var renaming = false
   @State private var nameDraft = ""
+  @State private var localDraft = ""
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
@@ -131,7 +132,7 @@ struct CoordinatorChatView: View {
       }
       Divider()
       VStack(alignment: .leading, spacing: 8) {
-        TextField("给 \(chat.botName) 发消息…", text: $chat.draft, axis: .vertical).lineLimit(1...5)
+        TextField("给 \(chat.botName) 发消息…", text: $localDraft, axis: .vertical).lineLimit(1...5)
           .textFieldStyle(.roundedBorder).accessibilityLabel("给 \(chat.botName) 发消息")
           .onSubmit { send() }
         HStack {
@@ -144,11 +145,17 @@ struct CoordinatorChatView: View {
             Button("停止回复") { Task { await chat.interrupt() } }.disabled(chat.turnID == nil)
           } else {
             Button("发送", action: send).buttonStyle(.borderedProminent)
-              .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+              .disabled(localDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
         }
       }.padding(12)
     }.task { await chat.restore() }
+      .onAppear {
+        if !chat.draft.isEmpty { localDraft = chat.draft }
+      }
+      .onChange(of: chat.draft) { next in
+        if !next.isEmpty && next != localDraft { localDraft = next }
+      }
       .onReceive(
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
       ) { _ in
@@ -163,13 +170,20 @@ struct CoordinatorChatView: View {
     chat.saveBotName(nameDraft)
     renaming = false
   }
-  private func send() { Task { await chat.send() } }
+  private func send() {
+    let trimmed = localDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, !chat.busy else { return }
+    chat.draft = trimmed
+    localDraft = ""
+    Task { await chat.send() }
+  }
   private func external(_ host: String) {
+    let note = localDraft.isEmpty ? chat.draft : localDraft
     Task {
       do {
         let result = try await model.api.get(
           [String: Bool].self, "agent.open",
-          ["actor": "coordinator", "state": host, "note": chat.draft])
+          ["actor": "coordinator", "state": host, "note": note])
         model.notify(result["copied"] == true ? "已复制上下文，请在对话中粘贴" : "已打开对话")
       } catch { model.notify(error.localizedDescription) }
     }
