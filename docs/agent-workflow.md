@@ -32,4 +32,11 @@
 
 发送第一条消息后，若使用 Codex，可在同一台 Mac 的 Codex 中搜索 `WorkDeck ·` 和首句关键词，或在回复结束后点右栏「在 Codex 打开」续聊。WorkDeck 仅在数据目录保存各引擎的会话编号与上次选用引擎，聊天记录与认证由对应宿主工具管理；Git 跨机交接可忽略会话编号与 `.coordinator-chat.lock`。生成期间支持流式正文、思考摘要、工具/命令输出展开、停止回复与权限审批。[OpenCode ACP](https://opencode.ai/docs/cli/acp/)
 
+## 移动端与远程轻量访问
+
+WorkDeck 刻意不维护重型独立手机 App，而是依托外部 AI 宿主生态低成本补齐移动场景：
+
+- **日常在线模式（零配置，推荐）**：在手机上直接使用已连接本机电脑的 AI 客户端，语音下达「记一条 `[P1][产品]` 想法/待办」「查一下 WorkDeck 当前待办和待拍板项」或「截一张当前界面图」，由客户端直接调用本机 `workdeck` CLI 与 Skill 完成读写。
+- **离家/Mac 休眠兜底**：将 `.workdeck` 绑定独立私有 GitHub 仓（配合 `workdeck sync auto` 与 Issue 模板），随时可通过手机端 GitHub / 云端 Agent 写入或浏览记录。
+
 首次初始化与资料库的来源见[工作区目录说明](catalog.md)。
