@@ -15,8 +15,8 @@ description: Initialize a WorkDeck workspace and its document catalog, or organi
 
 用 `workdeck brief --json`、`workdeck inbox list --state inbox` 和 `workdeck search 关键词` 了解原话、已有任务、交付和阻塞。新增原始输入用 `workdeck inbox add --file transcript.txt`。分享给外部模型时只提供用户要整理的内容。
 
-对选中的想法运行 `workdeck inbox prompt IDEA编号` 取得任务包格式。区分当前目标、约束及暂缓事项，为可执行的任务写清范围和可观察的验收条件。重大改动设置 `review: true`。同产品同标题会与既有任务关联；语义重复但表述不同的事项要先搜索判断。
+对选中的想法运行 `workdeck inbox prompt IDEA编号` 取得任务包格式。区分当前目标、约束及暂缓事项，为可执行的任务写清范围和可观察的验收条件。重大改动设置 `review: true`；有先后依赖的任务通过 `depends_on` 声明前置任务编号，按需标注 `kind`（`feature`/`bug`/`decision`/`chore`）与 `issue_url`。日常快速记录想法或待办时可使用 `[P0]`–`[P4]` 与 `[产品/标签]` 前缀，桌面端与网页端会自动解析为优先级徽章与副标题。同产品同标题会与既有任务关联；语义重复但表述不同的事项要先搜索判断。
 
-使用 `workdeck inbox preview IDEA编号 --file pack.json` 核对结果。按用户的整理授权执行 `workdeck inbox apply IDEA编号 --file pack.json --actor coordinator`。应用面向同一想法可重试。新增任务进入 `backlog`，只对明确授权开工的事项执行 `workdeck ready 任务编号 --actor coordinator`。用 `update --priority P1 --assignee NAME` 调整安排。
+使用 `workdeck inbox preview IDEA编号 --file pack.json` 核对结果。按用户的整理授权执行 `workdeck inbox apply IDEA编号 --file pack.json --actor coordinator`。应用面向同一想法可重试。新增任务进入 `backlog`，只对明确授权开工的事项执行 `workdeck ready 任务编号 --actor coordinator`。用 `update --priority P1 --assignee NAME` 调整安排；配置了远端工作区仓库时可用 `workdeck sync auto` 一键同步。
 
-远程 AI 不能调用本机 CLI 时，返回带同一 idea 编号的 JSON 供用户在收件箱预览。日常汇报聚焦等待决策的方案、可体验的交付和阻塞原因，给出原记录编号。验收独立交付时按实际体验决定 `accept` 或 `reopen --note 原因`。
+远程 AI 不能调用本机 CLI 时，返回带同一 idea 编号的 JSON 供用户在收件箱预览；本地支持 MCP 的客户端也可直接通过 `workdeck mcp`（`workdeck_add_task` 等工具）读写任务。日常汇报聚焦等待决策的方案、急需拍板（`need_decision` / `blocked`）、可体验的交付和阻塞原因，给出原记录编号。验收独立交付时按实际体验决定 `accept` 或 `reopen --note 原因`。

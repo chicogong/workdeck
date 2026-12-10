@@ -5,6 +5,12 @@
 ## [Unreleased]
 
 ### Added
+- **交互丝滑度与工程卫生升级（Web + macOS 双向）**：
+  - **0ms 乐观更新与失败回滚**：高频动作（待办勾选 `todo.set`、开放领取 `ready`、批准方案 `approve`、验收通过 `accept`）在 Web 端与 macOS 原生端实现本地状态即时切换与动效反馈，服务端异常时自动回滚。
+  - **按记录粒度并发（告别全局 `busy` 锁死）**：macOS 端用 `inFlightIDs` 替代全局 `busy` 禁用，连续处理多条待办/验收不再互相阻塞；Web 端点击列表即刻切换选中态。
+  - **键盘流、骨架屏与微交互**：Web 端支持 `j`/`k`/`↑`/`↓` 列表导航、`Enter` 打开详情、`Escape` 关闭、`c` 聚焦快速记录；补齐文档加载骨架屏、详情/表单平滑入场动效、双栏滚动隔离（`overscroll-behavior: contain`）与 `prefers-reduced-motion` 降级；macOS 端抽离 `PressScaleButtonStyle` 与 `StagePillButton` 可复用触感组件。
+  - **统一 `[P0]`–`[P4]` 与 `[tag]` 前缀解析**：Web（列表/阶段筛选/搜索/详情页）与 macOS（托盘列表/详情页）统一剥离 `IDEA-` 与 `TODO-` 标题中的优先级与标签前缀，渲染为结构化徽章与副标题。
+  - **CI 与本地工程门禁加固**：`.github/workflows/check.yml` 补齐 `node --check ui/{app,workspace,markdown}.js` 前端语法校验，`Makefile` 改为动态解析全局 npm 路径，修复 `scripts/import_issue.py` 可执行权限并同步更新随包协调员/执行者 Skill。
 - **V3.3 远端多人协作（GitHub Issue 单向入库与回写）**：
   - 新增 `.github/ISSUE_TEMPLATE/workdeck-request.yml` 结构化提单模板（支持手机/浏览器快速提报需求、Bug、决策项与验收标准）。
   - 新增零依赖脚本 `scripts/import_issue.py` 与 `.github/workflows/workdeck-issue-intake.yml` 模板：支持 Issue 自动入库到 `.workdeck`（携带 `source_channel: github-issue`、`issue_url`、`reporter`）以及任务验收后单向评论并关闭 Issue。

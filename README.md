@@ -74,7 +74,7 @@ workdeck brief
 - **协作**。在左栏选择主 Agent，中栏显示待整理想法、待安排任务和待确认交付。选择执行者后，只显示该执行者的工作。右栏可直接发起对话；阅读任务后点中栏的对话按钮回到该 Agent。可从「文件 → 添加 Agent」登记其他执行者。主 Agent 右栏可选本机 Codex 或 OpenCode。先安装所选 CLI 并配置模型或登录，再发送消息。两种工具分别保存对话，支持流式回复、停止、审批和重开续聊。使用 Codex 时，第一条消息发出后可在 Codex 搜索 `WorkDeck ·` 和首句关键词，或在回复结束后点「在 Codex 打开」续聊。工作区保存会话编号。其他宿主仍可从对话选项打开。首次使用的数据目录可能触发宿主信任确认。
 - **浏览产品**。选择产品即可查看定位、蓝图、下一步、关联事项和真实仓库路径。资料库支持同页阅读 Markdown；列表选项可展开按工作区分区排列的仓库与历史事项。[WorkDeck 产品蓝图](BLUEPRINT.md)
 
-窗口、分栏、列表、搜索、复选框与主要操作使用 AppKit 和 SwiftUI。Markdown 表格和多字段编辑沿用内嵌 WebKit 阅读器及表单。浏览器工作台仍可通过 `workdeck serve` 打开，也支持文字与链接拖入、想法转待办和待办排序。
+窗口、分栏、列表、搜索、复选框与主要操作使用 AppKit 和 SwiftUI，支持 5 阶段流水线筛选、乐观更新即时反馈与按记录粒度并发操作。Markdown 表格和多字段编辑沿用内嵌 WebKit 阅读器及表单。浏览器工作台可通过 `workdeck serve` 或 `workdeck open` 打开，支持暗色模式、文字与链接拖入、想法转待办、待办排序以及键盘导航（`j`/`k` 移动、`Enter` 打开、`Escape` 关闭、`c` 快速记录、`⌘K` 搜索、`⌘J` 对话、`⌘R` 刷新）。
 
 ### Agent 接入
 
@@ -124,6 +124,7 @@ workdeck --dir /path/to/new-workspace import --path workdeck-backup.zip
 ./scripts/build.sh
 go test -race ./...
 go vet ./...
+node --check ui/app.js && node --check ui/workspace.js && node --check ui/markdown.js
 python3 scripts/test_flow.py
 WORKDECK_TEST_OPENCODE="$(command -v opencode)" swift test
 NODE_PATH="$(npm root -g)" node scripts/test_ui.cjs

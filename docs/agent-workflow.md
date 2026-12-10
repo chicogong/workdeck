@@ -8,9 +8,9 @@
 
 1. **记录**。在工作托盘记下原话。个人待办可以直接勾选。
 2. **安排**。主 Agent 通过 `inbox preview` 预览整理结果，获准后执行 `inbox apply`。新任务进入待安排，通过 `ready` 开放领取。
-3. **领取**。在执行工具自己的定时任务里运行 `workdeck poll --actor atlas`。同一台机器、同一个数据目录内，选择任务与登记领取人在同一个锁内完成。`claimed` 才开工，`idle` 或 `busy` 结束本轮。
-4. **执行**。需要方案的任务先用 `plan` 提交并等待批准，批准后重新领取。用 `progress` 记进度，遇阻用 `block` 说明原因。
-5. **验收**。执行者逐项 `check`，再用 `report` 提交结果、证据和体验步骤。你可以亲自验收、退回修改，或委派另一个执行者独立复核。
+3. **领取**。在执行工具自己的定时任务里运行 `workdeck poll --actor atlas`（或通过 `workdeck mcp` 调用 `workdeck_next` / `workdeck_claim`）。同一台机器、同一个数据目录内，选择任务与登记领取人在同一个锁内完成，未满足 `depends_on` 前置条件的任务不会放出；领取时自动附带已完成前置任务的 `upstream` 交付摘要。`claimed` 才开工，`idle` 或 `busy` 结束本轮。
+4. **执行**。需要方案的任务先用 `plan` 提交并等待批准，批准后重新领取。用 `progress` 记进度，遇阻用 `block --note 原因`，需要人拍板决策时附带 `--need-decision` 触发置顶提醒。
+5. **验收**。执行者逐项 `check`，再用 `report` 提交结果、证据和体验步骤（包含真实 URL、端口、PR 或文档路径，双端自动提取为一键体验入口）。你可以亲自验收、退回修改，或委派另一个执行者独立复核。
 
 ## 读哪份 Skill
 
@@ -26,16 +26,10 @@
 
 [Anthropic · Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) · [OpenAI Agents SDK · Multi-agent orchestration](https://openai.github.io/openai-agents-python/multi_agent/)
 
-## Mac 内嵌对话
+## Mac 内嵌对话（WorkDeck Bot）
 
-选择「主 Agent」直接发送消息，或从想法的「与主 Agent 对话」带入该事项。WorkDeck 启动本机已登录的 `codex app-server`，使用标准输入输出收发消息。右栏按时间显示流式正文、Codex 提供的思考摘要、工具和命令进度。命令输出可展开查看。可以停止当前轮次，以及处理命令、文件修改和本轮权限请求。Codex 的新对话使用只读沙箱。在标准布局下，对话归入所选工作区根目录，任务仍存入根下的 `.workdeck/`。旧对话和独立数据目录沿用原路径。使用其他宿主可从右上角对话选项打开。
+选择左侧「WorkDeck Bot」（默认主 Agent，支持按工作区自定义名称）直接发送消息，或从想法的「与 WorkDeck Bot 对话」带入该事项。主 Agent 右栏同时支持本机 **Codex**（`codex app-server`）以及基于通用 **ACP（Agent Client Protocol）** 底座的 **OpenCode**、**Gemini CLI**、**Claude Code**、**CodeBuddy**，可在工具菜单间热切并按引擎分别恢复会话。
 
-发送第一条消息后，在同一台 Mac 的 Codex 中搜索 `WorkDeck ·` 和首句关键词。回复结束后可点右栏「在 Codex 打开」续聊，返回 WorkDeck 时会重新载入这条对话。只打开主 Agent 面板时还没有聊天记录。
-
-Codex 按自己的配置保存登录信息与会话历史。WorkDeck 在数据目录中只记录 `coordinator-thread` 编号；重开后核对工作目录再恢复。Git 跨机交接可以忽略这个编号和 `.coordinator-chat.lock`，聊天历史由 Codex 管理。切换工作区会关闭旧连接。接收回复的状态在对话栏显示，任务状态仍由执行者的领取、进度和交付记录决定。
-
-在主 Agent 右栏的工具菜单选 OpenCode，它会启动本机的 `opencode acp`。OpenCode 使用自己的模型、登录与权限配置。工具需要审批时，右栏列出 OpenCode 返回的选项，可以允许一次、拒绝或取消请求。生成期间可以停止回复，结束后可以继续提问或切换工具。
-
-工作区数据目录的 `coordinator-provider` 保存上次选用的工具，`coordinator-opencode-thread` 保存 OpenCode 会话编号。切换工具会恢复各自的会话，恢复 OpenCode 前会核对会话所属的工作目录。「新对话」只作用于当前工具。[OpenCode ACP](https://opencode.ai/docs/cli/acp/)
+发送第一条消息后，若使用 Codex，可在同一台 Mac 的 Codex 中搜索 `WorkDeck ·` 和首句关键词，或在回复结束后点右栏「在 Codex 打开」续聊。WorkDeck 仅在数据目录保存各引擎的会话编号与上次选用引擎，聊天记录与认证由对应宿主工具管理；Git 跨机交接可忽略会话编号与 `.coordinator-chat.lock`。生成期间支持流式正文、思考摘要、工具/命令输出展开、停止回复与权限审批。[OpenCode ACP](https://opencode.ai/docs/cli/acp/)
 
 首次初始化与资料库的来源见[工作区目录说明](catalog.md)。
