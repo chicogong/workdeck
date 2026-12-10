@@ -23,15 +23,152 @@ private struct SidebarLabel: View {
   }
 }
 
+private struct CoordinatorHeroCard: View {
+  @ObservedObject var chat: CoordinatorChat
+  let active: Bool
+  let action: () -> Void
+  @State private var hovering = false
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 9) {
+        ZStack(alignment: .bottomTrailing) {
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(active ? adaptivePine : adaptivePine.opacity(0.14))
+            .frame(width: 28, height: 28)
+            .overlay {
+              Image(systemName: "sparkles")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(active ? Color.white : adaptivePine)
+            }
+          Circle()
+            .fill(chat.busy ? Color.orange : Color.green)
+            .frame(width: 8, height: 8)
+            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+            .offset(x: 2, y: 2)
+        }
+        VStack(alignment: .leading, spacing: 1) {
+          Text(chat.botName)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+          Text(chat.busy ? "思考中…" : chat.provider.rawValue)
+            .font(.system(size: 11))
+            .foregroundStyle(chat.busy ? Color.orange : .secondary)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 4)
+        Text("⌘J")
+          .font(.system(size: 10, weight: .medium, design: .rounded))
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 5)
+          .padding(.vertical, 2)
+          .background(
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+              .fill(Color.primary.opacity(0.06))
+          )
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      .background(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(
+            active
+              ? adaptivePine.opacity(0.14)
+              : hovering ? Color.primary.opacity(0.06) : Color.primary.opacity(0.035)
+          )
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(
+            active ? adaptivePine.opacity(0.45) : Color.primary.opacity(0.08),
+            lineWidth: 1
+          )
+      )
+    }
+    .buttonStyle(.plain)
+    .onHover { hovering = $0 }
+    .help("与 \(chat.botName) 对话 (⌘J)")
+    .accessibilityLabel("与 \(chat.botName) 对话")
+  }
+}
+
+private struct WorkerSidebarRow: View {
+  let agent: AgentInfo
+  var body: some View {
+    let isWorking = !agent.active.isEmpty
+    let subtitle =
+      agent.active.first?.title
+      ?? agent.recent.first.map { "最近 · " + $0.0.title }
+      ?? "空闲 · 等待领取"
+    HStack(alignment: .center, spacing: 8) {
+      Circle()
+        .fill(isWorking ? Color.purple : Color.secondary.opacity(0.38))
+        .frame(width: 7, height: 7)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(agent.id).font(.system(size: 13, weight: .medium)).lineLimit(1)
+        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      }
+    }
+    .badge(agent.active.count)
+  }
+}
+
+private struct FooterIconButton: View {
+  let symbol, help: String
+  var active = false
+  let action: () -> Void
+  @State private var hovering = false
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(active ? adaptivePine : .secondary)
+        .frame(width: 26, height: 26)
+        .background(
+          RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(
+              active
+                ? adaptivePine.opacity(0.14)
+                : hovering ? Color.primary.opacity(0.07) : Color.clear
+            )
+        )
+    }
+    .buttonStyle(.plain)
+    .onHover { hovering = $0 }
+    .help(help)
+    .accessibilityLabel(help)
+  }
+}
+
 struct SourceColumn: View {
   @ObservedObject var model: WorkspaceModel
   var body: some View {
+    let workers = model.agents.filter { $0.id != "coordinator" }
     VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 9) {
-        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38)
-        Text("WorkDeck").font(.system(size: 18, weight: .semibold, design: .rounded)).lineLimit(1)
-          .minimumScaleFactor(0.85)
-      }.padding(.horizontal, 14).padding(.vertical, 18)
+      HStack(spacing: 8) {
+        Image(nsImage: NSApp.applicationIconImage)
+          .resizable()
+          .frame(width: 24, height: 24)
+        Text("WorkDeck")
+          .font(.system(size: 15, weight: .semibold, design: .rounded))
+          .lineLimit(1)
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 14)
+      .padding(.top, 12)
+      .padding(.bottom, 10)
+
+      CoordinatorHeroCard(
+        chat: model.coordinator,
+        active: model.area == .agent && model.agentName == "coordinator"
+      ) {
+        model.showAgent("coordinator")
+        model.select(nil)
+      }
+      .padding(.horizontal, 10)
+      .padding(.bottom, 8)
+
       List(
         selection: Binding<String?>(
           get: {
@@ -58,46 +195,83 @@ struct SourceColumn: View {
             .tag(area.rawValue)
           }
         }
-        Section("协作") {
-          SidebarLabel(
-            title: model.coordinator.botName, symbol: "bubble.left.and.bubble.right"
-          ).tag("agent:coordinator")
-          ForEach(model.agents.filter { $0.id != "coordinator" }) { agent in
-            let recent = agent.active.first?.title ?? agent.recent.first?.0.title
-            SidebarLabel(
-              title: agent.id, symbol: "person.crop.circle",
-              detail: recent.map { (agent.active.isEmpty ? "最近 · " : "执行中 · ") + $0 }
-            )
-            .tag("agent:" + agent.id)
+        Section {
+          if workers.isEmpty {
+            Text("暂无执行者")
+              .font(.caption)
+              .foregroundStyle(.tertiary)
+              .padding(.vertical, 2)
+          } else {
+            ForEach(workers) { agent in
+              WorkerSidebarRow(agent: agent).tag("agent:" + agent.id)
+            }
+          }
+        } header: {
+          HStack {
+            Text("执行团队")
+            Spacer()
+            Button {
+              model.panel("registeragent")
+            } label: {
+              Image(systemName: "plus")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("添加执行者")
+            .accessibilityLabel("添加执行者")
           }
         }
       }.listStyle(.sidebar).scrollContentBackground(.hidden)
+
       Divider()
-      if model.syncAvailable {
-        Button {
-          model.syncAuto()
-        } label: {
-          SidebarLabel(
-            title: model.syncing ? "正在同步…" : "同步工作区",
-            symbol: "arrow.triangle.2.circlepath")
-        }.buttonStyle(.plain).disabled(model.syncing).accessibilityLabel("同步工作区").frame(
-          maxWidth: .infinity, alignment: .leading
-        ).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
+      HStack(spacing: 4) {
+        if model.syncAvailable {
+          Button {
+            model.syncAuto()
+          } label: {
+            HStack(spacing: 5) {
+              Image(systemName: "arrow.triangle.2.circlepath")
+                .font(.system(size: 12))
+              Text(model.syncing ? "同步中…" : "同步")
+                .font(.caption)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+              RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+            )
+          }
+          .buttonStyle(.plain)
+          .disabled(model.syncing)
+          .help("一键同步 Git 工作区")
+          .accessibilityLabel("同步工作区")
+        } else {
+          HStack(spacing: 5) {
+            Image(systemName: "folder")
+              .font(.system(size: 11))
+            Text(model.root.lastPathComponent)
+              .font(.caption)
+              .lineLimit(1)
+          }
+          .foregroundStyle(.tertiary)
+        }
+        Spacer(minLength: 4)
+        FooterIconButton(symbol: "globe", help: "在浏览器中打开") {
+          NSWorkspace.shared.open(model.api.endpoint)
+        }
+        FooterIconButton(
+          symbol: "gearshape",
+          help: "工作区设置",
+          active: model.area == .settings
+        ) {
+          model.navigate(.settings)
+        }
       }
-      Button {
-        NSWorkspace.shared.open(model.api.endpoint)
-      } label: {
-        SidebarLabel(title: "在浏览器中打开", symbol: "globe")
-      }.buttonStyle(.plain).accessibilityLabel("在浏览器中打开").frame(
-        maxWidth: .infinity, alignment: .leading
-      ).padding(.horizontal, 16).padding(.top, model.syncAvailable ? 4 : 10).padding(.bottom, 4)
-      Button {
-        model.navigate(.settings)
-      } label: {
-        SidebarLabel(title: "工作区设置", symbol: "gearshape")
-      }.buttonStyle(.plain).accessibilityLabel("工作区设置").frame(
-        maxWidth: .infinity, alignment: .leading
-      ).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
+      .padding(.horizontal, 12)
+      .padding(.vertical, 7)
     }.tint(adaptivePine)
   }
 }
@@ -494,7 +668,7 @@ struct RecordDetail: View {
             Button("列为待办") { model.act("inbox.todo", r, selectResult: true) }.buttonStyle(
               .borderedProminent)
             Menu("交给 Agent") {
-              Button("与主 Agent 对话") { model.openChat("coordinator", record: r) }
+              Button("与 \(model.coordinator.botName) 对话") { model.openChat("coordinator", record: r) }
               Button("整理为任务…") { model.panel("triage", r.id) }
             }.fixedSize()
           }.disabled(model.busy)
@@ -652,7 +826,7 @@ struct AgentDetail: View {
   }
   var body: some View {
     DetailPage(
-      label: "协作", title: name == "coordinator" ? "主 Agent" : name,
+      label: "执行团队", title: name == "coordinator" ? model.coordinator.botName : name,
       icon: "bubble.left.and.bubble.right"
     ) {
       TextField("讨论什么？", text: $note, axis: .vertical).lineLimit(2...5).textFieldStyle(
@@ -761,12 +935,12 @@ struct SkillDetail: View {
   @ObservedObject var model: WorkspaceModel
   var body: some View {
     DetailPage(label: "工作区设置", title: "Skill 与工作流程", icon: "puzzlepiece.extension") {
-      DetailText(title: "从想法到验收", value: "主 Agent 整理需求，执行者领取并交付，由你验收。")
+      DetailText(title: "从想法到验收", value: "\(model.coordinator.botName) 整理需求，执行者领取并交付，由你验收。")
       Button("阅读工作流程") { model.panel("guide", "WorkDeck/workflow.md") }
       Divider()
       ForEach(model.skills) { s in
         VStack(alignment: .leading, spacing: 5) {
-          Text(s.name == "workspace-coordinator" ? "主 Agent · 协调员" : "执行者").font(.headline)
+          Text(s.name == "workspace-coordinator" ? "\(model.coordinator.botName) · 协调员" : "执行者").font(.headline)
           Text(s.name).font(.caption.monospaced()).textSelection(.enabled)
           Button("阅读随包 Skill") { model.panel("guide", "WorkDeck/skills/" + s.name + "/SKILL.md") }
           Text(s.scope.isEmpty ? "未安装" : "已安装 · " + s.scope + (s.matches ? "" : " · 版本不同"))

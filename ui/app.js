@@ -956,6 +956,11 @@ document.addEventListener("keydown", (e) => {
     else $("#search-q")?.focus();
     return;
   }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j" && !e.shiftKey) {
+    e.preventDefault();
+    showAgent("coordinator");
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "r" && !e.shiftKey) {
     e.preventDefault();
     manualRefresh();

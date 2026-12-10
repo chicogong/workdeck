@@ -89,6 +89,7 @@ struct WorkspaceLocation: Decodable {
       edit.addItem(withTitle: label, action: NSSelectorFromString(action), keyEquivalent: key)
     }
     let view = menu("显示")
+    view.addItem(withTitle: "与主助手对话", action: #selector(toggleBot), keyEquivalent: "j").target = self
     view.addItem(withTitle: "立即刷新", action: #selector(refreshWorkspace), keyEquivalent: "r").target = self
     let toggle = view.addItem(
       withTitle: "显示或隐藏侧栏", action: #selector(toggleSource), keyEquivalent: "s")
@@ -119,6 +120,7 @@ struct WorkspaceLocation: Decodable {
   @objc private func settings() { desk?.model.navigate(.settings) }
   @objc private func addAgent() { desk?.model.panel("registeragent") }
   @objc private func toggleSource() { desk?.toggleSidebar(nil) }
+  @objc private func toggleBot() { desk?.toggleBot() }
   @objc private func refreshWorkspace() { desk?.refreshWorkspace() }
   @objc private func newIdea() { desk?.newIdea() }
   @objc private func findItems() { desk?.findItems() }

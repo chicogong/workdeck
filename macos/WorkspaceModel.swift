@@ -483,6 +483,17 @@ struct AgentInfo: Identifiable {
     agentName = name
     navigate(.agent)
   }
+  func toggleCoordinatorChat() {
+    if area == .agent && agentName == "coordinator" {
+      navigate(.tray)
+    } else {
+      agentName = "coordinator"
+      area = .agent
+      search = ""
+      route = nil
+      selected = nil
+    }
+  }
   func navigate(_ a: DeskArea) {
     area = a
     search = ""

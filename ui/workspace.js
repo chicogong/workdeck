@@ -61,9 +61,10 @@ function agentRows() {
             a.ongoing[0] ||
             last?.task ||
             tasks().find((t) => t.assignee === a.name);
-        return `<button class="person" data-act="agent" data-arg="${esc(a.name)}">${avatar(a.name)}<span class="grow"><strong>${esc(a.name)}</strong><small>${esc(a.ongoing.length ? "执行中 · " + a.ongoing.length + " 项" : last ? (eventNames[last.action] || last.action) + " · " + stamp(last.at) : task ? "已指派" : "当前未领取任务")}</small>${task ? `<span class="workname">${esc(task.title + (last?.action === "progress" && last.task.id === task.id ? " · " + last.note : ""))}</span>` : ""}</span><span class="arrow">›</span></button>`;
+        const busy = a.ongoing.length > 0;
+        return `<button class="person" data-act="agent" data-arg="${esc(a.name)}"><span class="avatar-wrap">${avatar(a.name)}<i class="status-dot ${busy ? "busy" : "idle"}" aria-hidden="true"></i></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(busy ? "执行中 · " + a.ongoing.length + " 项" : last ? (eventNames[last.action] || last.action) + " · " + stamp(last.at) : task ? "已指派" : "空闲 · 等待领取")}</small>${task ? `<span class="workname">${esc(task.title + (last?.action === "progress" && last.task.id === task.id ? " · " + last.note : ""))}</span>` : ""}</span><span class="arrow">›</span></button>`;
       })
-      .join("") || quiet("暂无领取或交付记录")
+      .join("") || quiet("暂无执行者，点击右上角 ＋ 添加")
   );
 }
 function renderOverview() {
@@ -74,15 +75,15 @@ function renderOverview() {
     )
     .join("");
   $("#overview").innerHTML =
-    `<div class="rail-caption">协作</div><div class="lead-card"><div class="person-title">${avatar("主", true)}<div><h3>WorkDeck Bot</h3><small>主 Agent · 工作区协调员</small></div>${btn("设置", "agent", "coordinator", "text-btn")}</div>${btn("发起对话 ↗", "chat", "coordinator", "lead-button")}</div>` +
+    `<div class="lead-card"><div class="person-title"><span class="avatar-wrap">${avatar("主", true)}<i class="status-dot online" aria-hidden="true"></i></span><div><h3>WorkDeck Bot</h3><small>工作区指挥官 · 在线</small></div>${btn("设置", "agent", "coordinator", "text-btn")}</div><button type="button" class="lead-button" data-act="chat" data-arg="coordinator">发起对话 ↗ <kbd class="kbd-pill">⌘J</kbd></button></div>` +
     region(
       "工作区同步",
       `<div class="skill-mini"><span>Git 远端同步</span>${btn("一键同步", "sync", "auto", "secondary small")}</div>`,
     ) +
     region(
-      "Agent 动态",
+      "执行团队",
       agentRows(),
-      btn("＋ Agent", "registeragent", "", "text-btn"),
+      btn("＋ 添加", "registeragent", "", "text-btn"),
     ) +
     region("Codex Skills", skills, btn("管理", "skills", "", "text-btn"));
 }

@@ -85,6 +85,7 @@ import SwiftUI
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [
       .init("workdeck.sidebar"), .sidebarTrackingSeparator, .flexibleSpace,
+      .init("workdeck.bot"),
       searchItem.itemIdentifier,
     ]
   }
@@ -96,6 +97,16 @@ import SwiftUI
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
     if id == searchItem.itemIdentifier { return searchItem }
+    if id == .init("workdeck.bot") {
+      let item = NSToolbarItem(itemIdentifier: id)
+      item.label = model.coordinator.botName
+      item.toolTip = "与 \(model.coordinator.botName) 对话 (⌘J)"
+      item.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "主助手对话")
+      item.isBordered = true
+      item.target = self
+      item.action = #selector(toggleBot)
+      return item
+    }
     if id == .init("workdeck.sidebar") {
       let item = NSToolbarItem(itemIdentifier: id)
       item.label = "侧栏"
@@ -113,6 +124,7 @@ import SwiftUI
     model.search = searchItem.searchField.stringValue
     model.chooseFirst()
   }
+  @objc func toggleBot() { model.toggleCoordinatorChat() }
   @objc func findItems() { searchItem.beginSearchInteraction() }
   @objc func refreshWorkspace() {
     Task {
