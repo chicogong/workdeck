@@ -222,7 +222,7 @@ struct SourceColumn: View {
             .accessibilityLabel("添加执行者")
           }
         }
-      }.listStyle(.sidebar).scrollContentBackground(.hidden)
+      }.listStyle(.sidebar).scrollContentBackground(.hidden).frame(maxHeight: .infinity)
 
       Divider()
       HStack(spacing: 4) {
@@ -278,6 +278,14 @@ struct SourceColumn: View {
 struct TrayColumn: View {
   @ObservedObject var model: WorkspaceModel
   @FocusState private var capturing: Bool
+  @State private var localDraft = ""
+  private func submitCapture() {
+    let trimmed = localDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !model.busy, !trimmed.isEmpty else { return }
+    model.draft = trimmed
+    localDraft = ""
+    model.capture()
+  }
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
@@ -326,17 +334,17 @@ struct TrayColumn: View {
           } label: {
             Image(systemName: model.captureTodo ? "checklist" : "lightbulb")
           }.menuStyle(.borderlessButton).fixedSize().help("记录类型").accessibilityLabel("记录类型")
-          TextField(model.captureTodo ? "添加个人待办" : "记下想法…", text: $model.draft)
-            .textFieldStyle(.plain).focused($capturing).onSubmit { model.capture() }
+          TextField(model.captureTodo ? "添加个人待办" : "记下想法…", text: $localDraft)
+            .textFieldStyle(.plain).focused($capturing).onSubmit { submitCapture() }
             .accessibilityLabel("快速记录")
           Button {
-            model.capture()
+            submitCapture()
           } label: {
             Image(systemName: "arrow.up.circle.fill")
           }.buttonStyle(.plain)
-            .foregroundStyle(model.draft.isEmpty ? Color.secondary : adaptivePine)
+            .foregroundStyle(localDraft.isEmpty ? Color.secondary : adaptivePine)
             .disabled(
-              model.busy || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              model.busy || localDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             )
             .accessibilityLabel("记下").help("记下")
         }.padding(10).background(
@@ -344,52 +352,48 @@ struct TrayColumn: View {
         )
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.24)))
         .padding(.horizontal, 12).padding(.bottom, 7)
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 5) {
-            ForEach(WorkflowStage.allCases) { stage in
-              let active = model.workflowStage == stage
-              let count = model.stageCount(stage)
-              let isAlert = stage == .confirm && count > 0
-              Button {
-                withAnimation(.easeInOut(duration: 0.14)) {
-                  model.workflowStage = stage
-                  model.chooseFirst()
-                }
-              } label: {
-                HStack(spacing: 4) {
-                  Text(stage.rawValue)
-                  if stage != .all {
-                    Text(String(count))
-                      .font(.system(size: 10, weight: .semibold))
-                      .padding(.horizontal, 4)
-                      .padding(.vertical, 1)
-                      .background(
-                        Capsule().fill(
-                          active
-                            ? Color.white.opacity(0.24)
-                            : isAlert ? Color.orange.opacity(0.22) : Color.secondary.opacity(0.14)
-                        )
+        FlowRow(spacing: 5) {
+          ForEach(WorkflowStage.allCases) { stage in
+            let active = model.workflowStage == stage
+            let count = model.stageCount(stage)
+            let isAlert = stage == .confirm && count > 0
+            Button {
+              model.workflowStage = stage
+              model.chooseFirst()
+            } label: {
+              HStack(spacing: 4) {
+                Text(stage.rawValue)
+                if stage != .all {
+                  Text(String(count))
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(
+                      Capsule().fill(
+                        active
+                          ? Color.white.opacity(0.24)
+                          : isAlert ? Color.orange.opacity(0.22) : Color.secondary.opacity(0.14)
                       )
-                  }
+                    )
                 }
-                .font(.caption.weight(active ? .semibold : .medium))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                  Capsule().fill(
-                    active
-                      ? adaptivePine
-                      : isAlert ? Color.orange.opacity(0.12) : Color.secondary.opacity(0.08)
-                  )
-                )
-                .foregroundStyle(active ? Color.white : isAlert ? Color.orange : Color.primary)
               }
-              .buttonStyle(.plain)
+              .font(.caption.weight(active ? .semibold : .medium))
+              .padding(.horizontal, 8)
+              .padding(.vertical, 4)
+              .background(
+                Capsule().fill(
+                  active
+                    ? adaptivePine
+                    : isAlert ? Color.orange.opacity(0.12) : Color.secondary.opacity(0.08)
+                )
+              )
+              .foregroundStyle(active ? Color.white : isAlert ? Color.orange : Color.primary)
             }
+            .buttonStyle(.plain)
           }
-          .padding(.horizontal, 12)
-          .padding(.bottom, 8)
         }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
       }
       Divider()
       if model.area == .agent && model.rows().isEmpty {
@@ -398,7 +402,7 @@ struct TrayColumn: View {
           Text(model.search.isEmpty ? "暂无相关事项" : "没有匹配的事项")
         }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        TrayTable(model: model)
+        TrayTable(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       if model.area == .tray {
         Divider()
@@ -502,7 +506,7 @@ struct DetailText: View {
     if let value, !value.isEmpty {
       VStack(alignment: .leading, spacing: 6) {
         if !title.isEmpty { Text(title).font(.headline) }
-        MarkdownView(text: value)
+        MarkdownView(text: value).equatable()
       }
     }
   }
@@ -579,7 +583,7 @@ struct RecordDetail: View {
   @ObservedObject var model: WorkspaceModel
   let r: WorkRecord
   var body: some View {
-    let experience = r.isTask ? extractExperienceActions(for: r, workspaceRoot: model.root) : []
+    let experience = r.isTask ? model.experienceActions(for: r) : []
     let docShownInBar = r.doc.map { doc in
       let norm = doc.hasPrefix("./") ? String(doc.dropFirst(2)) : doc
       return experience.contains { $0.id == "guide:" + norm }

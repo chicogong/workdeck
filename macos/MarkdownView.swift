@@ -233,22 +233,66 @@ private func renderInlineMarkdown(
   return result
 }
 
-struct MarkdownView: View {
+private final class CachedBlocks: NSObject {
+  let blocks: [MarkdownBlock]
+  init(_ blocks: [MarkdownBlock]) { self.blocks = blocks }
+}
+
+private final class CachedAttributed: NSObject {
+  let value: AttributedString
+  init(_ value: AttributedString) { self.value = value }
+}
+
+private enum MarkdownRenderCache {
+  static let blocks: NSCache<NSString, CachedBlocks> = {
+    let c = NSCache<NSString, CachedBlocks>()
+    c.countLimit = 256
+    return c
+  }()
+  static let inline: NSCache<NSString, CachedAttributed> = {
+    let c = NSCache<NSString, CachedAttributed>()
+    c.countLimit = 512
+    return c
+  }()
+
+  static func parseBlocks(_ text: String) -> [MarkdownBlock] {
+    let key = text as NSString
+    if let hit = blocks.object(forKey: key) { return hit.blocks }
+    let parsed = parseMarkdownBlocks(text)
+    blocks.setObject(CachedBlocks(parsed), forKey: key)
+    return parsed
+  }
+
+  static func renderInline(
+    _ text: String,
+    baseSize: CGFloat = 13,
+    baseWeight: Font.Weight = .regular
+  ) -> AttributedString {
+    let weightTag = baseWeight == .semibold ? "s" : "r"
+    let key = "\(Int(baseSize * 10))|\(weightTag)|\(text)" as NSString
+    if let hit = inline.object(forKey: key) { return hit.value }
+    let rendered = renderInlineMarkdown(text, baseSize: baseSize, baseWeight: baseWeight)
+    inline.setObject(CachedAttributed(rendered), forKey: key)
+    return rendered
+  }
+}
+
+struct MarkdownView: View, Equatable {
   let text: String
   var body: some View {
-    let blocks = parseMarkdownBlocks(text)
+    let blocks = MarkdownRenderCache.parseBlocks(text)
     VStack(alignment: .leading, spacing: 6) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         switch block {
         case .heading(let level, let headingText):
           let size: CGFloat = level <= 2 ? 16 : 14
-          Text(renderInlineMarkdown(headingText, baseSize: size, baseWeight: .semibold))
+          Text(MarkdownRenderCache.renderInline(headingText, baseSize: size, baseWeight: .semibold))
             .font(.system(size: size, weight: .semibold))
             .padding(.top, level <= 2 ? 10 : 6)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
         case .paragraph(let p):
-          Text(renderInlineMarkdown(p))
+          Text(MarkdownRenderCache.renderInline(p))
             .font(.body)
             .lineSpacing(3)
             .textSelection(.enabled)
@@ -259,7 +303,7 @@ struct MarkdownView: View {
               .font(.body)
               .foregroundStyle(marker == "☑" ? Color.green : Color.secondary)
               .frame(minWidth: 14, alignment: .leading)
-            Text(renderInlineMarkdown(itemText))
+            Text(MarkdownRenderCache.renderInline(itemText))
               .font(.body)
               .lineSpacing(3)
               .textSelection(.enabled)
@@ -271,7 +315,7 @@ struct MarkdownView: View {
             RoundedRectangle(cornerRadius: 1.5)
               .fill(Color.secondary.opacity(0.45))
               .frame(width: 3)
-            Text(renderInlineMarkdown(q))
+            Text(MarkdownRenderCache.renderInline(q))
               .font(.body)
               .foregroundStyle(.secondary)
               .lineSpacing(3)
@@ -281,16 +325,15 @@ struct MarkdownView: View {
           .fixedSize(horizontal: false, vertical: true)
           .padding(.vertical, 2)
         case .code(_, let codeText):
-          ScrollView(.horizontal, showsIndicators: false) {
-            Text(codeText)
-              .font(.system(.caption, design: .monospaced))
-              .textSelection(.enabled)
-              .frame(maxWidth: .infinity, alignment: .leading)
-          }
-          .padding(10)
-          .background(
-            RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.09))
-          )
+          Text(codeText)
+            .font(.system(.caption, design: .monospaced))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(
+              RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.09))
+            )
         case .divider:
           Divider().padding(.vertical, 4)
         }

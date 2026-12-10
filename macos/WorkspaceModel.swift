@@ -190,6 +190,7 @@ struct AgentInfo: Identifiable {
   private var catalogVersion = 0
   private var rowsCacheKey: RowsCacheKey?
   private var cachedRows: [TrayRow] = []
+  private var experienceCache: [String: (Int, [ExperienceAction])] = [:]
   private var previousStates: [String: String]?
   @Published private(set) var agentName = "coordinator"
   @Published private(set) var records: [WorkRecord] = [] {
@@ -255,6 +256,12 @@ struct AgentInfo: Identifiable {
   func stageCount(_ stage: WorkflowStage) -> Int {
     if stage == .all { return records.filter { !$0.state.isEmpty && !["product", "resource", "agent", "done", "completed", "organized"].contains($0.state) }.count }
     return records.filter { stage.matches($0) }.count
+  }
+  func experienceActions(for r: WorkRecord) -> [ExperienceAction] {
+    if let cached = experienceCache[r.id], cached.0 == r.revision { return cached.1 }
+    let actions = extractExperienceActions(for: r, workspaceRoot: root)
+    experienceCache[r.id] = (r.revision, actions)
+    return actions
   }
   private func updateDockBadge() {
     let pending = pendingAttentionCount

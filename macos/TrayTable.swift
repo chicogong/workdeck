@@ -43,8 +43,11 @@ struct TrayTable: NSViewRepresentable {
     c.updating = true
     defer { c.updating = false }
     if c.rows != rows {
+      let origin = scroll.contentView.bounds.origin
       c.rows = rows
       table.reloadData()
+      scroll.contentView.scroll(to: origin)
+      scroll.reflectScrolledClipView(scroll.contentView)
     }
     if c.busy != model.busy {
       c.busy = model.busy
@@ -56,10 +59,12 @@ struct TrayTable: NSViewRepresentable {
         }
       }
     }
+    let selectionChanged = c.lastSelected != model.selected
+    c.lastSelected = model.selected
     let index = rows.firstIndex { $0.id == model.selected }
     if let index, table.selectedRow != index {
       table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-      table.scrollRowToVisible(index)
+      if selectionChanged { table.scrollRowToVisible(index) }
     } else if index == nil && table.selectedRow != -1 {
       table.deselectAll(nil)
     }
@@ -69,6 +74,7 @@ struct TrayTable: NSViewRepresentable {
     static let localType = NSPasteboard.PasteboardType("cc.workdeck.tray-record")
     let model: WorkspaceModel
     var rows: [TrayRow] = []
+    var lastSelected: String?
     var updating = false
     var busy = false
     init(_ model: WorkspaceModel) { self.model = model }
