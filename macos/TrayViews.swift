@@ -364,7 +364,6 @@ struct TrayColumn: View {
             case .agent, .settings: EmptyView()
             case .tray:
               Button("新建 Agent 任务") { model.panel("newtask") }
-              Toggle("显示已处理", isOn: $model.showCompleted)
             case .products: Button("新建产品档案") { model.panel("newproduct") }
             case .library:
               Button("登记资源") { model.panel("newresource") }
@@ -452,9 +451,7 @@ struct TrayColumn: View {
       }
     }.background(Color(nsColor: .controlBackgroundColor)).tint(adaptivePine)
       .onChange(of: model.captureFocus) { _ in capturing = true }
-      .onChange(of: model.showCompleted) { _ in model.chooseFirst() }.onChange(
-        of: model.includeRepos
-      ) { _ in model.chooseFirst() }
+      .onChange(of: model.includeRepos) { _ in model.chooseFirst() }
   }
 }
 

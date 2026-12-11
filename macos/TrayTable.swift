@@ -8,7 +8,8 @@ struct TrayTable: NSViewRepresentable {
   func makeNSView(context: Context) -> NSScrollView {
     let table = WorkTable()
     table.toggleCurrent = { [weak model] in
-      guard let model, let r = model.records.first(where: { $0.id == model.selected }), r.isTodo
+      guard let model, let r = model.records.first(where: { $0.id == model.selected }),
+        r.isTodo, r.state != "canceled"
       else { return false }
       model.act("todo.set", r, ["state": r.state == "todo" ? "completed" : "todo"])
       return true
@@ -99,7 +100,9 @@ struct TrayTable: NSViewRepresentable {
       cell.identifier = identifier
       cell.update(row)
       cell.toggle = { [weak model] in
-        guard let m = model, let r = m.records.first(where: { $0.id == row.id }), r.isTodo else {
+        guard let m = model, let r = m.records.first(where: { $0.id == row.id }),
+          r.isTodo, r.state != "canceled"
+        else {
           return
         }
         m.act("todo.set", r, ["state": r.state == "todo" ? "completed" : "todo"])
@@ -305,9 +308,9 @@ final class TrayCell: NSTableCellView {
     rowState = row.state
     rowPriority = row.priority
     if !group {
-      let isTodo = row.id.hasPrefix("TODO-")
-      mark.isHidden = isTodo
-      check.isHidden = !isTodo
+      let isTodoCheck = row.id.hasPrefix("TODO-") && row.state != "canceled"
+      mark.isHidden = isTodoCheck
+      check.isHidden = !isTodoCheck
       isChecked = row.state == "completed"
       check.setAccessibilityLabel(row.title)
       mark.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)

@@ -274,3 +274,61 @@ func TestMCPFullTaskLifecycleAndDependsOn(t *testing.T) {
 		t.Fatalf("expected blocked state, got %s", blkAny.(workspace.Record).State)
 	}
 }
+
+func TestMCPUpdateAndCancelTodo(t *testing.T) {
+	dir := t.TempDir()
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	m := &mcpServer{dir: dir, root: dir}
+	call := func(name string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return m.callTool(name, raw)
+	}
+	addedAny, err := call("workdeck_add_todo", map[string]any{
+		"title":    "[P1][blog] 推送最新 10 个提交",
+		"body":     "旧正文",
+		"priority": "P1",
+		"product":  "blog",
+		"actor":    "gemini",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := addedAny.(workspace.Record)
+
+	updatedAny, err := call("workdeck_update_todo", map[string]any{
+		"id":       added.ID,
+		"title":    "[P1][blog] 推送最新 12 个提交",
+		"body":     "新正文",
+		"note":     "滚动更新",
+		"actor":    "gemini",
+		"revision": added.Revision,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := updatedAny.(workspace.Record)
+	if updated.Title != "[P1][blog] 推送最新 12 个提交" || updated.Body != "新正文" || updated.Revision != added.Revision+1 {
+		t.Fatalf("unexpected updated todo: %+v", updated)
+	}
+
+	canceledAny, err := call("workdeck_set_todo", map[string]any{
+		"id":       added.ID,
+		"state":    "canceled",
+		"note":     "已被新提交覆盖",
+		"actor":    "human",
+		"revision": updated.Revision,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceled := canceledAny.(workspace.Record)
+	if canceled.State != "canceled" {
+		t.Fatalf("expected canceled state, got %s", canceled.State)
+	}
+	last := canceled.History[len(canceled.History)-1]
+	if last.Actor != "human" || last.Action != "todo.set" || last.Note != "canceled · 已被新提交覆盖" {
+		t.Fatalf("unexpected cancel history: %+v", last)
+	}
+}

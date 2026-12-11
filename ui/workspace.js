@@ -5,7 +5,6 @@ let selectedAgent = "",
   syncState = null,
   draftText = "",
   captureKind = "inbox",
-  scopeFilter = "active",
   workflowStage = "todo";
 let sideTrail = [],
   sideView = null,
@@ -199,57 +198,33 @@ function deliveryWeek() {
     d.setDate(d.getDate() - 6 + i);
     return d;
   });
-  const counts = dates.map(
-    (d) =>
-      tasks().filter((r) =>
-        r.history?.some(
-          (e) =>
-            e.action === "report" &&
-            new Date(e.at).toDateString() === d.toDateString(),
-        ),
-      ).length,
-  );
+  const dayIndex = new Map(dates.map((d, i) => [d.toDateString(), i]));
+  const counts = Array(7).fill(0);
+  for (const r of records) {
+    let lastAt = null;
+    if (r.id.startsWith("TASK-")) {
+      for (const e of r.history || []) {
+        if (["report", "accept"].includes(e.action)) lastAt = e.at;
+      }
+    } else if (r.id.startsWith("TODO-") && r.state === "completed") {
+      for (const e of r.history || []) {
+        if (
+          e.action === "complete" ||
+          (e.action === "todo.set" && String(e.note || "").startsWith("completed"))
+        ) {
+          lastAt = e.at;
+        }
+      }
+    }
+    if (!lastAt) continue;
+    const idx = dayIndex.get(new Date(lastAt).toDateString());
+    if (idx !== undefined) counts[idx]++;
+  }
   const total = counts.reduce((a, b) => a + b, 0),
     peak = Math.max(...counts, 1);
-  return `<div class="weekly"><span>近 7 天交付 <b>${total}</b></span><div class="week-bars" role="img" aria-label="近七日每日交付 ${counts.join("、")}">${counts.map((n, i) => `<i class="level-${Math.ceil((n / peak) * 4)}" title="${esc(dates[i].toLocaleDateString())} · ${n} 项"></i>`).join("")}</div></div>`;
+  return `<div class="weekly"><span>近 7 天完成 <b>${total}</b></span><div class="week-bars" role="img" aria-label="近七日每日完成 ${counts.join("、")}">${counts.map((n, i) => `<i class="level-${Math.ceil((n / peak) * 4)}" title="${esc(dates[i].toLocaleDateString())} · ${n} 项"></i>`).join("")}</div></div>`;
 }
 function dashboard() {
-  const queue = records
-    .filter((r) => r.id.startsWith("TODO-") || r.id.startsWith("TASK-"))
-    .filter(
-      (r) =>
-        scopeFilter === "all" ||
-        (scopeFilter === "done"
-          ? ["completed", "done"].includes(r.state)
-          : !["completed", "done", "verify", "review"].includes(r.state)),
-    );
-  queue.sort((a, b) => {
-    if (a.state === "todo" && b.state === "todo") {
-      return (
-        (a.order || Number.MAX_SAFE_INTEGER) -
-          (b.order || Number.MAX_SAFE_INTEGER) ||
-        b.created.localeCompare(a.created) ||
-        a.id.localeCompare(b.id)
-      );
-    }
-    if (a.state === "todo" || b.state === "todo")
-      return a.state === "todo" ? -1 : 1;
-    return (
-      (a.priority || "P2").localeCompare(b.priority || "P2") ||
-      b.updated.localeCompare(a.updated)
-    );
-  });
-  const filters = `<select aria-label="筛选待办" id="queue-filter">${[
-    ["active", "待处理"],
-    ["done", "已完成"],
-    ["all", "全部"],
-  ]
-    .map(
-      ([v, n]) =>
-        `<option value="${v}" ${scopeFilter === v ? "selected" : ""}>${n}</option>`,
-    )
-    .join("")}</select>`;
-  const ideas = byState("inbox", "organized");
   const topHeader =
     heading(
       "工作台",
@@ -479,8 +454,10 @@ function render() {
   if (page === "today") {
     for (const el of $main.querySelectorAll('[data-arg^="IDEA-"]'))
       el.draggable = true;
-    const group = $("#queue-filter")?.closest(".region");
-    if (group) group.dataset.dropTodos = "";
+    if (workflowStage === "todo") {
+      const group = $main.querySelector(".region");
+      if (group) group.dataset.dropTodos = "";
+    }
   }
   renderOverview();
   markSelection();
@@ -681,10 +658,6 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "capture-kind") captureKind = e.target.value;
-  if (e.target.id === "queue-filter") {
-    scopeFilter = e.target.value;
-    render();
-  }
 });
 async function captureSubmit(form) {
   const b = form.querySelector("button[type=submit]");
@@ -773,7 +746,7 @@ function dropSite(e) {
     return null;
   if (draggedRecord) {
     const zone = e.target.closest("[data-drop-todos]");
-    if (!zone || scopeFilter === "done") return null;
+    if (!zone || workflowStage !== "todo") return null;
     return e.target.closest('[data-todo][draggable="true"]') || zone;
   }
   return e.dataTransfer.types.some((t) =>

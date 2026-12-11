@@ -173,7 +173,7 @@ struct RecordDetail: View {
     ].compactMap { $0 }
     let meta = r.parsedMeta
     let currentState = model.effectiveState(r)
-    let doneBy = (currentState == "completed" || currentState == "done") ? r.completedActor.map { "✓ " + $0 } : nil
+    let doneBy = model.completedActor(for: r).map { "✓ " + $0 }
     DetailPage(
       label: [meta.priority, r.kindLabel, stateNames[currentState] ?? currentState, meta.product, doneBy ?? (r.owner ?? r.reportBy)]
         .compactMap { $0 }.joined(separator: "  ·  "),

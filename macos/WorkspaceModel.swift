@@ -224,7 +224,6 @@ struct AgentInfo: Identifiable {
     let area: DeskArea
     let agentName: String
     let search: String
-    let showCompleted: Bool
     let includeRepos: Bool
     let workflowStage: WorkflowStage
   }
@@ -256,7 +255,6 @@ struct AgentInfo: Identifiable {
   @Published var search = ""
   @Published var draft = ""
   @Published var captureTodo = false
-  @Published var showCompleted = false
   @Published var includeRepos = false
   @Published var workflowStage: WorkflowStage = .todo
   @Published var message = ""
@@ -266,6 +264,12 @@ struct AgentInfo: Identifiable {
   @Published var syncing = false
   func isInFlight(_ id: String) -> Bool { inFlightIDs.contains(id) }
   func effectiveState(_ r: WorkRecord) -> String { optimisticStates[r.id] ?? r.state }
+  func completedActor(for r: WorkRecord) -> String? {
+    let current = effectiveState(r)
+    guard current == "completed" || current == "done" else { return nil }
+    if optimisticStates[r.id] == current { return "human" }
+    return r.completedActor
+  }
   @Published var syncAvailable = false
   @Published var notifyEnabled: Bool = {
     if UserDefaults.standard.object(forKey: "workdeck.notifyEnabled") == nil { return true }
@@ -412,7 +416,7 @@ struct AgentInfo: Identifiable {
     default: symbol = "circle.dotted"
     }
     let meta = r.parsedMeta
-    let doneBy = (currentState == "completed" || currentState == "done") ? r.completedActor.map { "✓ " + $0 } : nil
+    let doneBy = completedActor(for: r).map { "✓ " + $0 }
     let info = [
       r.needDecision == true ? "需拍板" : nil,
       r.kindLabel,
@@ -429,7 +433,7 @@ struct AgentInfo: Identifiable {
   func rows() -> [TrayRow] {
     let key = RowsCacheKey(
       recordsVersion: recordsVersion, catalogVersion: catalogVersion, area: area,
-      agentName: agentName, search: search, showCompleted: showCompleted,
+      agentName: agentName, search: search,
       includeRepos: includeRepos, workflowStage: workflowStage)
     if rowsCacheKey == key { return cachedRows }
     let computed = computeRows()
