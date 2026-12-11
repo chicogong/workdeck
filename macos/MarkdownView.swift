@@ -15,7 +15,7 @@ private enum MarkdownBlock {
 }
 
 private let mdAttachmentImageRegex = try? NSRegularExpression(
-  pattern: #"(?:file://|/[^\s`'"()<>]+|(?:\./)?attachments)/([^/\s`'"()<>]+\.(?:png|jpe?g|webp|gif))"#,
+  pattern: #"(?:file://|(?:/[^\s`'"()<>]*|\.?)?/?)attachments/([^/\s`'"()<>]+\.(?:png|jpe?g|webp|gif))"#,
   options: [.caseInsensitive]
 )
 
@@ -24,6 +24,8 @@ private func extractAttachmentFilename(_ raw: String) -> String? {
   if s.hasPrefix("`") && s.hasSuffix("`") && s.count > 2 {
     s = String(s.dropFirst().dropLast())
   }
+  let lower = s.lowercased()
+  if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return nil }
   let nsRange = NSRange(s.startIndex..., in: s)
   guard let match = mdAttachmentImageRegex?.firstMatch(in: s, range: nsRange),
     match.numberOfRanges >= 2,
@@ -53,8 +55,20 @@ private func extractInlineAttachmentImages(_ rawLine: String) -> [(String, Strin
     .components(separatedBy: CharacterSet(charactersIn: ":："))
     .first?.trimmingCharacters(in: .whitespaces) ?? ""
   for match in regex.matches(in: rawLine, range: nsRange) {
-    guard match.numberOfRanges >= 2, let nameRange = Range(match.range(at: 1), in: rawLine) else {
+    guard match.numberOfRanges >= 2,
+      let fullRange = Range(match.range, in: rawLine),
+      let nameRange = Range(match.range(at: 1), in: rawLine)
+    else {
       continue
+    }
+    let before = rawLine[..<fullRange.lowerBound].lowercased()
+    if before.hasSuffix("http://") || before.hasSuffix("https://") || before.contains("http://") && !before.hasSuffix(" ") && !before.hasSuffix("(") && !before.hasSuffix("`") {
+      if let tokenStart = rawLine[..<fullRange.lowerBound].lastIndex(where: { $0.isWhitespace || $0 == "(" || $0 == "`" }) {
+        let token = rawLine[rawLine.index(after: tokenStart)..<fullRange.upperBound].lowercased()
+        if token.hasPrefix("http://") || token.hasPrefix("https://") { continue }
+      } else if rawLine[..<fullRange.upperBound].lowercased().hasPrefix("http") {
+        continue
+      }
     }
     let name = String(rawLine[nameRange])
     if name.isEmpty || name.hasPrefix(".") || name.contains("..") || !seen.insert(name).inserted {
@@ -328,6 +342,25 @@ private enum MarkdownRenderCache {
     c.countLimit = 512
     return c
   }()
+  static let images: NSCache<NSString, NSImage> = {
+    let c = NSCache<NSString, NSImage>()
+    c.countLimit = 48
+    return c
+  }()
+
+  static func loadAttachmentImage(filename: String, in attachmentsDir: URL) -> (URL, NSImage)? {
+    guard !filename.isEmpty, !filename.hasPrefix("."), !filename.contains("/"),
+      !filename.contains("\\"), !filename.contains("..")
+    else { return nil }
+    let base = attachmentsDir.resolvingSymlinksInPath().standardizedFileURL
+    let target = base.appendingPathComponent(filename).resolvingSymlinksInPath().standardizedFileURL
+    guard target.path.hasPrefix(base.path + "/") else { return nil }
+    let key = target.path as NSString
+    if let hit = images.object(forKey: key) { return (target, hit) }
+    guard let img = NSImage(contentsOf: target) else { return nil }
+    images.setObject(img, forKey: key)
+    return (target, img)
+  }
 
   static func parseBlocks(_ text: String) -> [MarkdownBlock] {
     let key = text as NSString
@@ -384,9 +417,10 @@ private struct CodeBlockView: View {
 
 private struct AttachmentImageView: View {
   let alt: String
-  let url: URL
+  let filename: String
+  let attachmentsDir: URL
   var body: some View {
-    if let img = NSImage(contentsOf: url) {
+    if let (url, img) = MarkdownRenderCache.loadAttachmentImage(filename: filename, in: attachmentsDir) {
       VStack(alignment: .leading, spacing: 6) {
         Button {
           NSWorkspace.shared.open(url)
@@ -469,7 +503,7 @@ struct MarkdownView: View, Equatable {
           CodeBlockView(codeText: codeText)
         case .image(let alt, let filename):
           if let dir = attachmentsDir {
-            AttachmentImageView(alt: alt, url: dir.appendingPathComponent(filename))
+            AttachmentImageView(alt: alt, filename: filename, attachmentsDir: dir)
           }
         case .divider:
           Divider().padding(.vertical, 4)

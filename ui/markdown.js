@@ -6,7 +6,7 @@ function resolveAttachmentSrc(raw) {
     .trim()
     .replace(/^`(.+)`$/, "$1")
     .replace(/[、。）」】），；：！？)\]},.;:`"'!?]+$/g, "");
-  if (!s) return "";
+  if (!s || /^https?:\/\//i.test(s)) return "";
   const m = s.match(/(?:^|\/)attachments\/([^/\s\\?#]+\.(?:png|jpe?g|webp|gif))$/i);
   if (!m) return "";
   const name = m[1];
