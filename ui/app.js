@@ -8,6 +8,7 @@ const $ = (s, root = document) => root.querySelector(s);
 const states = {
   todo: "个人待办",
   completed: "已完成",
+  canceled: "已取消",
   inbox: "待整理",
   organized: "已整理",
   backlog: "待办储备",
@@ -38,6 +39,8 @@ const eventNames = {
   organize: "整理想法",
   link: "关联想法",
   update: "调整安排",
+  "todo.set": "更新状态",
+  "todo.update": "更新待办",
   delegate: "委派验收",
   restore: "恢复",
   register: "登记",
@@ -143,12 +146,29 @@ function toast(msg) {
   t.classList.add("toast-in");
   toastTimer = setTimeout(() => (t.hidden = true), 3200);
 }
+function completedActor(r) {
+  if (!["completed", "done"].includes(r?.state)) return "";
+  const hist = r.history || [];
+  for (let i = hist.length - 1; i >= 0; i--) {
+    const h = hist[i];
+    if (
+      h.actor &&
+      (h.action === "accept" ||
+        h.action === "complete" ||
+        (h.action === "todo.set" && String(h.note || "").startsWith("completed")))
+    ) {
+      return h.actor;
+    }
+  }
+  return r.reportBy || hist[hist.length - 1]?.actor || "";
+}
 function rows(items, empty = "这里还没有记录") {
   return items.length
     ? items
         .map((r) => {
           const { prio, tag, title } = parseBracketMeta(r);
-          return `<button class="row" data-act="show" data-arg="${esc(r.id)}">${priority(prio)}${kindBadge(r.kind)}<span class="grow"><span class="title">${esc(title)}</span><small class="meta line">${esc([tag, r.owner || r.assignee, r.reporter ? "提报:" + r.reporter : "", stamp(r.updated)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
+          const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
+          return `<button class="row" data-act="show" data-arg="${esc(r.id)}">${priority(prio)}${kindBadge(r.kind)}<span class="grow"><span class="title">${esc(title)}</span><small class="meta line">${esc([tag, doneBy || r.owner || r.assignee, !doneBy && r.reporter ? "提报:" + r.reporter : "", stamp(r.updated)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
         })
         .join("")
     : `<div class="empty">${esc(empty)}</div>`;
@@ -247,9 +267,10 @@ function recordDetail(id) {
     r.verifier ? `验收: ${r.verifier}` : "",
   ].filter(Boolean);
   const { prio, tag, title } = parseBracketMeta(r);
+  const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
   let body =
     modalHead(title, r.id) +
-    `<div class="actions">${pill(r.state)} ${decisionBadge(r)} ${priority(prio)} ${kindBadge(r.kind)} <small>${esc([tag, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
+    `<div class="actions">${pill(r.state)} ${decisionBadge(r)} ${priority(prio)} ${kindBadge(r.kind)} <small>${esc([tag, doneBy || r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
   if (metaParts.length || r.issue_url) {
     body += `<div class="meta-strip">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}${r.issue_url ? link("关联 Issue", r.issue_url) : ""}</div>`;
   }

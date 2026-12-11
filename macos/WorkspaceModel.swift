@@ -50,6 +50,16 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     }
   }
   var stateName: String { stateNames[state] ?? state }
+  var completedActor: String? {
+    guard state == "completed" || state == "done" else { return nil }
+    if let e = (history ?? []).last(where: {
+      $0.action == "accept" || $0.action == "complete"
+        || ($0.action == "todo.set" && ($0.note ?? "").hasPrefix("completed"))
+    }), !e.actor.isEmpty {
+      return e.actor
+    }
+    return reportBy ?? history?.last?.actor
+  }
   var parsedMeta: (title: String, priority: String?, product: String?) {
     var displayTitle = title
     var displayPriority = priority
@@ -86,14 +96,14 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
 }
 let stateNames = [
   "review": "待审方案", "verify": "待验收", "backlog": "待安排", "ready": "待领取", "doing": "执行中",
-  "blocked": "受阻", "done": "已验收", "todo": "个人待办", "completed": "已完成", "inbox": "待整理",
-  "organized": "已整理", "resource": "资源",
+  "blocked": "受阻", "done": "已验收", "todo": "个人待办", "completed": "已完成", "canceled": "已取消",
+  "inbox": "待整理", "organized": "已整理", "resource": "资源",
 ]
 let eventNames = [
   "progress": "更新进度", "claim": "领取", "report": "提交交付", "plan": "提交方案", "approve": "批准方案",
   "ready": "开放领取", "check": "核验", "accept": "验收", "reopen": "退回", "block": "受阻", "create": "建立任务",
   "release": "释放任务", "delegate": "委派验收", "capture": "记录", "reclaim": "收回", "link": "关联想法",
-  "update": "调整任务",
+  "update": "调整任务", "todo.set": "更新状态", "todo.update": "更新待办",
 ]
 struct ProductInfo: Decodable, Equatable {
   var name, summary: String
@@ -172,20 +182,19 @@ struct SyncAutoResult: Decodable {
   let summary, message, status: String?
 }
 enum WorkflowStage: String, CaseIterable, Identifiable {
-  case all = "全部"
+  case todo = "待办"
   case inbox = "收集"
-  case plan = "规划"
-  case doing = "执行中"
   case confirm = "待确认"
+  case active = "进行中"
   case done = "已完成"
   var id: String { rawValue }
+  var isConditional: Bool { self == .active }
   func matches(_ r: WorkRecord) -> Bool {
     switch self {
-    case .all: return true
+    case .todo: return r.isTodo && r.state == "todo"
     case .inbox: return r.state == "inbox"
-    case .plan: return r.isTask && ["backlog", "review"].contains(r.state)
-    case .doing: return r.isTask && ["ready", "doing"].contains(r.state)
     case .confirm: return r.isTask && (["verify", "blocked", "review"].contains(r.state) || r.needDecision == true)
+    case .active: return r.isTask && ["backlog", "ready", "doing"].contains(r.state)
     case .done: return ["done", "completed"].contains(r.state)
     }
   }
@@ -249,7 +258,7 @@ struct AgentInfo: Identifiable {
   @Published var captureTodo = false
   @Published var showCompleted = false
   @Published var includeRepos = false
-  @Published var workflowStage: WorkflowStage = .all
+  @Published var workflowStage: WorkflowStage = .todo
   @Published var message = ""
   @Published var busy = false
   @Published private(set) var inFlightIDs: Set<String> = []
@@ -281,18 +290,25 @@ struct AgentInfo: Identifiable {
     let start = Calendar.current.startOfDay(for: Date())
     let since = Calendar.current.date(byAdding: .day, value: -6, to: start) ?? start
     return records.filter { r in
-      r.isTask
-        && (r.history ?? []).contains { e in
-          e.action == "report" && (workDate(e.at) ?? .distantPast) >= since
+      if r.isTask {
+        return (r.history ?? []).contains { e in
+          ["report", "accept"].contains(e.action) && (workDate(e.at) ?? .distantPast) >= since
         }
+      }
+      if r.isTodo && r.state == "completed" {
+        return (r.history ?? []).contains { e in
+          (e.action == "complete" || (e.action == "todo.set" && (e.note ?? "").hasPrefix("completed")))
+            && (workDate(e.at) ?? .distantPast) >= since
+        }
+      }
+      return false
     }.count
   }
   var pendingAttentionCount: Int {
     records.filter { $0.isTask && (["verify", "review", "blocked"].contains($0.state) || $0.needDecision == true) }.count
   }
   func stageCount(_ stage: WorkflowStage) -> Int {
-    if stage == .all { return records.filter { !$0.state.isEmpty && !["product", "resource", "agent", "done", "completed", "organized"].contains($0.state) }.count }
-    return records.filter { stage.matches($0) }.count
+    records.filter { stage.matches($0) }.count
   }
   func experienceActions(for r: WorkRecord) -> [ExperienceAction] {
     if let cached = experienceCache[r.id], cached.0 == r.revision { return cached.1 }
@@ -388,6 +404,7 @@ struct AgentInfo: Identifiable {
     case "verify", "review": symbol = "tray.and.arrow.down"
     case "todo": symbol = "square"
     case "completed": symbol = "checkmark.square.fill"
+    case "canceled": symbol = "xmark.circle"
     case "doing": symbol = "play.circle"
     case "blocked": symbol = "pause.circle"
     case "inbox", "organized": symbol = "lightbulb"
@@ -395,12 +412,13 @@ struct AgentInfo: Identifiable {
     default: symbol = "circle.dotted"
     }
     let meta = r.parsedMeta
+    let doneBy = (currentState == "completed" || currentState == "done") ? r.completedActor.map { "✓ " + $0 } : nil
     let info = [
       r.needDecision == true ? "需拍板" : nil,
       r.kindLabel,
       meta.product,
-      r.owner ?? r.assignee ?? r.reportBy,
-      r.isTodo ? nil : (stateNames[currentState] ?? currentState),
+      doneBy ?? (r.owner ?? r.assignee ?? r.reportBy),
+      r.isTodo ? (currentState == "canceled" ? "已取消" : nil) : (stateNames[currentState] ?? currentState),
     ]
       .compactMap { $0 }.joined(separator: " · ")
     return TrayRow(
@@ -457,31 +475,42 @@ struct AgentInfo: Identifiable {
         group("recent", "最近工作", recent.map(workRow))
       }
     case .tray:
-      if workflowStage != .all {
-        let filtered = records.filter { workflowStage.matches($0) }
-          .sorted { a, b in
+      if !search.isEmpty {
+        let attention = records.filter {
+          $0.isUrgentDecision || ["review", "verify"].contains($0.state)
+        }.sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }
+        group("review", "待确认", attention.map(workRow))
+        group("todos", "待办", openTodos.map(workRow))
+        group(
+          "tasks", "进行中",
+          records.filter { $0.isTask && ["ready", "doing", "backlog"].contains($0.state) }
+            .sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }.map(workRow))
+        group("ideas", "收集", records.filter { $0.state == "inbox" }.map(workRow))
+        group(
+          "complete", "已完成",
+          records.filter { ["completed", "done", "canceled", "organized"].contains($0.state) }
+            .sorted { $0.updated > $1.updated }.map(workRow))
+      } else {
+        switch workflowStage {
+        case .todo:
+          group("todos", "待办", openTodos.map(workRow), always: true)
+        case .inbox:
+          let items = records.filter { $0.state == "inbox" }.sorted { $0.updated > $1.updated }
+          group("ideas", "收集", items.map(workRow), always: true)
+        case .confirm:
+          let items = records.filter { workflowStage.matches($0) }.sorted { a, b in
             if a.isUrgentDecision != b.isUrgentDecision { return a.isUrgentDecision }
             return (a.priority ?? "P2") < (b.priority ?? "P2")
           }
-        group("stage-" + workflowStage.rawValue, workflowStage.rawValue, filtered.map(workRow), always: true)
-      } else {
-        let attention = records.filter {
-          $0.isUrgentDecision || ["review", "verify"].contains($0.state)
-        }.sorted { a, b in
-          if a.isUrgentDecision != b.isUrgentDecision { return a.isUrgentDecision }
-          return (a.priority ?? "P2") < (b.priority ?? "P2")
-        }
-        group("review", "待我拍板与验收", attention.map(workRow))
-        group("todos", "个人待办", openTodos.map(workRow), always: true)
-        group(
-          "tasks", "Agent 任务",
-          records.filter { $0.isTask && ["ready", "doing", "backlog"].contains($0.state) }
-            .sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }.map(workRow))
-        group("ideas", "收集箱", records.filter { $0.state == "inbox" }.map(workRow))
-        if showCompleted || !search.isEmpty {
-          group(
-            "complete", "已处理",
-            records.filter { ["completed", "done", "organized"].contains($0.state) }.map(workRow))
+          group("review", "待确认", items.map(workRow), always: true)
+        case .active:
+          let items = records.filter { workflowStage.matches($0) }
+            .sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }
+          group("tasks", "进行中", items.map(workRow), always: true)
+        case .done:
+          let items = records.filter { workflowStage.matches($0) }
+            .sorted { $0.updated > $1.updated }
+          group("complete", "已完成", items.map(workRow), always: true)
         }
       }
     case .products:
@@ -565,7 +594,17 @@ struct AgentInfo: Identifiable {
       selected = record.id
     } else {
       navigate(.tray)
-      if ["done", "completed", "organized"].contains(record.state) { showCompleted = true }
+      if WorkflowStage.confirm.matches(record) {
+        workflowStage = .confirm
+      } else if WorkflowStage.todo.matches(record) {
+        workflowStage = .todo
+      } else if WorkflowStage.inbox.matches(record) {
+        workflowStage = .inbox
+      } else if WorkflowStage.active.matches(record) {
+        workflowStage = .active
+      } else if WorkflowStage.done.matches(record) {
+        workflowStage = .done
+      }
       selected = record.id
     }
   }
@@ -669,10 +708,12 @@ struct AgentInfo: Identifiable {
     let value = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
     guard !value.isEmpty else { return }
     let isTyped = text == nil
+    let asTodo = isTyped && captureTodo
     mutate(
-      isTyped && captureTodo ? "todo.add" : "inbox.add",
+      asTodo ? "todo.add" : "inbox.add",
       ["body": value, "title": title ?? "", "actor": "human"], selectResult: true
     ) {
+      self.workflowStage = asTodo ? .todo : .inbox
       if isTyped && self.draft.trimmingCharacters(in: .whitespacesAndNewlines) == value {
         self.draft = ""
       }

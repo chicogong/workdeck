@@ -534,17 +534,81 @@ func (s *Store) run(in Input) (any, error) {
 		if in.Action == "todo.move" {
 			return s.moveTodo(in, r)
 		}
-		if in.Action != "todo.set" || (in.State != "completed" && in.State != "todo") {
-			return nil, errors.New("待办需要有效目标状态")
-		}
-		if r.State == in.State {
-			return r, nil
-		}
 		if in.Revision != 0 && r.Revision != in.Revision {
 			return nil, errors.New("待办已修改，请刷新")
 		}
+		if in.Action == "todo.update" {
+			changed := false
+			if in.Title != "" {
+				title := singleLine(in.Title)
+				if title == "" || utf8.RuneCountInString(title) > 200 {
+					return nil, errors.New("待办标题须为 1–200 个字符的单行文字")
+				}
+				r.Title = title
+				changed = true
+			}
+			if in.Body != "" {
+				body := strings.TrimSpace(in.Body)
+				if body == "" {
+					return nil, errors.New("待办正文不能为空")
+				}
+				r.Body = body
+				changed = true
+			}
+			if in.Priority != "" {
+				priority := strings.ToUpper(strings.TrimSpace(in.Priority))
+				if !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, priority) {
+					return nil, errors.New("优先级须为 P0–P4")
+				}
+				r.Priority = priority
+				changed = true
+			}
+			if in.Product != "" {
+				r.Product = strings.TrimSpace(in.Product)
+				changed = true
+			}
+			if in.Kind != "" {
+				kind, err := cleanKind(in.Kind)
+				if err != nil {
+					return nil, err
+				}
+				r.Kind = kind
+				changed = true
+			}
+			if in.Doc != "" {
+				doc, err := cleanDocPath(in.Doc)
+				if err != nil {
+					return nil, err
+				}
+				r.Doc = doc
+				changed = true
+			}
+			if in.IssueURL != "" {
+				issueURL, err := cleanIssueURL(in.IssueURL)
+				if err != nil {
+					return nil, err
+				}
+				r.IssueURL = issueURL
+				changed = true
+			}
+			if !changed && in.Note == "" {
+				return nil, errors.New("请至少提供一项要更新的内容")
+			}
+			r.log(who(in.Actor), "todo.update", in.Note)
+			return r, s.save(r)
+		}
+		if in.Action != "todo.set" || !slices.Contains([]string{"completed", "todo", "canceled"}, in.State) {
+			return nil, errors.New("待办需要有效目标状态")
+		}
+		if r.State == in.State && in.Note == "" {
+			return r, nil
+		}
 		r.State = in.State
-		r.log(who(in.Actor), "todo.set", in.State)
+		note := in.State
+		if in.Note != "" {
+			note = in.State + " · " + in.Note
+		}
+		r.log(who(in.Actor), "todo.set", note)
 		return r, s.save(r)
 	}
 	if folder(r.ID) == "catalog" {

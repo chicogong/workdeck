@@ -6,16 +6,16 @@ let selectedAgent = "",
   draftText = "",
   captureKind = "inbox",
   scopeFilter = "active",
-  workflowStage = "all";
+  workflowStage = "todo";
 let sideTrail = [],
   sideView = null,
   sideEpoch = 0;
 const workflowStages = [
-  { id: "inbox", step: "①", label: "收集", match: (r) => r.state === "inbox" },
-  { id: "plan", step: "②", label: "规划/待审", match: (r) => r.id.startsWith("TASK-") && ["backlog", "review"].includes(r.state) },
-  { id: "doing", step: "③", label: "AI 执行中", match: (r) => r.id.startsWith("TASK-") && ["ready", "doing"].includes(r.state) },
-  { id: "confirm", step: "④", label: "待我确认", urgent: true, match: (r) => r.id.startsWith("TASK-") && (["verify", "blocked"].includes(r.state) || Boolean(r.need_decision)) },
-  { id: "done", step: "⑤", label: "已完成", match: (r) => ["done", "completed"].includes(r.state) },
+  { id: "todo", label: "待办", match: (r) => r.id.startsWith("TODO-") && r.state === "todo" },
+  { id: "inbox", label: "收集", match: (r) => r.state === "inbox" },
+  { id: "confirm", label: "待确认", urgent: true, match: (r) => r.id.startsWith("TASK-") && (["verify", "blocked", "review"].includes(r.state) || Boolean(r.need_decision)) },
+  { id: "active", label: "进行中", conditional: true, match: (r) => r.id.startsWith("TASK-") && ["backlog", "ready", "doing"].includes(r.state) },
+  { id: "done", label: "已完成", match: (r) => ["done", "completed"].includes(r.state) },
 ];
 const avatar = (name, main = false) =>
   `<span class="avatar ${main ? "lead" : ""}" aria-hidden="true">${esc(main ? "✳" : Array.from(name.trim())[0]?.toUpperCase() || "A")}</span>`;
@@ -101,16 +101,18 @@ function composer() {
   return `<form id="capture-form" class="composer"><textarea aria-label="想法或待办" id="capture-text" placeholder="随手记一个想法、语音转写或个人待办…（⌘↵ 提交）" rows="2" required>${esc(draftText)}</textarea><div class="composer-tools"><select aria-label="记录类型" id="capture-kind"><option value="inbox" ${captureKind === "inbox" ? "selected" : ""}>想法（收集箱）</option><option value="todo" ${captureKind === "todo" ? "selected" : ""}>个人待办</option></select><button type="submit" class="primary">记下 <span aria-hidden="true">↵</span></button></div></form>`;
 }
 function workflowBar() {
-  const cards = workflowStages
-    .map((s, idx) => {
+  const visible = workflowStages.filter(
+    (s) => !s.conditional || records.some(s.match) || workflowStage === s.id,
+  );
+  const cards = visible
+    .map((s) => {
       const count = records.filter(s.match).length;
       const active = workflowStage === s.id;
       const hasAlert = s.urgent && count > 0;
-      return `${idx > 0 ? '<span class="wf-sep" aria-hidden="true">›</span>' : ""}<button type="button" class="wf-step ${active ? "active" : ""} ${hasAlert ? "has-alert" : ""}" data-act="stage" data-arg="${s.id}" aria-pressed="${active}"><span class="wf-top"><span class="wf-num">${s.step}</span><span class="wf-label">${s.label}</span></span><strong class="wf-count">${count}</strong></button>`;
+      return `<button type="button" class="wf-step ${active ? "active" : ""} ${hasAlert ? "has-alert" : ""}" data-act="stage" data-arg="${s.id}" aria-pressed="${active}"><span class="wf-top"><span class="wf-label">${s.label}</span></span><strong class="wf-count">${count}</strong></button>`;
     })
     .join("");
-  const reset = workflowStage !== "all" ? btn("查看全部概览", "stage", "all", "text-btn") : "";
-  return `<div class="wf-wrap" role="region" aria-label="任务流转阶段"><div class="wf-bar">${cards}</div>${reset ? `<div class="wf-reset">${reset}</div>` : ""}</div>`;
+  return `<div class="wf-wrap" role="region" aria-label="工作托盘视图"><div class="wf-bar">${cards}</div></div>`;
 }
 function decisionRecords() {
   const list = tasks().filter(
@@ -183,12 +185,13 @@ function ideaRow(r) {
 function todoRow(r) {
   if (r.id.startsWith("TODO-")) {
     const { prio, tag, title } = parseBracketMeta(r);
-    const meta = [tag, sourceActor(r), r.doc ? "关联文档" : ""]
+    const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
+    const meta = [tag, doneBy || sourceActor(r), r.doc ? "关联文档" : ""]
       .filter(Boolean)
       .join(" · ");
     return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : "<small>个人</small>"}</div>`;
   }
-  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, r.owner || r.assignee].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
+  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, completedActor(r) ? "✓ " + completedActor(r) : r.owner || r.assignee].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
 }
 function deliveryWeek() {
   const dates = Array.from({ length: 7 }, (_, i) => {
@@ -259,56 +262,44 @@ function dashboard() {
     ) +
     composer() +
     workflowBar();
-  if (workflowStage !== "all") {
-    const activeStage = workflowStages.find((s) => s.id === workflowStage);
-    const filtered = activeStage
-      ? records
-          .filter(activeStage.match)
-          .sort(
-            (a, b) =>
-              (a.priority || "P2").localeCompare(b.priority || "P2") ||
-              b.updated.localeCompare(a.updated),
-          )
-      : [];
-    const body =
-      workflowStage === "confirm"
-        ? decisions(
-            filtered.sort(
-              (a, b) =>
-                ((a.need_decision || a.state === "blocked") ? 0 : 1) -
-                  ((b.need_decision || b.state === "blocked") ? 0 : 1) ||
-                (a.priority || "P2").localeCompare(b.priority || "P2") ||
-                b.updated.localeCompare(a.updated),
-            ),
-          )
-        : rows(filtered, `「${activeStage?.label || ""}」阶段当前没有事项`);
-    return (
-      topHeader +
-      region(
-        `${activeStage?.step || ""} ${activeStage?.label || ""}`,
-        body,
-        `<small>${filtered.length} 项</small>` + btn("＋ 任务", "newtask", "", "text-btn"),
-      )
+  const activeStage = workflowStages.find((s) => s.id === workflowStage) || workflowStages[0];
+  const filtered = records.filter(activeStage.match);
+  if (activeStage.id === "todo") {
+    filtered.sort(
+      (a, b) =>
+        (a.order || Number.MAX_SAFE_INTEGER) - (b.order || Number.MAX_SAFE_INTEGER) ||
+        b.created.localeCompare(a.created) ||
+        a.id.localeCompare(b.id),
     );
+  } else if (activeStage.id === "confirm") {
+    filtered.sort(
+      (a, b) =>
+        ((a.need_decision || a.state === "blocked") ? 0 : 1) -
+          ((b.need_decision || b.state === "blocked") ? 0 : 1) ||
+        (a.priority || "P2").localeCompare(b.priority || "P2") ||
+        b.updated.localeCompare(a.updated),
+    );
+  } else {
+    filtered.sort((a, b) => b.updated.localeCompare(a.updated));
   }
-  const pendingDecisions = decisionRecords();
+  const body =
+    activeStage.id === "confirm"
+      ? decisions(filtered)
+      : activeStage.id === "todo"
+        ? filtered.length
+          ? filtered.map(todoRow).join("")
+          : quiet("当前没有待办")
+        : activeStage.id === "inbox"
+          ? filtered.length
+            ? filtered.map(ideaRow).join("")
+            : quiet("暂无想法")
+          : rows(filtered, `「${activeStage.label}」当前没有事项`);
   return (
     topHeader +
     region(
-      "待我拍板与验收",
-      decisions(),
-      `<small>${pendingDecisions.length} 项</small>`,
-    ) +
-    region(
-      "待办与任务",
-      queue.length
-        ? queue.map(todoRow).join("")
-        : quiet(scopeFilter === "done" ? "暂无已完成事项" : "当前没有待办"),
-      filters + btn("＋ 任务", "newtask", "", "text-btn"),
-    ) +
-    region(
-      "收集箱",
-      ideas.length ? ideas.map(ideaRow).join("") : quiet("暂无想法"),
+      activeStage.label,
+      body,
+      `<small>${filtered.length} 项</small>` + btn("＋ 任务", "newtask", "", "text-btn"),
     )
   );
 }
@@ -551,7 +542,7 @@ function showSkills() {
 async function deskAction(a, arg) {
   switch (a) {
     case "stage":
-      workflowStage = workflowStage === arg ? "all" : arg;
+      workflowStage = arg;
       mainFocusIndex = -1;
       render();
       return true;

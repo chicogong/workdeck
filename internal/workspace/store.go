@@ -218,7 +218,7 @@ func decode(data []byte) (Record, error) {
 	}
 	switch folder(r.ID) {
 	case "todos":
-		if r.State != "todo" && r.State != "completed" {
+		if r.State != "todo" && r.State != "completed" && r.State != "canceled" {
 			return r, errors.New("待办状态无效")
 		}
 	case "tasks":

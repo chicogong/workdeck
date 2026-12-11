@@ -410,14 +410,16 @@ struct TrayColumn: View {
         FlowRow(spacing: 5) {
           ForEach(WorkflowStage.allCases) { stage in
             let count = model.stageCount(stage)
-            StagePillButton(
-              title: stage.rawValue,
-              count: stage == .all ? nil : count,
-              active: model.workflowStage == stage,
-              isAlert: stage == .confirm && count > 0
-            ) {
-              model.workflowStage = stage
-              model.chooseFirst()
+            if !stage.isConditional || count > 0 || model.workflowStage == stage {
+              StagePillButton(
+                title: stage.rawValue,
+                count: count,
+                active: model.workflowStage == stage,
+                isAlert: stage == .confirm && count > 0
+              ) {
+                model.workflowStage = stage
+                model.chooseFirst()
+              }
             }
           }
         }
@@ -434,11 +436,12 @@ struct TrayColumn: View {
         TrayTable(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       if model.area == .tray {
+        let doingCount = model.records.filter { $0.state == "doing" }.count
         Divider()
         HStack {
-          Text("执行中 " + String(model.records.filter { $0.state == "doing" }.count))
+          Text(doingCount > 0 ? "待办 \(model.openTodos.count) · 执行中 \(doingCount)" : "待办 \(model.openTodos.count)")
           Spacer()
-          Text("近 7 天交付 " + String(model.recentDeliveryCount))
+          Text("近 7 天完成 " + String(model.recentDeliveryCount))
         }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 7)
       }
       if !model.message.isEmpty {

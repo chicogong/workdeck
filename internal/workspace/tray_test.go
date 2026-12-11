@@ -54,3 +54,63 @@ func TestTrayMovesAndSourcesSurviveRestore(t *testing.T) {
 		t.Fatal(v, e)
 	}
 }
+
+func TestTodoUpdateAndCancel(t *testing.T) {
+	dir := t.TempDir()
+	if e := initDir(dir); e != nil {
+		t.Fatal(e)
+	}
+	run := func(in Input) Record {
+		t.Helper()
+		v, e := Dispatch(dir, dir, in)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.(Record)
+	}
+	item := run(Input{
+		Action: "todo.add",
+		Actor:  "gemini",
+		Proposal: Proposal{
+			Title:    "[P1][blog] 推送最新 10 个提交",
+			Body:     "旧正文",
+			Priority: "P1",
+			Product:  "blog",
+		},
+	})
+	updated := run(Input{
+		Action:   "todo.update",
+		ID:       item.ID,
+		Actor:    "gemini",
+		Revision: item.Revision,
+		Note:     "滚动更新至 12 个提交",
+		Proposal: Proposal{
+			Title: "[P1][blog] 推送最新 12 个提交",
+			Body:  "新正文：领先 origin/master 12 个提交",
+		},
+	})
+	if updated.Title != "[P1][blog] 推送最新 12 个提交" || updated.Body != "新正文：领先 origin/master 12 个提交" {
+		t.Fatalf("unexpected updated todo: %+v", updated)
+	}
+	if updated.Revision != item.Revision+1 {
+		t.Fatalf("expected revision %d, got %d", item.Revision+1, updated.Revision)
+	}
+	if _, e := Dispatch(dir, dir, Input{Action: "todo.update", ID: item.ID, Revision: item.Revision, Proposal: Proposal{Title: "stale"}}); e == nil {
+		t.Fatal("stale todo.update should fail")
+	}
+	canceled := run(Input{
+		Action:   "todo.set",
+		ID:       item.ID,
+		State:    "canceled",
+		Actor:    "human",
+		Note:     "superseded",
+		Revision: updated.Revision,
+	})
+	if canceled.State != "canceled" {
+		t.Fatalf("expected canceled state, got %s", canceled.State)
+	}
+	last := canceled.History[len(canceled.History)-1]
+	if last.Actor != "human" || last.Action != "todo.set" || last.Note != "canceled · superseded" {
+		t.Fatalf("unexpected cancel history entry: %+v", last)
+	}
+}

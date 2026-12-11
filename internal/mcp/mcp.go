@@ -73,8 +73,8 @@ func mcpTools() []mcpTool {
 				"properties": map[string]any{
 					"state": map[string]any{
 						"type":        "string",
-						"enum":        []string{"todo", "completed"},
-						"description": "Filter by TODO state. Omit to return both open and completed TODOs.",
+						"enum":        []string{"todo", "completed", "canceled"},
+						"description": "Filter by TODO state. Omit to return all TODOs.",
 					},
 					"product":  map[string]any{"type": "string", "description": "Filter by product name."},
 					"priority": prioritySchema,
@@ -150,15 +150,36 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_set_todo",
-			Description: "Mark an existing WorkDeck TODO as completed or reopen it as todo.",
+			Description: "Mark an existing WorkDeck TODO as completed, canceled, or reopen it as todo.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"id", "state"},
 				"properties": map[string]any{
 					"id":       map[string]any{"type": "string", "description": "Record ID (e.g. TODO-c64a3730406385ca)."},
-					"state":    map[string]any{"type": "string", "enum": []string{"completed", "todo"}, "description": "Target state."},
+					"state":    map[string]any{"type": "string", "enum": []string{"completed", "todo", "canceled"}, "description": "Target state."},
+					"note":     map[string]any{"type": "string", "description": "Optional note (e.g. reason for completion or cancellation)."},
 					"actor":    map[string]any{"type": "string", "description": "Source tool or agent identifier."},
 					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_update_todo",
+			Description: "Update an existing WorkDeck TODO title, body, priority, product, or doc in place instead of creating duplicates.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":        map[string]any{"type": "string", "description": "Record ID (TODO-*)."},
+					"title":     map[string]any{"type": "string", "description": "Updated single-line title."},
+					"body":      map[string]any{"type": "string", "description": "Updated TODO body."},
+					"priority":  prioritySchema,
+					"product":   map[string]any{"type": "string", "description": "Updated product name."},
+					"doc":       map[string]any{"type": "string", "description": "Updated workspace-relative Markdown doc path."},
+					"issue_url": map[string]any{"type": "string", "description": "Updated GitHub Issue HTTPS URL."},
+					"note":      map[string]any{"type": "string", "description": "Optional changelog note for history."},
+					"actor":     map[string]any{"type": "string", "description": "Source tool or agent identifier."},
+					"revision":  map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -435,6 +456,8 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "inbox.add"
 	case "workdeck_set_todo":
 		in.Action = "todo.set"
+	case "workdeck_update_todo":
+		in.Action = "todo.update"
 	case "workdeck_add_task":
 		in.Action = "add"
 	case "workdeck_next":

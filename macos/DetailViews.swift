@@ -173,8 +173,9 @@ struct RecordDetail: View {
     ].compactMap { $0 }
     let meta = r.parsedMeta
     let currentState = model.effectiveState(r)
+    let doneBy = (currentState == "completed" || currentState == "done") ? r.completedActor.map { "✓ " + $0 } : nil
     DetailPage(
-      label: [meta.priority, r.kindLabel, stateNames[currentState] ?? currentState, meta.product, r.owner ?? r.reportBy]
+      label: [meta.priority, r.kindLabel, stateNames[currentState] ?? currentState, meta.product, doneBy ?? (r.owner ?? r.reportBy)]
         .compactMap { $0 }.joined(separator: "  ·  "),
       title: meta.title,
       icon: r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
@@ -339,7 +340,7 @@ struct RecordDetail: View {
           ForEach(linked) { v in Button(v.title) { model.reveal(v) }.buttonStyle(.link) }
         }
       }
-      if r.isTask || r.isIdea {
+      if r.isTask || r.isIdea || r.isTodo {
         DisclosureGroup("记录") {
           VStack(alignment: .leading, spacing: 6) {
             ForEach(Array((r.history ?? []).reversed().enumerated()), id: \.offset) { _, e in

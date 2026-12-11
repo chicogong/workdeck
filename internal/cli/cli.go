@@ -28,7 +28,8 @@ workdeck delegate TASK --actor human [--assignee NAME]
 workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
 workdeck export|import --path workspace.zip | sync [status|pull|push|auto]
 workdeck todo.add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--doc 文档路径] [--actor 来源]
-workdeck todo.list [--state todo|completed] [--priority P1] [--product 产品] | todo.set TODO编号 --state completed|todo
+workdeck todo.update TODO编号 [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--actor 来源] [--note 说明]
+workdeck todo.list [--state todo|completed|canceled] [--priority P1] [--product 产品] | todo.set TODO编号 --state completed|todo|canceled [--note 说明]
 workdeck inbox todo IDEA编号 | todo.move TODO编号 [--before TODO编号]
 workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
 workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
@@ -195,7 +196,7 @@ func Run(args []string) error {
 			if e = json.Unmarshal(b, &in.Pack); e != nil {
 				return e
 			}
-		case "inbox.add", "todo.add", "add":
+		case "inbox.add", "todo.add", "todo.update", "add":
 			in.Body = string(b)
 		case "plan":
 			in.Note = string(b)
