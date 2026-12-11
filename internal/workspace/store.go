@@ -48,6 +48,9 @@ type Record struct {
 	Product          string            `json:"product,omitempty"`
 	Priority         string            `json:"priority,omitempty"`
 	Kind             string            `json:"kind,omitempty"`
+	SuggestionState  string            `json:"suggestion_state,omitempty"`
+	DecisionReason   string            `json:"decision_reason,omitempty"`
+	ConvertedTo      []string          `json:"converted_to,omitempty"`
 	Doc              string            `json:"doc,omitempty"`
 	Reporter         string            `json:"reporter,omitempty"`
 	SourceChannel    string            `json:"source_channel,omitempty"`
@@ -59,6 +62,10 @@ type Record struct {
 	Source           []string          `json:"source,omitempty"`
 	Upstream         []UpstreamSummary `json:"upstream,omitempty"`
 	Assignee         string            `json:"assignee,omitempty"`
+	SuggestedHarness string            `json:"suggested_harness,omitempty"`
+	SuggestedModel   string            `json:"suggested_model,omitempty"`
+	SuggestedBot     string            `json:"suggested_bot,omitempty"`
+	SuggestReason    string            `json:"suggest_reason,omitempty"`
 	Owner            string            `json:"owner,omitempty"`
 	NeedsPlan        bool              `json:"review,omitempty"`
 	Approved         bool              `json:"approved,omitempty"`
@@ -381,6 +388,7 @@ func cloneRecord(r Record) Record {
 	r.Repos = slices.Clone(r.Repos)
 	r.DependsOn = slices.Clone(r.DependsOn)
 	r.Source = slices.Clone(r.Source)
+	r.ConvertedTo = slices.Clone(r.ConvertedTo)
 	r.History = slices.Clone(r.History)
 	r.Checks = slices.Clone(r.Checks)
 	r.Upstream = slices.Clone(r.Upstream)

@@ -83,7 +83,7 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_list_inbox",
-			Description: "List captured ideas in WorkDeck inbox, optionally filtered by state, product, or priority.",
+			Description: "List captured ideas and collaborator suggestions in WorkDeck inbox, optionally filtered by state, kind, suggestion_state, product, priority, or suggested assignment.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -92,21 +92,54 @@ func mcpTools() []mcpTool {
 						"enum":        []string{"inbox", "organized"},
 						"description": "Filter by idea state.",
 					},
-					"product":  map[string]any{"type": "string", "description": "Filter by product name."},
-					"priority": prioritySchema,
+					"kind": map[string]any{
+						"type":        "string",
+						"enum":        []string{"idea", "suggestion", "feature", "bug", "chore", "decision"},
+						"description": "Filter by inbox kind (use 'suggestion' for collaborator suggestions, 'idea' for personal ideas).",
+					},
+					"suggestion_state": map[string]any{
+						"type":        "string",
+						"enum":        []string{"pending", "adopted", "declined"},
+						"description": "Filter collaborator suggestions by decision state.",
+					},
+					"product":           map[string]any{"type": "string", "description": "Filter by product name."},
+					"priority":          prioritySchema,
+					"suggested_harness": map[string]any{"type": "string", "description": "Filter by suggested harness."},
+					"suggested_model":   map[string]any{"type": "string", "description": "Filter by suggested model."},
+					"suggested_bot":     map[string]any{"type": "string", "description": "Filter by suggested bot."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_list_tasks",
+			Description: "List WorkDeck agent tasks, optionally filtered by state, product, priority, or suggested assignment fields.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"state":             map[string]any{"type": "string", "enum": []string{"backlog", "ready", "doing", "review", "verify", "done", "blocked"}, "description": "Filter by task state."},
+					"product":           map[string]any{"type": "string", "description": "Filter by product name."},
+					"priority":          prioritySchema,
+					"suggested_harness": map[string]any{"type": "string", "description": "Filter by suggested harness."},
+					"suggested_model":   map[string]any{"type": "string", "description": "Filter by suggested model."},
+					"suggested_bot":     map[string]any{"type": "string", "description": "Filter by suggested bot."},
 				},
 			},
 		},
 		{
 			Name:        "workdeck_search",
-			Description: "Search across all WorkDeck records (todos, inbox ideas, tasks, products).",
+			Description: "Search across all WorkDeck records (todos, inbox ideas/suggestions, tasks, products).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"query"},
 				"properties": map[string]any{
-					"query":    map[string]any{"type": "string", "description": "Case-insensitive search query."},
-					"product":  map[string]any{"type": "string", "description": "Optional product filter."},
-					"priority": prioritySchema,
+					"query":             map[string]any{"type": "string", "description": "Case-insensitive search query."},
+					"product":           map[string]any{"type": "string", "description": "Optional product filter."},
+					"priority":          prioritySchema,
+					"kind":              map[string]any{"type": "string", "description": "Optional kind filter."},
+					"suggestion_state":  map[string]any{"type": "string", "enum": []string{"pending", "adopted", "declined"}, "description": "Optional suggestion state filter."},
+					"suggested_harness": map[string]any{"type": "string", "description": "Optional suggested harness filter."},
+					"suggested_model":   map[string]any{"type": "string", "description": "Optional suggested model filter."},
+					"suggested_bot":     map[string]any{"type": "string", "description": "Optional suggested bot filter."},
 				},
 			},
 		},
@@ -131,20 +164,55 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_add_idea",
-			Description: "Capture a quick idea into WorkDeck inbox with optional title, priority, product, kind, source metadata, and source actor.",
+			Description: "Capture a quick personal idea or collaborator suggestion (kind=suggestion) into WorkDeck inbox.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"body"},
 				"properties": map[string]any{
-					"body":           map[string]any{"type": "string", "description": "Raw idea content."},
-					"title":          map[string]any{"type": "string", "description": "Short single-line title."},
-					"priority":       prioritySchema,
-					"product":        map[string]any{"type": "string", "description": "Related product or repository name."},
-					"kind":           map[string]any{"type": "string", "enum": []string{"feature", "bug", "chore", "decision"}, "description": "Optional item kind."},
-					"reporter":       map[string]any{"type": "string", "description": "Optional reporter identifier."},
-					"source_channel": map[string]any{"type": "string", "description": "Optional capture channel (e.g. voice, desktop, github-issue, mcp)."},
-					"issue_url":      map[string]any{"type": "string", "description": "Optional remote GitHub Issue HTTPS URL."},
-					"actor":          map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
+					"body":              map[string]any{"type": "string", "description": "Raw idea or suggestion content."},
+					"title":             map[string]any{"type": "string", "description": "Short single-line title."},
+					"priority":          prioritySchema,
+					"product":           map[string]any{"type": "string", "description": "Related product or repository name."},
+					"kind":              map[string]any{"type": "string", "enum": []string{"suggestion", "feature", "bug", "chore", "decision"}, "description": "Use 'suggestion' for collaborator/agent proposals."},
+					"reporter":          map[string]any{"type": "string", "description": "Proposer / reporter identifier."},
+					"source_url":        map[string]any{"type": "string", "description": "Optional source link (HTTP/HTTPS)."},
+					"source_channel":    map[string]any{"type": "string", "description": "Optional capture channel (e.g. voice, desktop, github-issue, mcp)."},
+					"issue_url":         map[string]any{"type": "string", "description": "Optional remote GitHub Issue HTTPS URL."},
+					"suggested_harness": map[string]any{"type": "string", "description": "Optional suggested harness (advisory only)."},
+					"suggested_model":   map[string]any{"type": "string", "description": "Optional suggested model (advisory only)."},
+					"suggested_bot":     map[string]any{"type": "string", "description": "Optional suggested bot/agent (advisory only)."},
+					"suggest_reason":    map[string]any{"type": "string", "description": "Optional rationale for suggested assignment."},
+					"actor":             map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_adopt_suggestion",
+			Description: "Adopt an inbox suggestion/idea into a TODO (default) or backlog TASK while preserving the original suggestion and recording converted_to.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Inbox record ID (IDEA-*)."},
+					"target":   map[string]any{"type": "string", "enum": []string{"todo", "task"}, "description": "Conversion target: todo (default) or task (backlog)."},
+					"criteria": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional acceptance criteria when target=task."},
+					"note":     map[string]any{"type": "string", "description": "Optional adoption note."},
+					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_decline_suggestion",
+			Description: "Decline a collaborator suggestion (kind=suggestion) with a required reason while preserving its original text.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "note"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Suggestion record ID (IDEA-*)."},
+					"note":     map[string]any{"type": "string", "description": "Required reason for declining."},
+					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -198,8 +266,12 @@ func mcpTools() []mcpTool {
 					"product":        map[string]any{"type": "string", "description": "Related product or repository name."},
 					"doc":            map[string]any{"type": "string", "description": "Optional workspace-relative Markdown doc path."},
 					"review":         map[string]any{"type": "boolean", "description": "Require plan review before implementation."},
-					"assignee":       map[string]any{"type": "string", "description": "Optional preferred worker actor name."},
-					"reviewer":       map[string]any{"type": "string", "description": "Optional independent reviewer identifier."},
+					"assignee":          map[string]any{"type": "string", "description": "Optional hard worker actor restriction."},
+					"suggested_harness": map[string]any{"type": "string", "description": "Optional suggested harness (advisory only, never blocks claiming)."},
+					"suggested_model":   map[string]any{"type": "string", "description": "Optional suggested model (advisory only, never blocks claiming)."},
+					"suggested_bot":     map[string]any{"type": "string", "description": "Optional suggested bot/agent (advisory only, never blocks claiming)."},
+					"suggest_reason":    map[string]any{"type": "string", "description": "Optional rationale for suggested assignment."},
+					"reviewer":          map[string]any{"type": "string", "description": "Optional independent reviewer identifier."},
 					"verifier":       map[string]any{"type": "string", "description": "Optional final experience verifier identifier."},
 					"reporter":       map[string]any{"type": "string", "description": "Optional reporter identifier."},
 					"source_channel": map[string]any{"type": "string", "description": "Optional capture channel (e.g. voice, desktop, github-issue, mcp)."},
@@ -377,33 +449,40 @@ func (m *mcpServer) handle(req mcpRequest) *mcpResponse {
 
 func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) {
 	var args struct {
-		ID            string   `json:"id"`
-		Title         string   `json:"title"`
-		Body          string   `json:"body"`
-		Product       string   `json:"product"`
-		Priority      string   `json:"priority"`
-		Kind          string   `json:"kind"`
-		Doc           string   `json:"doc"`
-		Reporter      string   `json:"reporter"`
-		SourceChannel string   `json:"source_channel"`
-		Reviewer      string   `json:"reviewer"`
-		Verifier      string   `json:"verifier"`
-		IssueURL      string   `json:"issue_url"`
-		NeedDecision  bool     `json:"need_decision"`
-		Criteria      []string `json:"criteria"`
-		Review        bool     `json:"review"`
-		Assignee      string   `json:"assignee"`
-		DependsOn     []string `json:"depends_on"`
-		Actor         string   `json:"actor"`
-		State         string   `json:"state"`
-		Query         string   `json:"query"`
-		Note          string   `json:"note"`
-		Evidence      string   `json:"evidence"`
-		Steps         string   `json:"steps"`
-		Issues        string   `json:"issues"`
-		Idle          bool     `json:"idle"`
-		Index         int      `json:"index"`
-		Revision      int      `json:"revision"`
+		ID               string   `json:"id"`
+		Title            string   `json:"title"`
+		Body             string   `json:"body"`
+		Product          string   `json:"product"`
+		Priority         string   `json:"priority"`
+		Kind             string   `json:"kind"`
+		SuggestionState  string   `json:"suggestion_state"`
+		SourceURL        string   `json:"source_url"`
+		Target           string   `json:"target"`
+		Doc              string   `json:"doc"`
+		Reporter         string   `json:"reporter"`
+		SourceChannel    string   `json:"source_channel"`
+		Reviewer         string   `json:"reviewer"`
+		Verifier         string   `json:"verifier"`
+		IssueURL         string   `json:"issue_url"`
+		NeedDecision     bool     `json:"need_decision"`
+		Criteria         []string `json:"criteria"`
+		Review           bool     `json:"review"`
+		Assignee         string   `json:"assignee"`
+		SuggestedHarness string   `json:"suggested_harness"`
+		SuggestedModel   string   `json:"suggested_model"`
+		SuggestedBot     string   `json:"suggested_bot"`
+		SuggestReason    string   `json:"suggest_reason"`
+		DependsOn        []string `json:"depends_on"`
+		Actor            string   `json:"actor"`
+		State            string   `json:"state"`
+		Query            string   `json:"query"`
+		Note             string   `json:"note"`
+		Evidence         string   `json:"evidence"`
+		Steps            string   `json:"steps"`
+		Issues           string   `json:"issues"`
+		Idle             bool     `json:"idle"`
+		Index            int      `json:"index"`
+		Revision         int      `json:"revision"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -411,34 +490,41 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		}
 	}
 	in := workspace.Input{
-		ID:       args.ID,
-		Actor:    args.Actor,
-		State:    args.State,
-		Query:    args.Query,
-		Note:     args.Note,
-		Evidence: args.Evidence,
-		Steps:    args.Steps,
-		Issues:   args.Issues,
-		Idle:     args.Idle,
-		Index:    args.Index,
-		Revision: args.Revision,
+		ID:              args.ID,
+		Actor:           args.Actor,
+		State:           args.State,
+		Query:           args.Query,
+		Note:            args.Note,
+		Evidence:        args.Evidence,
+		Steps:           args.Steps,
+		Issues:          args.Issues,
+		Idle:            args.Idle,
+		Index:           args.Index,
+		Revision:        args.Revision,
+		SourceURL:       args.SourceURL,
+		SuggestionState: args.SuggestionState,
+		Target:          args.Target,
 		Proposal: workspace.Proposal{
-			Title:         args.Title,
-			Body:          args.Body,
-			Product:       args.Product,
-			Priority:      args.Priority,
-			Kind:          args.Kind,
-			Doc:           args.Doc,
-			Reporter:      args.Reporter,
-			SourceChannel: args.SourceChannel,
-			Reviewer:      args.Reviewer,
-			Verifier:      args.Verifier,
-			IssueURL:      args.IssueURL,
-			NeedDecision:  args.NeedDecision,
-			Criteria:      args.Criteria,
-			Review:        args.Review,
-			Assignee:      args.Assignee,
-			DependsOn:     args.DependsOn,
+			Title:            args.Title,
+			Body:             args.Body,
+			Product:          args.Product,
+			Priority:         args.Priority,
+			Kind:             args.Kind,
+			Doc:              args.Doc,
+			Reporter:         args.Reporter,
+			SourceChannel:    args.SourceChannel,
+			Reviewer:         args.Reviewer,
+			Verifier:         args.Verifier,
+			IssueURL:         args.IssueURL,
+			NeedDecision:     args.NeedDecision,
+			Criteria:         args.Criteria,
+			Review:           args.Review,
+			Assignee:         args.Assignee,
+			SuggestedHarness: args.SuggestedHarness,
+			SuggestedModel:   args.SuggestedModel,
+			SuggestedBot:     args.SuggestedBot,
+			SuggestReason:    args.SuggestReason,
+			DependsOn:        args.DependsOn,
 		},
 	}
 	switch name {
@@ -448,12 +534,18 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "todo.list"
 	case "workdeck_list_inbox":
 		in.Action = "inbox.list"
+	case "workdeck_list_tasks":
+		in.Action = "list"
 	case "workdeck_search":
 		in.Action = "search"
 	case "workdeck_add_todo":
 		in.Action = "todo.add"
 	case "workdeck_add_idea":
 		in.Action = "inbox.add"
+	case "workdeck_adopt_suggestion":
+		in.Action = "inbox.adopt"
+	case "workdeck_decline_suggestion":
+		in.Action = "inbox.decline"
 	case "workdeck_set_todo":
 		in.Action = "todo.set"
 	case "workdeck_update_todo":

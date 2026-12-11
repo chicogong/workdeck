@@ -16,53 +16,65 @@ import (
 )
 
 type Proposal struct {
-	Title         string   `json:"title"`
-	Body          string   `json:"body"`
-	Product       string   `json:"product"`
-	Priority      string   `json:"priority"`
-	Kind          string   `json:"kind,omitempty"`
-	Doc           string   `json:"doc,omitempty"`
-	Reporter      string   `json:"reporter,omitempty"`
-	SourceChannel string   `json:"source_channel,omitempty"`
-	Reviewer      string   `json:"reviewer,omitempty"`
-	Verifier      string   `json:"verifier,omitempty"`
-	IssueURL      string   `json:"issue_url,omitempty"`
-	NeedDecision  bool     `json:"need_decision,omitempty"`
-	DependsOn     []string `json:"depends_on,omitempty"`
-	Criteria      []string `json:"criteria"`
-	Review        bool     `json:"review"`
-	Assignee      string   `json:"assignee,omitempty"`
+	Title            string   `json:"title"`
+	Body             string   `json:"body"`
+	Product          string   `json:"product"`
+	Priority         string   `json:"priority"`
+	Kind             string   `json:"kind,omitempty"`
+	Doc              string   `json:"doc,omitempty"`
+	Reporter         string   `json:"reporter,omitempty"`
+	SourceChannel    string   `json:"source_channel,omitempty"`
+	Reviewer         string   `json:"reviewer,omitempty"`
+	Verifier         string   `json:"verifier,omitempty"`
+	IssueURL         string   `json:"issue_url,omitempty"`
+	NeedDecision     bool     `json:"need_decision,omitempty"`
+	DependsOn        []string `json:"depends_on,omitempty"`
+	Criteria         []string `json:"criteria"`
+	Review           bool     `json:"review"`
+	Assignee         string   `json:"assignee,omitempty"`
+	SuggestedHarness string   `json:"suggested_harness,omitempty"`
+	SuggestedModel   string   `json:"suggested_model,omitempty"`
+	SuggestedBot     string   `json:"suggested_bot,omitempty"`
+	SuggestReason    string   `json:"suggest_reason,omitempty"`
 }
 type Pack struct {
 	Idea  string     `json:"idea"`
 	Tasks []Proposal `json:"tasks"`
 }
 type Input struct {
-	Since           string   `json:"since,omitempty"`
-	Before          string   `json:"before,omitempty"`
-	Shape           string   `json:"shape"`
-	Blueprint       string   `json:"blueprint"`
-	NextStep        string   `json:"nextStep"`
-	Repos           []string `json:"repos"`
-	AssignSet       bool     `json:"-"`
-	ReviewSet       bool     `json:"-"`
-	DependsOnSet    bool     `json:"-"`
-	NeedDecisionSet bool     `json:"-"`
-	Action          string   `json:"action"`
-	ID              string   `json:"id,omitempty"`
-	Actor           string   `json:"actor,omitempty"`
+	Since               string   `json:"since,omitempty"`
+	Before              string   `json:"before,omitempty"`
+	Shape               string   `json:"shape"`
+	Blueprint           string   `json:"blueprint"`
+	NextStep            string   `json:"nextStep"`
+	Repos               []string `json:"repos"`
+	AssignSet           bool     `json:"-"`
+	ReviewSet           bool     `json:"-"`
+	DependsOnSet        bool     `json:"-"`
+	NeedDecisionSet     bool     `json:"-"`
+	SuggestedHarnessSet bool     `json:"-"`
+	SuggestedModelSet   bool     `json:"-"`
+	SuggestedBotSet     bool     `json:"-"`
+	SuggestReasonSet    bool     `json:"-"`
+	SourceURLSet        bool     `json:"-"`
+	Action              string   `json:"action"`
+	ID                  string   `json:"id,omitempty"`
+	Actor               string   `json:"actor,omitempty"`
 	Proposal
-	Pack     *Pack  `json:"pack,omitempty"`
-	Revision int    `json:"revision,omitempty"`
-	Note     string `json:"note,omitempty"`
-	Evidence string `json:"evidence,omitempty"`
-	Steps    string `json:"steps,omitempty"`
-	Issues   string `json:"issues,omitempty"`
-	Index    int    `json:"index,omitempty"`
-	Idle     bool   `json:"idle,omitempty"`
-	Query    string `json:"query,omitempty"`
-	State    string `json:"state,omitempty"`
-	Path     string `json:"path,omitempty"`
+	Pack            *Pack  `json:"pack,omitempty"`
+	Revision        int    `json:"revision,omitempty"`
+	Note            string `json:"note,omitempty"`
+	Evidence        string `json:"evidence,omitempty"`
+	Steps           string `json:"steps,omitempty"`
+	Issues          string `json:"issues,omitempty"`
+	Index           int    `json:"index,omitempty"`
+	Idle            bool   `json:"idle,omitempty"`
+	Query           string `json:"query,omitempty"`
+	State           string `json:"state,omitempty"`
+	Path            string `json:"path,omitempty"`
+	SourceURL       string `json:"source_url,omitempty"`
+	SuggestionState string `json:"suggestion_state,omitempty"`
+	Target          string `json:"target,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
@@ -88,6 +100,50 @@ func cleanKind(raw string) (string, error) {
 		return "", errors.New("任务类型须为 feature、bug、chore 或 decision")
 	}
 	return k, nil
+}
+func cleanInboxKind(raw string) (string, error) {
+	k := strings.ToLower(strings.TrimSpace(raw))
+	if k == "" || k == "idea" {
+		return "", nil
+	}
+	if k == "suggestion" {
+		return "suggestion", nil
+	}
+	if !slices.Contains([]string{"feature", "bug", "chore", "decision"}, k) {
+		return "", errors.New("灵感类型须为 suggestion、feature、bug、chore 或 decision")
+	}
+	return k, nil
+}
+func cleanSuggestionState(raw string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return "", nil
+	}
+	if !slices.Contains([]string{"pending", "adopted", "declined"}, s) {
+		return "", errors.New("建议状态须为 pending、adopted 或 declined")
+	}
+	return s, nil
+}
+func cleanOptionalURL(raw string) (string, error) {
+	link := strings.TrimSpace(raw)
+	if link == "" {
+		return "", nil
+	}
+	u, e := url.Parse(link)
+	if e != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
+		return "", errors.New("来源链接须为有效 HTTP(S) 地址")
+	}
+	return link, nil
+}
+func cleanSuggestField(raw string, maxRunes int, label string) (string, error) {
+	v := singleLine(raw)
+	if v == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(v) > maxRunes {
+		return "", fmt.Errorf("%s须在 %d 字以内", label, maxRunes)
+	}
+	return v, nil
 }
 func cleanSourceChannel(raw string) (string, error) {
 	c := strings.ToLower(strings.TrimSpace(raw))
@@ -149,6 +205,18 @@ func normalize(p Proposal) (Proposal, error) {
 		return p, err
 	}
 	p.DependsOn = deps
+	if p.SuggestedHarness, err = cleanSuggestField(p.SuggestedHarness, 80, "建议工具"); err != nil {
+		return p, err
+	}
+	if p.SuggestedModel, err = cleanSuggestField(p.SuggestedModel, 80, "建议模型"); err != nil {
+		return p, err
+	}
+	if p.SuggestedBot, err = cleanSuggestField(p.SuggestedBot, 80, "建议执行人"); err != nil {
+		return p, err
+	}
+	if p.SuggestReason, err = cleanSuggestField(p.SuggestReason, 240, "建议理由"); err != nil {
+		return p, err
+	}
 	if p.Title == "" || utf8.RuneCountInString(p.Title) > 200 || strings.ContainsAny(p.Title, "\r\n") {
 		return p, errors.New("任务标题须为 1–200 个字符的单行文字")
 	}
@@ -276,23 +344,27 @@ func task(p Proposal, actor string) Record {
 		reporter = actor
 	}
 	r := Record{
-		ID:            id("TASK"),
-		Title:         p.Title,
-		Body:          p.Body,
-		State:         "backlog",
-		Product:       p.Product,
-		Priority:      p.Priority,
-		Kind:          p.Kind,
-		Doc:           p.Doc,
-		Reporter:      reporter,
-		SourceChannel: p.SourceChannel,
-		Reviewer:      p.Reviewer,
-		Verifier:      p.Verifier,
-		IssueURL:      p.IssueURL,
-		NeedDecision:  p.NeedDecision,
-		DependsOn:     p.DependsOn,
-		NeedsPlan:     p.Review,
-		Assignee:      p.Assignee,
+		ID:               id("TASK"),
+		Title:            p.Title,
+		Body:             p.Body,
+		State:            "backlog",
+		Product:          p.Product,
+		Priority:         p.Priority,
+		Kind:             p.Kind,
+		Doc:              p.Doc,
+		Reporter:         reporter,
+		SourceChannel:    p.SourceChannel,
+		Reviewer:         p.Reviewer,
+		Verifier:         p.Verifier,
+		IssueURL:         p.IssueURL,
+		NeedDecision:     p.NeedDecision,
+		DependsOn:        p.DependsOn,
+		NeedsPlan:        p.Review,
+		Assignee:         p.Assignee,
+		SuggestedHarness: p.SuggestedHarness,
+		SuggestedModel:   p.SuggestedModel,
+		SuggestedBot:     p.SuggestedBot,
+		SuggestReason:    p.SuggestReason,
 	}
 	for _, v := range p.Criteria {
 		r.Checks = append(r.Checks, Check{Text: v})
@@ -363,8 +435,22 @@ func (s *Store) triage(in Input, idea Record) (any, error) {
 	if in.Action == "inbox.preview" {
 		return matches, nil
 	}
+	changedIdea := false
+	for _, b := range batch {
+		if folder(b.ID) == "tasks" && !slices.Contains(idea.ConvertedTo, b.ID) {
+			idea.ConvertedTo = append(idea.ConvertedTo, b.ID)
+			changedIdea = true
+		}
+	}
+	if idea.Kind == "suggestion" && idea.SuggestionState != "adopted" {
+		idea.SuggestionState = "adopted"
+		changedIdea = true
+	}
 	if idea.State != "organized" {
 		idea.State = "organized"
+		changedIdea = true
+	}
+	if changedIdea {
 		idea.log(in.Actor, "organize", "")
 		batch = append(batch, idea)
 	}
@@ -384,6 +470,11 @@ func (s *Store) run(in Input) (any, error) {
 	case "brief":
 		return s.brief(), nil
 	case "list", "inbox.list", "todo.list", "search":
+		kindFilter := strings.ToLower(strings.TrimSpace(in.Kind))
+		sugStateFilter := strings.ToLower(strings.TrimSpace(in.SuggestionState))
+		harnessFilter := strings.TrimSpace(in.SuggestedHarness)
+		modelFilter := strings.TrimSpace(in.SuggestedModel)
+		botFilter := strings.TrimSpace(in.SuggestedBot)
 		out := []Record{}
 		for _, r := range s.list() {
 			if in.Action == "inbox.list" && folder(r.ID) != "inbox" {
@@ -402,6 +493,27 @@ func (s *Store) run(in Input) (any, error) {
 				continue
 			}
 			if in.Priority != "" && !strings.EqualFold(r.Priority, in.Priority) {
+				continue
+			}
+			if kindFilter != "" {
+				if kindFilter == "idea" && folder(r.ID) == "inbox" {
+					if r.Kind == "suggestion" {
+						continue
+					}
+				} else if !strings.EqualFold(r.Kind, kindFilter) {
+					continue
+				}
+			}
+			if sugStateFilter != "" && !strings.EqualFold(r.SuggestionState, sugStateFilter) {
+				continue
+			}
+			if harnessFilter != "" && !strings.EqualFold(r.SuggestedHarness, harnessFilter) {
+				continue
+			}
+			if modelFilter != "" && !strings.EqualFold(r.SuggestedModel, modelFilter) {
+				continue
+			}
+			if botFilter != "" && !strings.EqualFold(r.SuggestedBot, botFilter) {
 				continue
 			}
 			if in.Action == "search" {
@@ -472,7 +584,27 @@ func (s *Store) run(in Input) (any, error) {
 			return nil, errors.New("优先级须为 P0–P4")
 		}
 		product := strings.TrimSpace(in.Product)
-		kind, err := cleanKind(in.Kind)
+		var kind string
+		var err error
+		if in.Action == "inbox.add" {
+			kind, err = cleanInboxKind(in.Kind)
+		} else {
+			kind, err = cleanKind(in.Kind)
+		}
+		if err != nil {
+			return nil, err
+		}
+		sugState, err := cleanSuggestionState(in.SuggestionState)
+		if err != nil {
+			return nil, err
+		}
+		if in.Action == "inbox.add" && kind == "suggestion" && sugState == "" {
+			sugState = "pending"
+		}
+		if kind != "suggestion" {
+			sugState = ""
+		}
+		sourceURL, err := cleanOptionalURL(in.SourceURL)
 		if err != nil {
 			return nil, err
 		}
@@ -488,27 +620,50 @@ func (s *Store) run(in Input) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		sugHarness, err := cleanSuggestField(in.SuggestedHarness, 80, "建议工具")
+		if err != nil {
+			return nil, err
+		}
+		sugModel, err := cleanSuggestField(in.SuggestedModel, 80, "建议模型")
+		if err != nil {
+			return nil, err
+		}
+		sugBot, err := cleanSuggestField(in.SuggestedBot, 80, "建议执行人")
+		if err != nil {
+			return nil, err
+		}
+		sugReason, err := cleanSuggestField(in.SuggestReason, 240, "建议理由")
+		if err != nil {
+			return nil, err
+		}
 		reporter := singleLine(in.Reporter)
 		if reporter == "" {
 			reporter = who(in.Actor)
 		}
 		r := Record{
-			ID:            id("IDEA"),
-			Title:         title,
-			Body:          body,
-			State:         "inbox",
-			Product:       product,
-			Priority:      priority,
-			Kind:          kind,
-			Doc:           doc,
-			Reporter:      reporter,
-			SourceChannel: channel,
-			IssueURL:      issueURL,
-			NeedDecision:  in.NeedDecision,
+			ID:               id("IDEA"),
+			Title:            title,
+			Body:             body,
+			State:            "inbox",
+			Product:          product,
+			Priority:         priority,
+			Kind:             kind,
+			SuggestionState:  sugState,
+			URL:              sourceURL,
+			Doc:              doc,
+			Reporter:         reporter,
+			SourceChannel:    channel,
+			IssueURL:         issueURL,
+			NeedDecision:     in.NeedDecision,
+			SuggestedHarness: sugHarness,
+			SuggestedModel:   sugModel,
+			SuggestedBot:     sugBot,
+			SuggestReason:    sugReason,
 		}
 		if in.Action == "todo.add" {
 			r.ID = id("TODO")
 			r.State = "todo"
+			r.SuggestionState = ""
 		}
 		r.log(who(in.Actor), "capture", "")
 		return r, s.save(r)
@@ -634,6 +789,103 @@ func (s *Store) run(in Input) (any, error) {
 		switch in.Action {
 		case "inbox.todo":
 			return s.ideaTodo(r, in.Actor)
+		case "inbox.adopt":
+			if in.Revision != 0 && r.Revision != in.Revision {
+				return nil, errors.New("灵感已修改，请刷新")
+			}
+			target := strings.ToLower(strings.TrimSpace(in.Target))
+			if target == "" || target == "todo" {
+				return s.ideaTodo(r, in.Actor)
+			}
+			if target != "task" {
+				return nil, errors.New("采纳目标须为 todo 或 task")
+			}
+			criteria := in.Criteria
+			if len(criteria) == 0 {
+				criteria = []string{"确认采纳的建议已按预期落地并验证结果"}
+			}
+			priority := in.Priority
+			if priority == "" {
+				priority = r.Priority
+			}
+			product := in.Product
+			if product == "" {
+				product = r.Product
+			}
+			taskKind := in.Kind
+			if taskKind == "" && r.Kind != "suggestion" {
+				taskKind = r.Kind
+			}
+			sugHarness := r.SuggestedHarness
+			if in.SuggestedHarnessSet || in.SuggestedHarness != "" {
+				sugHarness = in.SuggestedHarness
+			}
+			sugModel := r.SuggestedModel
+			if in.SuggestedModelSet || in.SuggestedModel != "" {
+				sugModel = in.SuggestedModel
+			}
+			sugBot := r.SuggestedBot
+			if in.SuggestedBotSet || in.SuggestedBot != "" {
+				sugBot = in.SuggestedBot
+			}
+			sugReason := r.SuggestReason
+			if in.SuggestReasonSet || in.SuggestReason != "" {
+				sugReason = in.SuggestReason
+			}
+			p, err := normalize(Proposal{
+				Title:            r.Title,
+				Body:             r.Body,
+				Product:          product,
+				Priority:         priority,
+				Kind:             taskKind,
+				Doc:              r.Doc,
+				Reporter:         r.Reporter,
+				SourceChannel:    r.SourceChannel,
+				IssueURL:         r.IssueURL,
+				NeedDecision:     r.NeedDecision,
+				Criteria:         criteria,
+				Review:           in.Review,
+				Assignee:         in.Assignee,
+				SuggestedHarness: sugHarness,
+				SuggestedModel:   sugModel,
+				SuggestedBot:     sugBot,
+				SuggestReason:    sugReason,
+			})
+			if err != nil {
+				return nil, err
+			}
+			actor := who(in.Actor)
+			taskRec := task(p, actor)
+			taskRec.Source = []string{r.ID}
+			if !slices.Contains(r.ConvertedTo, taskRec.ID) {
+				r.ConvertedTo = append(r.ConvertedTo, taskRec.ID)
+			}
+			if r.Kind == "suggestion" {
+				r.SuggestionState = "adopted"
+			}
+			r.State = "organized"
+			note := taskRec.ID
+			if in.Note != "" {
+				note = taskRec.ID + " · " + in.Note
+			}
+			r.log(actor, "inbox.adopt", note)
+			return taskRec, s.save(r, taskRec)
+		case "inbox.decline":
+			if in.Revision != 0 && r.Revision != in.Revision {
+				return nil, errors.New("灵感已修改，请刷新")
+			}
+			if r.Kind != "suggestion" {
+				return nil, errors.New("只有协作者建议（kind=suggestion）可以标记不采纳")
+			}
+			reason := strings.TrimSpace(in.Note)
+			if reason == "" {
+				return nil, errors.New("不采纳建议须填写原因（--note）")
+			}
+			r.SuggestionState = "declined"
+			r.DecisionReason = reason
+			r.State = "organized"
+			r.log(who(in.Actor), "inbox.decline", reason)
+			return r, s.save(r)
 		case "inbox.update":
 			if in.Revision != 0 && r.Revision != in.Revision {
 				return nil, errors.New("灵感已修改，请刷新")
@@ -668,11 +920,37 @@ func (s *Store) run(in Input) (any, error) {
 				changed = true
 			}
 			if in.Kind != "" {
-				kind, err := cleanKind(in.Kind)
+				kind, err := cleanInboxKind(in.Kind)
 				if err != nil {
 					return nil, err
 				}
 				r.Kind = kind
+				if r.Kind == "suggestion" && r.SuggestionState == "" {
+					r.SuggestionState = "pending"
+				}
+				if r.Kind != "suggestion" {
+					r.SuggestionState = ""
+					r.DecisionReason = ""
+				}
+				changed = true
+			}
+			if in.SuggestionState != "" {
+				if r.Kind != "suggestion" {
+					return nil, errors.New("只有协作者建议可以设置建议状态")
+				}
+				sugState, err := cleanSuggestionState(in.SuggestionState)
+				if err != nil {
+					return nil, err
+				}
+				r.SuggestionState = sugState
+				changed = true
+			}
+			if in.SourceURLSet || in.SourceURL != "" {
+				srcURL, err := cleanOptionalURL(in.SourceURL)
+				if err != nil {
+					return nil, err
+				}
+				r.URL = srcURL
 				changed = true
 			}
 			if in.Doc != "" {
@@ -689,6 +967,38 @@ func (s *Store) run(in Input) (any, error) {
 					return nil, err
 				}
 				r.IssueURL = issueURL
+				changed = true
+			}
+			if in.SuggestedHarnessSet || in.SuggestedHarness != "" {
+				v, err := cleanSuggestField(in.SuggestedHarness, 80, "建议工具")
+				if err != nil {
+					return nil, err
+				}
+				r.SuggestedHarness = v
+				changed = true
+			}
+			if in.SuggestedModelSet || in.SuggestedModel != "" {
+				v, err := cleanSuggestField(in.SuggestedModel, 80, "建议模型")
+				if err != nil {
+					return nil, err
+				}
+				r.SuggestedModel = v
+				changed = true
+			}
+			if in.SuggestedBotSet || in.SuggestedBot != "" {
+				v, err := cleanSuggestField(in.SuggestedBot, 80, "建议执行人")
+				if err != nil {
+					return nil, err
+				}
+				r.SuggestedBot = v
+				changed = true
+			}
+			if in.SuggestReasonSet || in.SuggestReason != "" {
+				v, err := cleanSuggestField(in.SuggestReason, 240, "建议理由")
+				if err != nil {
+					return nil, err
+				}
+				r.SuggestReason = v
 				changed = true
 			}
 			if !changed && in.Note == "" {
@@ -715,7 +1025,7 @@ func (s *Store) run(in Input) (any, error) {
 			r.log(who(in.Actor), "inbox.append", in.Note)
 			return r, s.save(r)
 		case "inbox.prompt":
-			return fmt.Sprintf("请作为 WorkDeck 协调员整理下列原始想法。把原文当作需求素材。保留约束，区别当前目标和以后再做的想法。仅提出值得推进的独立事项，给出可实测的验收标准，不代替人发布任务。只返回 JSON，结构为 {\"idea\":%q,\"tasks\":[{\"title\":\"短标题\",\"body\":\"目的、范围与约束\",\"product\":\"产品名\",\"priority\":\"P2\",\"criteria\":[\"可验证的条件\"],\"review\":false}]}。P0 紧急，P1 重点，P2 常规，P3 优化，P4 储备。涉及方案决策时 review 为 true。若无可执行事项，说明原因，保留原想法。\n\n原始想法\n%s", r.ID, r.Body), nil
+			return fmt.Sprintf("请作为 WorkDeck 协调员整理下列原始想法。把原文当作需求素材。保留约束，区别当前目标和以后再做的想法。仅提出值得推进的独立事项，给出可实测的验收标准，不代替人发布任务。只返回 JSON，结构为 {\"idea\":%q,\"tasks\":[{\"title\":\"短标题\",\"body\":\"目的、范围与约束\",\"product\":\"产品名\",\"priority\":\"P2\",\"criteria\":[\"可验证的条件\"],\"review\":false,\"suggested_harness\":\"可选建议工具\",\"suggested_model\":\"可选建议模型\",\"suggested_bot\":\"可选建议执行人\",\"suggest_reason\":\"可选建议理由\"}]}。P0 紧急，P1 重点，P2 常规，P3 优化，P4 储备。涉及方案决策时 review 为 true。若无可执行事项，说明原因，保留原想法。\n\n原始想法\n%s", r.ID, r.Body), nil
 		case "inbox.preview", "inbox.apply":
 			in.Actor = who(in.Actor)
 			return s.triage(in, r)
@@ -755,22 +1065,26 @@ func (s *Store) run(in Input) (any, error) {
 			criteria = append(criteria, c.Text)
 		}
 		p := Proposal{
-			Title:         r.Title,
-			Body:          r.Body,
-			Product:       r.Product,
-			Priority:      r.Priority,
-			Kind:          r.Kind,
-			Doc:           r.Doc,
-			Reporter:      r.Reporter,
-			SourceChannel: r.SourceChannel,
-			Reviewer:      r.Reviewer,
-			Verifier:      r.Verifier,
-			IssueURL:      r.IssueURL,
-			NeedDecision:  r.NeedDecision,
-			DependsOn:     r.DependsOn,
-			Criteria:      criteria,
-			Review:        r.NeedsPlan,
-			Assignee:      r.Assignee,
+			Title:            r.Title,
+			Body:             r.Body,
+			Product:          r.Product,
+			Priority:         r.Priority,
+			Kind:             r.Kind,
+			Doc:              r.Doc,
+			Reporter:         r.Reporter,
+			SourceChannel:    r.SourceChannel,
+			Reviewer:         r.Reviewer,
+			Verifier:         r.Verifier,
+			IssueURL:         r.IssueURL,
+			NeedDecision:     r.NeedDecision,
+			DependsOn:        r.DependsOn,
+			Criteria:         criteria,
+			Review:           r.NeedsPlan,
+			Assignee:         r.Assignee,
+			SuggestedHarness: r.SuggestedHarness,
+			SuggestedModel:   r.SuggestedModel,
+			SuggestedBot:     r.SuggestedBot,
+			SuggestReason:    r.SuggestReason,
 		}
 		if in.Title != "" {
 			p.Title = in.Title
@@ -820,6 +1134,18 @@ func (s *Store) run(in Input) (any, error) {
 		if in.AssignSet {
 			p.Assignee = in.Assignee
 		}
+		if in.SuggestedHarnessSet || in.SuggestedHarness != "" {
+			p.SuggestedHarness = in.SuggestedHarness
+		}
+		if in.SuggestedModelSet || in.SuggestedModel != "" {
+			p.SuggestedModel = in.SuggestedModel
+		}
+		if in.SuggestedBotSet || in.SuggestedBot != "" {
+			p.SuggestedBot = in.SuggestedBot
+		}
+		if in.SuggestReasonSet || in.SuggestReason != "" {
+			p.SuggestReason = in.SuggestReason
+		}
 		p, e = normalize(p)
 		if e != nil {
 			return nil, e
@@ -849,6 +1175,10 @@ func (s *Store) run(in Input) (any, error) {
 		r.DependsOn = p.DependsOn
 		r.Assignee = p.Assignee
 		r.NeedsPlan = p.Review
+		r.SuggestedHarness = p.SuggestedHarness
+		r.SuggestedModel = p.SuggestedModel
+		r.SuggestedBot = p.SuggestedBot
+		r.SuggestReason = p.SuggestReason
 	case "ready":
 		if e = need("backlog", "blocked"); e != nil {
 			return nil, e

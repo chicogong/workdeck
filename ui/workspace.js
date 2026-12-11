@@ -5,7 +5,9 @@ let selectedAgent = "",
   syncState = null,
   draftText = "",
   captureKind = "inbox",
-  workflowStage = "todo";
+  workflowStage = "todo",
+  inboxKindFilter = "all",
+  suggestionStateFilter = "all";
 let sideTrail = [],
   sideView = null,
   sideEpoch = 0;
@@ -97,7 +99,7 @@ function navigation() {
     .join("");
 }
 function composer() {
-  return `<form id="capture-form" class="composer"><textarea aria-label="想法或待办" id="capture-text" placeholder="随手记一个想法、语音转写或个人待办…（⌘↵ 提交）" rows="2" required>${esc(draftText)}</textarea><div class="composer-tools"><select aria-label="记录类型" id="capture-kind"><option value="inbox" ${captureKind === "inbox" ? "selected" : ""}>想法（收集箱）</option><option value="todo" ${captureKind === "todo" ? "selected" : ""}>个人待办</option></select><button type="submit" class="primary">记下 <span aria-hidden="true">↵</span></button></div></form>`;
+  return `<form id="capture-form" class="composer"><textarea aria-label="想法、建议或待办" id="capture-text" placeholder="随手记一个想法、外部建议或个人待办…（⌘↵ 提交）" rows="2" required>${esc(draftText)}</textarea><div class="composer-tools"><select aria-label="记录类型" id="capture-kind"><option value="inbox" ${captureKind === "inbox" ? "selected" : ""}>想法（收集箱）</option><option value="suggestion" ${captureKind === "suggestion" ? "selected" : ""}>建议（收集箱）</option><option value="todo" ${captureKind === "todo" ? "selected" : ""}>个人待办</option></select><button type="submit" class="primary">记下 <span aria-hidden="true">↵</span></button></div></form>`;
 }
 function workflowBar() {
   const visible = workflowStages.filter(
@@ -171,15 +173,18 @@ function sourceActor(r) {
 
 function ideaRow(r) {
   const { prio, tag, title } = parseBracketMeta(r);
+  const sug = suggestedSummary(r);
   const meta = [
     tag,
-    sourceActor(r),
+    r.reporter ? "提报:" + r.reporter : sourceActor(r),
+    r.converted_to?.length ? `已转 ${r.converted_to.length} 项` : "",
+    sug ? "建议:" + sug : "",
     r.state === "organized" ? "已整理" : "",
     stamp(r.created),
   ]
     .filter(Boolean)
     .join(" · ");
-  return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">✧</span><span class="grow"><strong>${esc(title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ""}</span>${priority(prio)}<span class="arrow">›</span></button>`;
+  return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">${r.kind === "suggestion" ? "◈" : "✧"}</span>${kindBadge(r.kind)}<span class="grow"><strong>${esc(title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ""}</span>${suggestionStateBadge(r)}${priority(prio)}<span class="arrow">›</span></button>`;
 }
 function todoRow(r) {
   if (r.id.startsWith("TODO-")) {
@@ -238,7 +243,43 @@ function dashboard() {
     composer() +
     workflowBar();
   const activeStage = workflowStages.find((s) => s.id === workflowStage) || workflowStages[0];
-  const filtered = records.filter(activeStage.match);
+  let filtered = records.filter(activeStage.match);
+  let inboxSubbar = "";
+  if (activeStage.id === "inbox") {
+    const kindTabs = [
+      ["all", "全部"],
+      ["idea", "想法"],
+      ["suggestion", "建议"],
+    ]
+      .map(
+        ([v, label]) =>
+          `<button type="button" class="subfilter-chip ${inboxKindFilter === v ? "active" : ""}" data-act="inboxfilter" data-arg="${v}">${label}</button>`,
+      )
+      .join("");
+    const stateTabs =
+      inboxKindFilter === "suggestion"
+        ? [
+            ["all", "全部状态"],
+            ["pending", "待看"],
+            ["adopted", "已采纳"],
+            ["declined", "未采纳"],
+          ]
+            .map(
+              ([v, label]) =>
+                `<button type="button" class="subfilter-chip ${suggestionStateFilter === v ? "active" : ""}" data-act="sugstate" data-arg="${v}">${label}</button>`,
+            )
+            .join("")
+        : "";
+    inboxSubbar = `<div class="subfilter-bar">${kindTabs}${stateTabs ? `<span class="subfilter-sep">|</span>${stateTabs}` : ""}</div>`;
+    if (inboxKindFilter === "idea") {
+      filtered = filtered.filter((r) => r.kind !== "suggestion");
+    } else if (inboxKindFilter === "suggestion") {
+      filtered = filtered.filter((r) => r.kind === "suggestion");
+      if (suggestionStateFilter !== "all") {
+        filtered = filtered.filter((r) => (r.suggestion_state || "pending") === suggestionStateFilter);
+      }
+    }
+  }
   if (activeStage.id === "todo") {
     filtered.sort(
       (a, b) =>
@@ -265,9 +306,10 @@ function dashboard() {
           ? filtered.map(todoRow).join("")
           : quiet("当前没有待办")
         : activeStage.id === "inbox"
-          ? filtered.length
-            ? filtered.map(ideaRow).join("")
-            : quiet("暂无想法")
+          ? inboxSubbar +
+            (filtered.length
+              ? filtered.map(ideaRow).join("")
+              : quiet(inboxKindFilter === "suggestion" ? "暂无匹配的建议" : "暂无想法"))
           : rows(filtered, `「${activeStage.label}」当前没有事项`);
   return (
     topHeader +
@@ -523,6 +565,15 @@ async function deskAction(a, arg) {
       mainFocusIndex = -1;
       render();
       return true;
+    case "inboxfilter":
+      inboxKindFilter = arg || "all";
+      if (inboxKindFilter !== "suggestion") suggestionStateFilter = "all";
+      render();
+      return true;
+    case "sugstate":
+      suggestionStateFilter = arg || "all";
+      render();
+      return true;
     case "product":
       showProduct(arg);
       return true;
@@ -667,15 +718,24 @@ async function captureSubmit(form) {
     const input = $("#capture-text"),
       body = input.value.trim();
     if (!body) return;
-    await api(captureKind === "todo" ? "todo.add" : "inbox.add", { body });
-    workflowStage = captureKind === "todo" ? "todo" : "inbox";
+    if (captureKind === "todo") {
+      await api("todo.add", { body });
+      workflowStage = "todo";
+    } else if (captureKind === "suggestion") {
+      await api("inbox.add", { body, kind: "suggestion" });
+      workflowStage = "inbox";
+      inboxKindFilter = "suggestion";
+    } else {
+      await api("inbox.add", { body });
+      workflowStage = "inbox";
+    }
     if (input.value.trim() === body) {
       draftText = "";
       input.value = "";
     }
     await refresh(true);
     $("#capture-text")?.focus();
-    toast(captureKind === "todo" ? "已加入待办" : "已记下");
+    toast(captureKind === "todo" ? "已加入待办" : captureKind === "suggestion" ? "已记下建议" : "已记下");
   } catch (e) {
     fail(e);
   } finally {

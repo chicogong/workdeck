@@ -20,10 +20,12 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let order: Int?
   let product, priority, kind, doc, reporter, sourceChannel, reviewer, verifier, issueURL, owner,
     assignee, plan, report, evidence, steps, issues, planBy, reportBy: String?
+  let suggestionState, decisionReason, suggestedHarness, suggestedModel, suggestedBot,
+    suggestReason: String?
   let needDecision: Bool?
   let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
-  let repos, source, dependsOn: [String]?
+  let repos, source, dependsOn, convertedTo: [String]?
   let checks: [WorkCheck]?
   let history: [WorkEvent]?
   enum CodingKeys: String, CodingKey {
@@ -35,10 +37,18 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case issueURL = "issue_url"
     case needDecision = "need_decision"
     case dependsOn = "depends_on"
+    case suggestionState = "suggestion_state"
+    case decisionReason = "decision_reason"
+    case convertedTo = "converted_to"
+    case suggestedHarness = "suggested_harness"
+    case suggestedModel = "suggested_model"
+    case suggestedBot = "suggested_bot"
+    case suggestReason = "suggest_reason"
   }
   var isIdea: Bool { id.hasPrefix("IDEA-") }
   var isTodo: Bool { id.hasPrefix("TODO-") }
   var isTask: Bool { id.hasPrefix("TASK-") }
+  var isSuggestion: Bool { isIdea && kind == "suggestion" }
   var isUrgentDecision: Bool { isTask && (state == "blocked" || needDecision == true) }
   var kindLabel: String? {
     switch kind {
@@ -46,8 +56,25 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case "feature": return "需求"
     case "decision": return "决策"
     case "chore": return "杂项"
+    case "suggestion": return "建议"
     default: return nil
     }
+  }
+  var suggestionStateLabel: String? {
+    guard isSuggestion else { return nil }
+    switch suggestionState {
+    case "pending": return "待看"
+    case "adopted": return "已采纳"
+    case "declined": return "未采纳"
+    default: return nil
+    }
+  }
+  var suggestedSummary: String? {
+    let parts = [suggestedHarness, suggestedModel, suggestedBot].compactMap { v -> String? in
+      guard let v, !v.isEmpty else { return nil }
+      return v
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: " / ")
   }
   var stateName: String { stateNames[state] ?? state }
   var completedActor: String? {
@@ -104,6 +131,7 @@ let eventNames = [
   "ready": "开放领取", "check": "核验", "accept": "验收", "reopen": "退回", "block": "受阻", "create": "建立任务",
   "release": "释放任务", "delegate": "委派验收", "capture": "记录", "reclaim": "收回", "link": "关联想法",
   "update": "调整任务", "todo.set": "更新状态", "todo.update": "更新待办",
+  "inbox.adopt": "采纳建议", "inbox.decline": "不采纳建议",
 ]
 struct ProductInfo: Decodable, Equatable {
   var name, summary: String
@@ -420,8 +448,10 @@ struct AgentInfo: Identifiable {
     let info = [
       r.needDecision == true ? "需拍板" : nil,
       r.kindLabel,
+      r.suggestionStateLabel,
       meta.product,
       doneBy ?? (r.owner ?? r.assignee ?? r.reportBy),
+      r.suggestedSummary.map { "建议: " + $0 },
       r.isTodo ? (currentState == "canceled" ? "已取消" : nil) : (stateNames[currentState] ?? currentState),
     ]
       .compactMap { $0 }.joined(separator: " · ")

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"errors"
+	"slices"
 	"sort"
 )
 
@@ -12,9 +13,33 @@ func (s *Store) ideaTodo(idea Record, actor string) (Record, error) {
 			return r, nil
 		}
 	}
-	todo := Record{ID: id("TODO"), Title: idea.Title, Body: idea.Body, State: "todo", Product: idea.Product, Priority: idea.Priority, Source: []string{idea.ID}}
+	todo := Record{
+		ID:               id("TODO"),
+		Title:            idea.Title,
+		Body:             idea.Body,
+		State:            "todo",
+		Product:          idea.Product,
+		Priority:         idea.Priority,
+		Doc:              idea.Doc,
+		URL:              idea.URL,
+		IssueURL:         idea.IssueURL,
+		Reporter:         idea.Reporter,
+		SourceChannel:    idea.SourceChannel,
+		SuggestedHarness: idea.SuggestedHarness,
+		SuggestedModel:   idea.SuggestedModel,
+		SuggestedBot:     idea.SuggestedBot,
+		SuggestReason:    idea.SuggestReason,
+		Source:           []string{idea.ID},
+	}
 	todo.log(who(actor), "capture", idea.ID)
 	idea.State = "organized"
+	if idea.Kind == "suggestion" {
+		idea.SuggestionState = "adopted"
+		idea.DecisionReason = ""
+	}
+	if !slices.Contains(idea.ConvertedTo, todo.ID) {
+		idea.ConvertedTo = append(idea.ConvertedTo, todo.ID)
+	}
 	idea.log(who(actor), "todo", todo.ID)
 	return todo, s.save(idea, todo)
 }

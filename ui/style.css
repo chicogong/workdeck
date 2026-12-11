@@ -580,6 +580,67 @@ main {
   background: #ededf1;
   color: #5c5e69;
 }
+.kind-suggestion {
+  background: #e8f0fe;
+  color: #265999;
+}
+.pill.sug-pending {
+  background: #fbefda;
+  color: #916c31;
+}
+.pill.sug-adopted {
+  background: #e6f1e8;
+  color: #437055;
+}
+.pill.sug-declined {
+  background: #ededf1;
+  color: #666873;
+}
+.subfilter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.subfilter-chip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--soft);
+}
+.subfilter-chip.active {
+  background: #eef6f2;
+  border-color: var(--tint);
+  color: var(--tint);
+  font-weight: 560;
+}
+.subfilter-sep {
+  color: var(--faint);
+  font-size: 11px;
+}
+.suggested-box {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px dashed #c8ddd4;
+  border-radius: 9px;
+  background: #f6faf8;
+}
+.suggested-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.suggested-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
 .pill.urgent-pill,
 .pill.blocked {
   background: #fdeaea;
@@ -1452,6 +1513,31 @@ summary {
   .kind-decision {
     background: #2d2642;
     color: #c5b6f5;
+  }
+  .kind-suggestion {
+    background: #1f2e42;
+    color: #8cb9f5;
+  }
+  .pill.sug-pending {
+    background: #3e311d;
+    color: #f0c97e;
+  }
+  .pill.sug-adopted {
+    background: #1f3327;
+    color: #8ad6a9;
+  }
+  .pill.sug-declined {
+    background: #2c2f34;
+    color: var(--soft);
+  }
+  .subfilter-chip.active {
+    background: #1e3129;
+    border-color: #5ca684;
+    color: #7cd4b0;
+  }
+  .suggested-box {
+    background: #1f2924;
+    border-color: #3a5247;
   }
   .pill.review,
   .pill.verify,

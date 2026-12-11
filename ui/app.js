@@ -41,6 +41,8 @@ const eventNames = {
   update: "调整安排",
   "todo.set": "更新状态",
   "todo.update": "更新待办",
+  "inbox.adopt": "采纳建议",
+  "inbox.decline": "不采纳建议",
   delegate: "委派验收",
   restore: "恢复",
   register: "登记",
@@ -89,6 +91,8 @@ async function api(action, fields = {}) {
       "update",
       "agent.bind",
       "inbox.apply",
+      "inbox.adopt",
+      "inbox.decline",
       "delegate",
       "reopen",
       "reclaim",
@@ -112,11 +116,32 @@ const kindLabels = {
   feature: "需求",
   decision: "决策",
   chore: "杂项",
+  suggestion: "建议",
+};
+const suggestionStateLabels = {
+  pending: "待看",
+  adopted: "已采纳",
+  declined: "未采纳",
 };
 const kindBadge = (k) =>
   k && kindLabels[k]
     ? `<span class="kind-pill kind-${esc(k)}">${esc(kindLabels[k])}</span>`
     : "";
+const suggestionStateBadge = (r) =>
+  r?.kind === "suggestion" && r.suggestion_state && suggestionStateLabels[r.suggestion_state]
+    ? `<span class="pill sug-${esc(r.suggestion_state)}">${esc(suggestionStateLabels[r.suggestion_state])}</span>`
+    : "";
+const suggestedSummary = (r) =>
+  [r?.suggested_harness, r?.suggested_model, r?.suggested_bot].filter(Boolean).join(" / ");
+const suggestedSection = (r) => {
+  const parts = [
+    r?.suggested_harness ? `Harness: ${r.suggested_harness}` : "",
+    r?.suggested_model ? `模型: ${r.suggested_model}` : "",
+    r?.suggested_bot ? `Bot: ${r.suggested_bot}` : "",
+  ].filter(Boolean);
+  if (!parts.length && !r?.suggest_reason) return "";
+  return `<div class="suggested-box"><div class="suggested-head"><strong>建议分工</strong><small>仅供参考，不限制领取</small></div>${parts.length ? `<div class="suggested-tags">${parts.map((p) => `<span class="pill">${esc(p)}</span>`).join("")}</div>` : ""}${r?.suggest_reason ? `<p class="sub">${esc(r.suggest_reason)}</p>` : ""}</div>`;
+};
 const decisionBadge = (r) =>
   r?.need_decision
     ? '<span class="pill urgent-pill">需拍板</span>'
@@ -168,7 +193,8 @@ function rows(items, empty = "这里还没有记录") {
         .map((r) => {
           const { prio, tag, title } = parseBracketMeta(r);
           const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
-          return `<button class="row" data-act="show" data-arg="${esc(r.id)}">${priority(prio)}${kindBadge(r.kind)}<span class="grow"><span class="title">${esc(title)}</span><small class="meta line">${esc([tag, doneBy || r.owner || r.assignee, !doneBy && r.reporter ? "提报:" + r.reporter : "", stamp(r.updated)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
+          const sug = suggestedSummary(r);
+          return `<button class="row" data-act="show" data-arg="${esc(r.id)}">${priority(prio)}${kindBadge(r.kind)}<span class="grow"><span class="title">${esc(title)}</span><small class="meta line">${esc([tag, doneBy || r.owner || r.assignee, !doneBy && r.reporter ? "提报:" + r.reporter : "", sug ? "建议:" + sug : "", stamp(r.updated)].filter(Boolean).join(" · "))}</small></span>${suggestionStateBadge(r)}${decisionBadge(r)}${pill(r.state)}</button>`;
         })
         .join("")
     : `<div class="empty">${esc(empty)}</div>`;
@@ -270,21 +296,30 @@ function recordDetail(id) {
   const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
   let body =
     modalHead(title, r.id) +
-    `<div class="actions">${pill(r.state)} ${decisionBadge(r)} ${priority(prio)} ${kindBadge(r.kind)} <small>${esc([tag, doneBy || r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
-  if (metaParts.length || r.issue_url) {
-    body += `<div class="meta-strip">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}${r.issue_url ? link("关联 Issue", r.issue_url) : ""}</div>`;
+    `<div class="actions">${pill(r.state)} ${suggestionStateBadge(r)} ${decisionBadge(r)} ${priority(prio)} ${kindBadge(r.kind)} <small>${esc([tag, doneBy || r.owner || r.assignee].filter(Boolean).join(" · "))}</small></div>`;
+  if (metaParts.length || r.issue_url || (r.id.startsWith("IDEA-") && r.url)) {
+    body += `<div class="meta-strip">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}${r.issue_url ? link("关联 Issue", r.issue_url) : ""}${r.id.startsWith("IDEA-") && r.url ? link("来源链接", r.url) : ""}</div>`;
   }
   if (r.id.startsWith("IDEA-")) {
+    const isSug = r.kind === "suggestion";
     body +=
-      markdownSection("原始想法", r.body) +
-      `<div class="actions">${btn("与主 Agent 对话 ↗", "chat", "coordinator", "primary") + btn("整理为任务", "triage", id)}</div>` +
-      panel(
-        "关联任务",
-        rows(
-          tasks().filter((t) => t.source?.includes(id)),
-          "整理后选中的任务会关联到这条原文。",
-        ),
-      );
+      suggestedSection(r) +
+      (r.decision_reason ? `<div class="section"><h3>决策说明</h3><div class="bodytext">${esc(r.decision_reason)}</div></div>` : "") +
+      markdownSection(isSug ? "建议原文" : "原始想法", r.body) +
+      `<div class="actions">${isSug ? btn("采纳为待办", "adopt.todo", id, "primary") + btn("采纳为任务", "adopt.task", id) + btn("不采纳", "decline.suggestion", id) : btn("与主 Agent 对话 ↗", "chat", "coordinator", "primary")}${btn("整理为任务", "triage", id)}${isSug ? btn("与主 Agent 对话 ↗", "chat", "coordinator") : ""}</div>`;
+    if (r.converted_to?.length) {
+      const convChips = r.converted_to
+        .map((cid) => btn(records.find((y) => y.id === cid)?.title || cid, "show", cid, "chip"))
+        .join("");
+      body += `<div class="section"><h3>已转化记录</h3><div class="actions">${convChips}</div></div>`;
+    }
+    body += panel(
+      "关联任务",
+      rows(
+        tasks().filter((t) => t.source?.includes(id)),
+        "整理后选中的任务会关联到这条原文。",
+      ),
+    );
   } else if (r.id.startsWith("TODO-")) {
     const exp = experienceBar(r);
     const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
@@ -335,6 +370,7 @@ function recordDetail(id) {
     const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
     body +=
       `<div class="actions detail-action-bar">${acts.join("")}</div>` +
+      suggestedSection(r) +
       exp +
       markdownSection("任务要求", r.body) +
       (r.doc && !docInExp ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "");
@@ -422,6 +458,10 @@ function newTask() {
       kindSelect("") +
       priorities("P2") +
       field("验收标准 · 每行一项", "criteria", "area") +
+      field("建议 Harness（可选，不限制领取）", "suggested_harness", "text", "", false) +
+      field("建议模型（可选）", "suggested_model", "text", "", false) +
+      field("建议 Bot（可选）", "suggested_bot", "text", "", false) +
+      field("建议理由（可选）", "suggest_reason", "text", "", false) +
       '<label><input type="checkbox" name="review">实施前需要方案评审</label>',
     async (f) =>
       saved(
@@ -470,10 +510,10 @@ async function preview(id) {
   selection = pack;
   $("#proposals").innerHTML =
     matches
-      .map(
-        (m, i) =>
-          `<div class="proposal"><label><input type="checkbox" data-index="${i}" checked>${esc(m.proposal.title)} · ${esc(m.proposal.priority)}</label><p class="sub">${esc(m.proposal.body)}</p><p class="sub">${esc(m.proposal.criteria.join(" / "))}</p><p class="sub">${{ create: "加入待办储备", link: "关联已有同名任务", exists: "已关联" }[m.mode]} · ${m.proposal.review ? "先评审方案" : "可直接执行"}</p></div>`,
-      )
+      .map((m, i) => {
+        const sug = suggestedSummary(m.proposal);
+        return `<div class="proposal"><label><input type="checkbox" data-index="${i}" checked>${esc(m.proposal.title)} · ${esc(m.proposal.priority)}</label><p class="sub">${esc(m.proposal.body)}</p><p class="sub">${esc(m.proposal.criteria.join(" / "))}</p>${sug ? `<p class="sub">建议分工：${esc(sug)}${m.proposal.suggest_reason ? "（" + esc(m.proposal.suggest_reason) + "）" : ""}</p>` : ""}<p class="sub">${{ create: "加入待办储备", link: "关联已有同名任务", exists: "已关联" }[m.mode]} · ${m.proposal.review ? "先评审方案" : "可直接执行"}</p></div>`;
+      })
       .join("") + btn("确认所选任务", "apply", id, "primary");
 }
 let searchIndex = 0;
@@ -499,9 +539,23 @@ function searchResults() {
   searchIndex = 0;
   const result = records
     .filter((r) =>
-      [r.id, r.title, r.body, r.product, r.kind, r.reporter, r.plan, r.evidence, r.steps].some(
-        (v) => v?.toLowerCase().includes(q),
-      ),
+      [
+        r.id,
+        r.title,
+        r.body,
+        r.product,
+        r.kind,
+        r.reporter,
+        r.suggestion_state,
+        r.decision_reason,
+        r.suggested_harness,
+        r.suggested_model,
+        r.suggested_bot,
+        r.suggest_reason,
+        r.plan,
+        r.evidence,
+        r.steps,
+      ].some((v) => v?.toLowerCase().includes(q)),
     )
     .slice(0, 12);
   const repo = q
@@ -781,6 +835,26 @@ async function dispatch(a, arg, el) {
     }
     return;
   }
+  if (a === "adopt.todo" || a === "adopt.task") {
+    const target = a === "adopt.task" ? "task" : "todo";
+    const created = await api("inbox.adopt", { ...base, target });
+    await saved(created);
+    toast(target === "task" ? "已采纳为待办储备任务" : "已采纳为个人待办");
+    return;
+  }
+  if (a === "decline.suggestion") {
+    showEditor(
+      "不采纳建议",
+      field("不采纳原因（必填，原文会保留）", "note", "area"),
+      async (f) => {
+        const updated = await api("inbox.decline", { ...base, note: f.note });
+        await saved(updated);
+        toast("已标记为不采纳并保留原文");
+      },
+      "确认不采纳",
+    );
+    return;
+  }
   if (["reopen", "delegate", "edit", "reclaim"].includes(a)) {
     let html =
       a === "reopen" || a === "reclaim"
@@ -807,6 +881,10 @@ async function dispatch(a, arg, el) {
           r.checks.map((x) => x.text).join("\n"),
         ) +
         html +
+        field("建议 Harness（留空可清空）", "suggested_harness", "text", r.suggested_harness || "", false) +
+        field("建议模型（留空可清空）", "suggested_model", "text", r.suggested_model || "", false) +
+        field("建议 Bot（留空可清空）", "suggested_bot", "text", r.suggested_bot || "", false) +
+        field("建议理由（留空可清空）", "suggest_reason", "text", r.suggest_reason || "", false) +
         priorities(r.priority) +
         `<label><input type="checkbox" name="review" ${r.review ? "checked" : ""}>实施前需要方案评审</label>`;
     showEditor(

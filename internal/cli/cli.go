@@ -19,13 +19,16 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
 
 [查看]
   workdeck brief | catalog | show ID | search 词 | version
-  workdeck task list [--state ready]            (兼容旧命令: list)
-  workdeck idea list                            (兼容旧命令: inbox list)
+  workdeck task list [--state ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] (兼容: list)
+  workdeck idea list [--kind idea|suggestion] [--suggestion-state pending|adopted|declined]            (兼容: inbox list)
+  workdeck suggestion list [--suggestion-state pending|adopted|declined] [--product 产品]
   workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品]
   workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
 
 [记录与编辑]
-  workdeck idea add --body 原话                 (兼容旧命令: inbox add)
+  workdeck idea add --body 原话 [--kind suggestion] [--source-url 链接] [--reporter 提出人] (兼容: inbox add)
+  workdeck suggestion add --body 建议 [--reporter 提出人] [--source-url 链接] [--product 产品]
+  workdeck suggestion adopt IDEA [--target todo|task] | suggestion decline IDEA --note 原因
   workdeck idea update IDEA --body 正文 [--title 标题] [--priority P1] [--product 产品]
   workdeck idea append IDEA --body 追加内容      (往已有灵感正文末尾追加)
   workdeck idea todo IDEA | idea prompt IDEA | idea preview|apply IDEA --file pack.json
@@ -33,8 +36,8 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--note 说明]
   workdeck todo append TODO --body 追加内容
   workdeck todo set TODO --state completed|todo|canceled [--note 说明] | todo move TODO [--before TODO]
-  workdeck task add --title 标题 --body 要求 --criterion 验收项 [--review] [--priority P1]   (兼容: add)
-  workdeck task update TASK [--priority P1] [--assignee NAME] --actor human               (兼容: update)
+  workdeck task add --title 标题 --body 要求 --criterion 验收项 [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
+  workdeck task update TASK [--priority P1] [--assignee NAME] [--suggested-harness H] --actor human
 
 [任务流转]
   workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容]
@@ -137,6 +140,25 @@ func Run(args []string) error {
 			in.Verifier = v
 		case "--issue-url":
 			in.IssueURL = v
+		case "--source-url":
+			in.SourceURL = v
+			in.SourceURLSet = true
+		case "--suggestion-state":
+			in.SuggestionState = v
+		case "--target":
+			in.Target = v
+		case "--suggested-harness":
+			in.SuggestedHarness = v
+			in.SuggestedHarnessSet = true
+		case "--suggested-model":
+			in.SuggestedModel = v
+			in.SuggestedModelSet = true
+		case "--suggested-bot":
+			in.SuggestedBot = v
+			in.SuggestedBotSet = true
+		case "--suggest-reason":
+			in.SuggestReason = v
+			in.SuggestReasonSet = true
 		case "--criterion":
 			in.Criteria = append(in.Criteria, v)
 		case "--depends-on":
@@ -191,6 +213,15 @@ func Run(args []string) error {
 		if len(pos) > 0 {
 			in.Action = "inbox." + pos[0]
 			pos = pos[1:]
+		}
+	case "suggestion":
+		if len(pos) > 0 {
+			sub := pos[0]
+			pos = pos[1:]
+			in.Action = "inbox." + sub
+			if (sub == "list" || sub == "add") && in.Kind == "" {
+				in.Kind = "suggestion"
+			}
 		}
 	case "todo":
 		if len(pos) > 0 {

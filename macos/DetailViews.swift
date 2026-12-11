@@ -158,6 +158,8 @@ private struct ExperienceBar: View {
 struct RecordDetail: View {
   @ObservedObject var model: WorkspaceModel
   let r: WorkRecord
+  @State private var showDeclineBox = false
+  @State private var declineReason = ""
   private var attachmentsDir: URL { model.directory.appendingPathComponent("attachments") }
   var body: some View {
     let experience = (r.isTask || r.isTodo) ? model.experienceActions(for: r) : []
@@ -175,10 +177,10 @@ struct RecordDetail: View {
     let currentState = model.effectiveState(r)
     let doneBy = model.completedActor(for: r).map { "✓ " + $0 }
     DetailPage(
-      label: [meta.priority, r.kindLabel, stateNames[currentState] ?? currentState, meta.product, doneBy ?? (r.owner ?? r.reportBy)]
+      label: [meta.priority, r.kindLabel, r.suggestionStateLabel, stateNames[currentState] ?? currentState, meta.product, doneBy ?? (r.owner ?? r.reportBy)]
         .compactMap { $0 }.joined(separator: "  ·  "),
       title: meta.title,
-      icon: r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
+      icon: r.isSuggestion ? "sparkles" : r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
     ) {
       if !metaItems.isEmpty || (r.issueURL != nil && !r.issueURL!.isEmpty) {
         FlowRow(spacing: 10) {
@@ -194,6 +196,27 @@ struct RecordDetail: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 7).fill(Color.secondary.opacity(0.08)))
+      }
+      if r.suggestedSummary != nil || (r.suggestReason != nil && !r.suggestReason!.isEmpty) {
+        VStack(alignment: .leading, spacing: 5) {
+          HStack {
+            Text("建议分工").font(.caption.weight(.semibold))
+            Text("仅供参考，不限制领取").font(.caption2).foregroundStyle(.secondary)
+          }
+          if let summary = r.suggestedSummary {
+            Text(summary).font(.callout)
+          }
+          if let reason = r.suggestReason, !reason.isEmpty {
+            Text(reason).font(.caption).foregroundStyle(.secondary)
+          }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(adaptivePine.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(adaptivePine.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+      }
+      if let reason = r.decisionReason, !reason.isEmpty {
+        DetailText(title: "决策说明", value: reason)
       }
       if r.isUrgentDecision {
         VStack(alignment: .leading, spacing: 8) {
@@ -249,14 +272,62 @@ struct RecordDetail: View {
         if r.isTodo { ExperienceBar(model: model, actions: experience) }
         if r.body != r.title { DetailText(title: r.isTask ? "任务要求" : "", value: r.body, attachmentsDir: attachmentsDir) }
         if r.isIdea {
-          HStack {
-            Button("列为待办") { model.act("inbox.todo", r, selectResult: true) }.buttonStyle(
-              .borderedProminent)
-            Menu("交给 Agent") {
-              Button("与 \(model.coordinator.botName) 对话") { model.openChat("coordinator", record: r) }
-              Button("整理为任务…") { model.panel("triage", r.id) }
-            }.fixedSize()
-          }.disabled(model.isInFlight(r.id))
+          if r.isSuggestion {
+            VStack(alignment: .leading, spacing: 8) {
+              HStack {
+                Button("采纳为待办") { model.act("inbox.adopt", r, ["target": "todo"], selectResult: true) }
+                  .buttonStyle(.borderedProminent)
+                Button("采纳为任务") { model.act("inbox.adopt", r, ["target": "task"], selectResult: true) }
+                Button("不采纳") { showDeclineBox.toggle() }
+                Menu("更多") {
+                  Button("与 \(model.coordinator.botName) 对话") { model.openChat("coordinator", record: r) }
+                  Button("整理为任务…") { model.panel("triage", r.id) }
+                }.fixedSize()
+              }.disabled(model.isInFlight(r.id))
+              if showDeclineBox {
+                VStack(alignment: .leading, spacing: 6) {
+                  TextField("填写不采纳原因（必填，原文将保留）", text: $declineReason, axis: .vertical)
+                    .lineLimit(2...4)
+                    .textFieldStyle(.roundedBorder)
+                  HStack {
+                    Button("确认不采纳") {
+                      let note = declineReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                      guard !note.isEmpty else { return }
+                      model.act("inbox.decline", r, ["note": note])
+                      declineReason = ""
+                      showDeclineBox = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(declineReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isInFlight(r.id))
+                    Button("取消") {
+                      showDeclineBox = false
+                    }
+                  }
+                }
+              }
+            }
+          } else {
+            HStack {
+              Button("列为待办") { model.act("inbox.todo", r, selectResult: true) }.buttonStyle(
+                .borderedProminent)
+              Menu("交给 Agent") {
+                Button("与 \(model.coordinator.botName) 对话") { model.openChat("coordinator", record: r) }
+                Button("整理为任务…") { model.panel("triage", r.id) }
+              }.fixedSize()
+            }.disabled(model.isInFlight(r.id))
+          }
+          if let conv = r.convertedTo, !conv.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+              Text("已转化记录").font(.headline)
+              ForEach(conv, id: \.self) { cid in
+                if let target = model.records.first(where: { $0.id == cid }) {
+                  Button(target.title) { model.reveal(target) }.buttonStyle(.link)
+                } else {
+                  Text(cid).font(.caption).foregroundStyle(.secondary)
+                }
+              }
+            }
+          }
         } else if r.isTodo {
           if r.state == "todo", model.openTodos.count > 1,
             let i = model.openTodos.firstIndex(where: { $0.id == r.id })
