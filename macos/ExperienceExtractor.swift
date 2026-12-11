@@ -187,6 +187,7 @@ func extractExperienceActions(
   if let evidence = record.evidence, !evidence.isEmpty { texts.append(evidence) }
   if let report = record.report, !report.isEmpty { texts.append(report) }
   if record.state == "review", let plan = record.plan, !plan.isEmpty { texts.append(plan) }
+  if record.isTodo, !record.body.isEmpty { texts.append(record.body) }
 
   for text in texts {
     let nsRange = NSRange(text.startIndex..., in: text)

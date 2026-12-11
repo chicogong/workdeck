@@ -77,11 +77,12 @@ struct DetailPage<Content: View>: View {
 struct DetailText: View {
   let title: String
   let value: String?
+  var attachmentsDir: URL? = nil
   var body: some View {
     if let value, !value.isEmpty {
       VStack(alignment: .leading, spacing: 6) {
         if !title.isEmpty { Text(title).font(.headline) }
-        MarkdownView(text: value).equatable()
+        MarkdownView(text: value, attachmentsDir: attachmentsDir).equatable()
       }
     }
   }
@@ -157,8 +158,9 @@ private struct ExperienceBar: View {
 struct RecordDetail: View {
   @ObservedObject var model: WorkspaceModel
   let r: WorkRecord
+  private var attachmentsDir: URL { model.directory.appendingPathComponent("attachments") }
   var body: some View {
-    let experience = r.isTask ? model.experienceActions(for: r) : []
+    let experience = (r.isTask || r.isTodo) ? model.experienceActions(for: r) : []
     let docShownInBar = r.doc.map { doc in
       let norm = doc.hasPrefix("./") ? String(doc.dropFirst(2)) : doc
       return experience.contains { $0.id == "guide:" + norm }
@@ -225,7 +227,7 @@ struct RecordDetail: View {
       if r.state == "verify" || r.state == "review" {
         let plan = r.state == "review"
         ExperienceBar(model: model, actions: experience)
-        DetailText(title: plan ? "实施方案" : "交付结果", value: plan ? r.plan : r.report)
+        DetailText(title: plan ? "实施方案" : "交付结果", value: plan ? r.plan : r.report, attachmentsDir: attachmentsDir)
         HStack {
           Button(plan ? "批准方案" : "验收通过") { model.act(plan ? "approve" : "accept", r) }.buttonStyle(
             .borderedProminent)
@@ -239,11 +241,12 @@ struct RecordDetail: View {
           }
         }.disabled(model.isInFlight(r.id))
         Divider()
-        DetailText(title: "如何体验", value: r.steps)
-        DetailText(title: "验证证据", value: r.evidence)
-        DetailText(title: "待处理问题", value: r.issues)
+        DetailText(title: "如何体验", value: r.steps, attachmentsDir: attachmentsDir)
+        DetailText(title: "验证证据", value: r.evidence, attachmentsDir: attachmentsDir)
+        DetailText(title: "待处理问题", value: r.issues, attachmentsDir: attachmentsDir)
       } else {
-        if r.body != r.title { DetailText(title: r.isTask ? "任务要求" : "", value: r.body) }
+        if r.isTodo { ExperienceBar(model: model, actions: experience) }
+        if r.body != r.title { DetailText(title: r.isTask ? "任务要求" : "", value: r.body, attachmentsDir: attachmentsDir) }
         if r.isIdea {
           HStack {
             Button("列为待办") { model.act("inbox.todo", r, selectResult: true) }.buttonStyle(
@@ -278,11 +281,11 @@ struct RecordDetail: View {
             if r.state == "done" { Button("重新打开") { model.panel("reopen", r.id) } }
           }.disabled(model.isInFlight(r.id))
           ExperienceBar(model: model, actions: experience)
-          DetailText(title: "实施方案", value: r.plan)
-          DetailText(title: "交付结果", value: r.report)
-          DetailText(title: "如何体验", value: r.steps)
-          DetailText(title: "验证证据", value: r.evidence)
-          DetailText(title: "待处理问题", value: r.issues)
+          DetailText(title: "实施方案", value: r.plan, attachmentsDir: attachmentsDir)
+          DetailText(title: "交付结果", value: r.report, attachmentsDir: attachmentsDir)
+          DetailText(title: "如何体验", value: r.steps, attachmentsDir: attachmentsDir)
+          DetailText(title: "验证证据", value: r.evidence, attachmentsDir: attachmentsDir)
+          DetailText(title: "待处理问题", value: r.issues, attachmentsDir: attachmentsDir)
         }
       }
       if let link = r.url

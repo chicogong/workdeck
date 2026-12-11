@@ -1,6 +1,8 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,5 +59,46 @@ func TestBriefCacheReflectsExternalEditsAndDeletion(t *testing.T) {
 	}
 	if len(query()) != 0 || len(cache.previous) != 0 {
 		t.Fatal("deleted item retained")
+	}
+}
+
+func TestServeAttachmentSecurityAndImage(t *testing.T) {
+	dir := t.TempDir()
+	attDir := filepath.Join(dir, "attachments")
+	if err := os.MkdirAll(attDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	pngHeader := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0}
+	if err := os.WriteFile(filepath.Join(attDir, "preview.png"), pngHeader, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(attDir, "notes.txt"), []byte("plain"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "outside.png"), pngHeader, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/attachments/preview.png", nil)
+	rec := httptest.NewRecorder()
+	serveAttachment(rec, req, dir)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid png, got %d", rec.Code)
+	}
+
+	for _, bad := range []string{
+		"/attachments/notes.txt",
+		"/attachments/..%2Foutside.png",
+		"/attachments/../outside.png",
+		"/attachments/sub/preview.png",
+		"/attachments/.hidden.png",
+		"/attachments/missing.png",
+	} {
+		r := httptest.NewRequest(http.MethodGet, bad, nil)
+		w := httptest.NewRecorder()
+		serveAttachment(w, r, dir)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for %s, got %d", bad, w.Code)
+		}
 	}
 }

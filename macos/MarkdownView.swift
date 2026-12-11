@@ -10,7 +10,60 @@ private enum MarkdownBlock {
   case bullet(indent: Int, marker: String, text: String)
   case quote(String)
   case code(lang: String, text: String)
+  case image(alt: String, filename: String)
   case divider
+}
+
+private let mdAttachmentImageRegex = try? NSRegularExpression(
+  pattern: #"(?:file://|/[^\s`'"()<>]+|(?:\./)?attachments)/([^/\s`'"()<>]+\.(?:png|jpe?g|webp|gif))"#,
+  options: [.caseInsensitive]
+)
+
+private func extractAttachmentFilename(_ raw: String) -> String? {
+  var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+  if s.hasPrefix("`") && s.hasSuffix("`") && s.count > 2 {
+    s = String(s.dropFirst().dropLast())
+  }
+  let nsRange = NSRange(s.startIndex..., in: s)
+  guard let match = mdAttachmentImageRegex?.firstMatch(in: s, range: nsRange),
+    match.numberOfRanges >= 2,
+    let nameRange = Range(match.range(at: 1), in: s)
+  else { return nil }
+  let name = String(s[nameRange])
+  if name.isEmpty || name.hasPrefix(".") || name.contains("..") { return nil }
+  return name
+}
+
+private func parseMarkdownImageLine(_ trimmed: String) -> (String, String)? {
+  guard trimmed.hasPrefix("!["), trimmed.hasSuffix(")") else { return nil }
+  guard let mid = trimmed.range(of: "](") else { return nil }
+  let alt = String(trimmed[trimmed.index(trimmed.startIndex, offsetBy: 2)..<mid.lowerBound])
+  let target = String(trimmed[mid.upperBound..<trimmed.index(before: trimmed.endIndex)])
+  guard let filename = extractAttachmentFilename(target) else { return nil }
+  return (alt, filename)
+}
+
+private func extractInlineAttachmentImages(_ rawLine: String) -> [(String, String)] {
+  guard let regex = mdAttachmentImageRegex else { return [] }
+  let nsRange = NSRange(rawLine.startIndex..., in: rawLine)
+  var seen = Set<String>()
+  var out: [(String, String)] = []
+  let prefix = rawLine
+    .replacingOccurrences(of: #"^[-*]\s+"#, with: "", options: .regularExpression)
+    .components(separatedBy: CharacterSet(charactersIn: ":："))
+    .first?.trimmingCharacters(in: .whitespaces) ?? ""
+  for match in regex.matches(in: rawLine, range: nsRange) {
+    guard match.numberOfRanges >= 2, let nameRange = Range(match.range(at: 1), in: rawLine) else {
+      continue
+    }
+    let name = String(rawLine[nameRange])
+    if name.isEmpty || name.hasPrefix(".") || name.contains("..") || !seen.insert(name).inserted {
+      continue
+    }
+    let caption = (!prefix.isEmpty && !prefix.contains(name) && prefix.count <= 60) ? prefix : name
+    out.append((caption, name))
+  }
+  return out
 }
 
 private func parseMarkdownBlocks(_ raw: String) -> [MarkdownBlock] {
@@ -58,6 +111,13 @@ private func parseMarkdownBlocks(_ raw: String) -> [MarkdownBlock] {
       continue
     }
 
+    if let (alt, filename) = parseMarkdownImageLine(trimmed) {
+      flushPara()
+      blocks.append(.image(alt: alt, filename: filename))
+      i += 1
+      continue
+    }
+
     if let (level, headingText) = parseHeading(trimmed) {
       flushPara()
       blocks.append(.heading(level: level, text: headingText))
@@ -76,6 +136,20 @@ private func parseMarkdownBlocks(_ raw: String) -> [MarkdownBlock] {
     if let (indent, marker, itemText) = parseListLine(line) {
       flushPara()
       blocks.append(.bullet(indent: indent, marker: marker, text: itemText))
+      for (cap, fname) in extractInlineAttachmentImages(itemText) {
+        blocks.append(.image(alt: cap, filename: fname))
+      }
+      i += 1
+      continue
+    }
+
+    let inlineImgs = extractInlineAttachmentImages(line)
+    if !inlineImgs.isEmpty {
+      flushPara()
+      blocks.append(.paragraph(line))
+      for (cap, fname) in inlineImgs {
+        blocks.append(.image(alt: cap, filename: fname))
+      }
       i += 1
       continue
     }
@@ -277,8 +351,75 @@ private enum MarkdownRenderCache {
   }
 }
 
+private struct CodeBlockView: View {
+  let codeText: String
+  @State private var copied = false
+  var body: some View {
+    ZStack(alignment: .topTrailing) {
+      Text(codeText)
+        .font(.system(.caption, design: .monospaced))
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 10)
+        .padding(.vertical, 10)
+        .padding(.trailing, 54)
+      Button {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(codeText, forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+      } label: {
+        Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
+          .labelStyle(.titleOnly)
+          .font(.caption2.weight(.medium))
+      }
+      .buttonStyle(.bordered)
+      .controlSize(.mini)
+      .padding(6)
+    }
+    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.09)))
+  }
+}
+
+private struct AttachmentImageView: View {
+  let alt: String
+  let url: URL
+  var body: some View {
+    if let img = NSImage(contentsOf: url) {
+      VStack(alignment: .leading, spacing: 6) {
+        Button {
+          NSWorkspace.shared.open(url)
+        } label: {
+          Image(nsImage: img)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: 280)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .help("点击在系统预览中查看大图")
+        HStack {
+          Text(alt.isEmpty ? url.lastPathComponent : alt)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+          Spacer()
+          Button("查看大图") { NSWorkspace.shared.open(url) }
+            .buttonStyle(.link)
+            .font(.caption)
+        }
+      }
+      .padding(8)
+      .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.06)))
+      .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
+    }
+  }
+}
+
 struct MarkdownView: View, Equatable {
   let text: String
+  var attachmentsDir: URL? = nil
   var body: some View {
     let blocks = MarkdownRenderCache.parseBlocks(text)
     VStack(alignment: .leading, spacing: 6) {
@@ -325,15 +466,11 @@ struct MarkdownView: View, Equatable {
           .fixedSize(horizontal: false, vertical: true)
           .padding(.vertical, 2)
         case .code(_, let codeText):
-          Text(codeText)
-            .font(.system(.caption, design: .monospaced))
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(
-              RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.09))
-            )
+          CodeBlockView(codeText: codeText)
+        case .image(let alt, let filename):
+          if let dir = attachmentsDir {
+            AttachmentImageView(alt: alt, url: dir.appendingPathComponent(filename))
+          }
         case .divider:
           Divider().padding(.vertical, 4)
         }

@@ -1,6 +1,31 @@
 "use strict";
 // Render the Markdown structures used in workspace dashboards. All source text
-// is escaped; only HTTPS links and other registered guides are navigable.
+// is escaped; only HTTPS links, workspace attachments, and registered guides are navigable.
+function resolveAttachmentSrc(raw) {
+  const s = String(raw || "")
+    .trim()
+    .replace(/^`(.+)`$/, "$1")
+    .replace(/[、。）」】），；：！？)\]},.;:`"'!?]+$/g, "");
+  if (!s) return "";
+  const m = s.match(/(?:^|\/)attachments\/([^/\s\\?#]+\.(?:png|jpe?g|webp|gif))$/i);
+  if (!m) return "";
+  const name = m[1];
+  if (!name || name.startsWith(".") || name.includes("..")) return "";
+  return "/attachments/" + encodeURIComponent(name);
+}
+
+function attachmentFigure(src, alt) {
+  const label = (alt || decodeURIComponent(src.split("/").pop() || "")).trim();
+  return (
+    '<figure class="md-image-figure">' +
+    `<button type="button" class="md-image-btn" data-act="zoom.image" data-arg="${esc(src)}" data-caption="${esc(label)}" title="点击放大查看">` +
+    `<img src="${esc(src)}" alt="${esc(label)}" loading="lazy">` +
+    "</button>" +
+    (label ? `<figcaption>${esc(label)}</figcaption>` : "") +
+    "</figure>"
+  );
+}
+
 function guideMarkup(text, currentPath, guides) {
   const known = new Set((guides || []).map((g) => g.path));
   function inlineCodeOnly(raw) {
@@ -13,27 +38,49 @@ function guideMarkup(text, currentPath, guides) {
     return out + esc(raw.slice(end));
   }
   function inline(raw) {
-    const pattern = /\[([^\]\n]+)\]\(([^)\s]+)\)|`([^`\n]+)`|\*\*([^*]+)\*\*/g;
+    const pattern = /!\[([^\]\n]*)\]\(([^)\s]+)\)|\[([^\]\n]+)\]\(([^)\s]+)\)|`([^`\n]+)`|\*\*([^*]+)\*\*/g;
     let out = "",
       end = 0;
     for (const m of raw.matchAll(pattern)) {
       out += esc(raw.slice(end, m.index));
-      if (m[1]) {
+      if (m[2]) {
+        const src = resolveAttachmentSrc(m[2]);
+        out += src ? attachmentFigure(src, m[1]) : esc(m[1] || m[2]);
+      } else if (m[3]) {
         const url = new URL(currentPath || "", "https://workdeck.invalid/");
         let target;
         try {
-          target = new URL(m[2], url);
+          target = new URL(m[4], url);
         } catch {}
         const path = target?.pathname.slice(1);
         if (target?.origin === url.origin && known.has(path))
-          out += btn(m[1], "guide", path, "text-btn");
-        else if (/^https:\/\//i.test(m[2])) out += link(m[1], m[2]);
-        else out += esc(m[1]);
-      } else if (m[3]) out += "<code>" + esc(m[3]) + "</code>";
-      else out += "<strong>" + inlineCodeOnly(m[4]) + "</strong>";
+          out += btn(m[3], "guide", path, "text-btn");
+        else if (/^https:\/\//i.test(m[4])) out += link(m[3], m[4]);
+        else out += esc(m[3]);
+      } else if (m[5]) out += "<code>" + esc(m[5]) + "</code>";
+      else out += "<strong>" + inlineCodeOnly(m[6]) + "</strong>";
       end = m.index + m[0].length;
     }
     return out + esc(raw.slice(end));
+  }
+  function extractInlineAttachments(rawLine) {
+    if (/!\[[^\]]*\]\([^)]+\)/.test(rawLine)) return [];
+    const seen = new Set();
+    const out = [];
+    const re = /(?:file:\/\/|\/[^\s`'"()<>]+|(?:\.\/)?attachments)\/[^/\s`'"()<>]+\.(?:png|jpe?g|webp|gif)/gi;
+    const prefixCaption = rawLine
+      .replace(/^[-*]\s+/, "")
+      .split(/[:：]\s*(?:file:\/\/|\/|(?:\.\/)?attachments\/)/i)[0]
+      .trim();
+    for (const m of rawLine.matchAll(re)) {
+      const src = resolveAttachmentSrc(m[0]);
+      if (src && !seen.has(src)) {
+        seen.add(src);
+        const cap = prefixCaption && prefixCaption !== m[0] && prefixCaption.length <= 60 ? prefixCaption : "";
+        out.push(attachmentFigure(src, cap));
+      }
+    }
+    return out;
   }
   const lines = String(text || "").split(/\r?\n/),
     html = [];
@@ -67,8 +114,20 @@ function guideMarkup(text, currentPath, guides) {
           continue;
         }
       }
-      html.push('<pre class="pre">' + esc(raw) + "</pre>");
+      html.push(
+        '<div class="code-block"><button type="button" class="code-copy" data-act="copy.code">复制</button><pre class="pre">' +
+          esc(raw) +
+          "</pre></div>",
+      );
       continue;
+    }
+    const imgLine = s.trim().match(/^!\[([^\]\n]*)\]\(([^)\s]+)\)$/);
+    if (imgLine) {
+      const src = resolveAttachmentSrc(imgLine[2]);
+      if (src) {
+        html.push(attachmentFigure(src, imgLine[1]));
+        continue;
+      }
     }
     if (
       s.trim().startsWith("|") &&
@@ -111,7 +170,12 @@ function guideMarkup(text, currentPath, guides) {
             ? ' class="indent"'
             : "";
       html.push(`<p${cls}>• ` + inline(bullet[2]) + "</p>");
-    } else html.push("<p>" + inline(s.replace(/^>\s?/, "")) + "</p>");
+      html.push(...extractInlineAttachments(bullet[2]));
+    } else {
+      const cleanLine = s.replace(/^>\s?/, "");
+      html.push("<p>" + inline(cleanLine) + "</p>");
+      html.push(...extractInlineAttachments(cleanLine));
+    }
   }
   return '<article class="guide">' + html.join("") + "</article>";
 }

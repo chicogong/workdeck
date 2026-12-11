@@ -13,13 +13,63 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
 	workdeck "workdeck.local/workdeck"
 	"workdeck.local/workdeck/internal/workspace"
 )
+
+var allowedAttachmentExts = map[string]bool{
+	".png":  true,
+	".jpg":  true,
+	".jpeg": true,
+	".webp": true,
+	".gif":  true,
+}
+
+func serveAttachment(w http.ResponseWriter, r *http.Request, dir string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimPrefix(r.URL.Path, "/attachments/")
+	if name == "" || strings.HasPrefix(name, ".") || strings.Contains(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	if !allowedAttachmentExts[ext] {
+		http.NotFound(w, r)
+		return
+	}
+	baseDir := filepath.Join(dir, "attachments")
+	realBase, err := filepath.EvalSymlinks(baseDir)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	target := filepath.Join(realBase, name)
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	rel, err := filepath.Rel(realBase, realTarget)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || strings.Contains(rel, string(filepath.Separator)) {
+		http.NotFound(w, r)
+		return
+	}
+	info, err := os.Stat(realTarget)
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFile(w, r, realTarget)
+}
 
 // Only read-only dashboard requests share decoded Markdown. Hash the bytes
 // under the store lock so external edits with unchanged timestamps are visible.
@@ -102,6 +152,10 @@ func Serve(dir, root string, parent, openBrowser bool) error {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 		if r.Host != host {
 			http.Error(w, "host", 403)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/attachments/") {
+			serveAttachment(w, r, dir)
 			return
 		}
 		if r.URL.Path != "/api" {

@@ -171,9 +171,13 @@ function extractExperienceActions(r, cat = null) {
   if (r.issue_url) add(classifyUrl(r.issue_url));
   if (r.url) add(classifyUrl(r.url));
   if (r.doc) add(classifyPath(r.doc));
-  const texts = [r.steps, r.evidence, r.report, r.state === "review" ? r.plan : ""].filter(
-    Boolean,
-  );
+  const texts = [
+    r.steps,
+    r.evidence,
+    r.report,
+    r.state === "review" ? r.plan : "",
+    r.id?.startsWith("TODO-") ? r.body : "",
+  ].filter(Boolean);
   const urlRe = /https?:\/\/[^\s<>"')\]\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/gi;
   const pathRe = /(?:^|[\s`('"（【])((?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+(?:\.[A-Za-z0-9]+)?)/g;
   for (const t of texts) {

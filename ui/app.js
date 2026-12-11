@@ -265,9 +265,12 @@ function recordDetail(id) {
         ),
       );
   } else if (r.id.startsWith("TODO-")) {
+    const exp = experienceBar(r);
+    const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
     body +=
+      exp +
       markdownSection("待办内容", r.body) +
-      (r.doc ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "") +
+      (r.doc && !docInExp ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "") +
       `<div class="actions">${btn(r.state === "completed" ? "重新打开" : "勾选完成", "toggle", r.id)}</div>`;
   } else if (!r.id.startsWith("TASK-")) {
     body +=
@@ -551,6 +554,52 @@ async function dispatch(a, arg, el) {
       }
       toast("已复制整理提示词");
       return;
+    case "copy.code": {
+      const text = el?.closest(".code-block")?.querySelector("pre")?.textContent || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      if (el) {
+        const prev = el.textContent;
+        el.textContent = "已复制";
+        setTimeout(() => {
+          if (el.isConnected) el.textContent = prev;
+        }, 1500);
+      }
+      toast("已复制命令");
+      return;
+    }
+    case "zoom.image": {
+      let box = $("#image-lightbox");
+      if (!box) {
+        box = document.createElement("div");
+        box.id = "image-lightbox";
+        box.className = "lightbox-backdrop";
+        box.addEventListener("click", (ev) => {
+          if (ev.target === box || ev.target.closest("[data-close-lightbox]")) box.remove();
+        });
+        document.body.appendChild(box);
+      }
+      const caption = el?.dataset?.caption || "";
+      box.innerHTML =
+        '<div class="lightbox-card" role="dialog" aria-modal="true">' +
+        '<div class="lightbox-head"><span>' +
+        esc(caption || "验收截图预览") +
+        '</span><button type="button" class="close" data-close-lightbox>关闭</button></div>' +
+        `<img src="${esc(arg)}" alt="${esc(caption)}">` +
+        "</div>";
+      return;
+    }
     case "models": {
       const names = await api("models");
       $("#models").innerHTML = names.length
@@ -882,6 +931,11 @@ document.addEventListener("keydown", (e) => {
       items[searchIndex]?.click();
       return;
     }
+  }
+  if (e.key === "Escape" && $("#image-lightbox")) {
+    e.preventDefault();
+    $("#image-lightbox").remove();
+    return;
   }
   if (e.key === "Escape" && (!detail.hidden || !editor.hidden)) {
     e.preventDefault();
