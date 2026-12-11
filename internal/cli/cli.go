@@ -16,30 +16,47 @@ import (
 )
 
 const usage = `WorkDeck · 人与 Agent 的共享工作区
-workdeck init | brief | catalog | catalog.scan | list [--state ready] | show ID | search 词
-workdeck inbox add --body 原话 | inbox list | inbox prompt IDEA
-workdeck inbox preview|apply IDEA --file pack.json
-workdeck add --title 标题 --body 要求 --criterion 验收项 [--review] [--priority P1]
-workdeck update TASK [--priority P1] [--assignee NAME] --actor human
-workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容]
-workdeck next --actor NAME [--idle] | check TASK --index 1 --actor NAME
-workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题]
-workdeck delegate TASK --actor human [--assignee NAME]
-workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
-workdeck export|import --path workspace.zip | sync [status|pull|push|auto]
-workdeck todo.add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--doc 文档路径] [--actor 来源]
-workdeck todo.update TODO编号 [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--actor 来源] [--note 说明]
-workdeck todo.list [--state todo|completed|canceled] [--priority P1] [--product 产品] | todo.set TODO编号 --state completed|todo|canceled [--note 说明]
-workdeck inbox todo IDEA编号 | todo.move TODO编号 [--before TODO编号]
-workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
-workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
-workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
-workdeck poll --actor NAME [--idle]
-workdeck workspace.paths | workspace.use --path 工作区根目录
-workdeck serve [--open] | open | mcp [--http 127.0.0.1:8787] [--token SECRET]
+
+[查看]
+  workdeck brief | catalog | show ID | search 词 | version
+  workdeck task list [--state ready]            (兼容旧命令: list)
+  workdeck idea list                            (兼容旧命令: inbox list)
+  workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品]
+  workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
+
+[记录与编辑]
+  workdeck idea add --body 原话                 (兼容旧命令: inbox add)
+  workdeck idea update IDEA --body 正文 [--title 标题] [--priority P1] [--product 产品]
+  workdeck idea append IDEA --body 追加内容      (往已有灵感正文末尾追加)
+  workdeck idea todo IDEA | idea prompt IDEA | idea preview|apply IDEA --file pack.json
+  workdeck todo add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--doc 文档路径] [--actor 来源]
+  workdeck todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--note 说明]
+  workdeck todo append TODO --body 追加内容
+  workdeck todo set TODO --state completed|todo|canceled [--note 说明] | todo move TODO [--before TODO]
+  workdeck task add --title 标题 --body 要求 --criterion 验收项 [--review] [--priority P1]   (兼容: add)
+  workdeck task update TASK [--priority P1] [--assignee NAME] --actor human               (兼容: update)
+
+[任务流转]
+  workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容]
+  workdeck reclaim TASK --revision N --actor NAME --note 原因     (执行者中断后收回 doing 为 ready)
+  workdeck next --actor NAME [--idle]                             (只查看可领队列，不领取)
+  workdeck poll --actor NAME [--idle]                             (空闲时直接领取下一条任务)
+  workdeck check TASK --index 1 --actor NAME
+  workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题]
+  workdeck verify TASK --actor human [--assignee NAME]            (发起独立验收任务，兼容旧命令: delegate)
+
+[工作区与服务]
+  workdeck init | catalog.scan | export|import --path workspace.zip | sync [status|pull|push|auto]
+  workdeck workspace.paths | workspace.use --path 工作区根目录
+  workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
+  workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
+  workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
+  workdeck serve [--open] | open | mcp [--http 127.0.0.1:8787] [--token SECRET]
+
 通用参数  --dir 数据目录  --catalog-root 多仓容器  --json
 环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_MCP_TOKEN
-查询与写入默认输出 JSON。inbox prompt 默认输出可复制的纯文本。`
+说明：兼容 todo.add / todo.list / todo.update / todo.set / todo.move / inbox.* / add / list / delegate 等旧写法。
+查询与写入默认输出 JSON。idea prompt / inbox prompt 默认输出可复制的纯文本。`
 
 // Run parses CLI arguments and executes the requested WorkDeck command.
 func Run(args []string) error {
@@ -169,9 +186,29 @@ func Run(args []string) error {
 	}
 	in.Action = pos[0]
 	pos = pos[1:]
-	if in.Action == "inbox" && len(pos) > 0 {
-		in.Action += "." + pos[0]
-		pos = pos[1:]
+	switch in.Action {
+	case "inbox", "idea":
+		if len(pos) > 0 {
+			in.Action = "inbox." + pos[0]
+			pos = pos[1:]
+		}
+	case "todo":
+		if len(pos) > 0 {
+			in.Action = "todo." + pos[0]
+			pos = pos[1:]
+		}
+	case "task":
+		if len(pos) > 0 {
+			sub := pos[0]
+			pos = pos[1:]
+			if sub == "verify" {
+				in.Action = "delegate"
+			} else {
+				in.Action = sub
+			}
+		}
+	case "verify":
+		in.Action = "delegate"
 	}
 	if len(pos) > 0 {
 		switch in.Action {
@@ -196,7 +233,7 @@ func Run(args []string) error {
 			if e = json.Unmarshal(b, &in.Pack); e != nil {
 				return e
 			}
-		case "inbox.add", "todo.add", "todo.update", "add":
+		case "inbox.add", "inbox.update", "inbox.append", "todo.add", "todo.update", "todo.append", "add", "update":
 			in.Body = string(b)
 		case "plan":
 			in.Note = string(b)

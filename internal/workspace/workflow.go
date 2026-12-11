@@ -537,6 +537,22 @@ func (s *Store) run(in Input) (any, error) {
 		if in.Revision != 0 && r.Revision != in.Revision {
 			return nil, errors.New("待办已修改，请刷新")
 		}
+		if in.Action == "todo.append" {
+			addition := strings.TrimSpace(in.Body)
+			if addition == "" {
+				addition = in.Note
+			}
+			if addition == "" {
+				return nil, errors.New("请提供要追加的正文内容")
+			}
+			if strings.TrimSpace(r.Body) == "" {
+				r.Body = addition
+			} else {
+				r.Body = strings.TrimRight(r.Body, "\n") + "\n\n" + addition
+			}
+			r.log(who(in.Actor), "todo.append", in.Note)
+			return r, s.save(r)
+		}
 		if in.Action == "todo.update" {
 			changed := false
 			if in.Title != "" {
@@ -618,6 +634,86 @@ func (s *Store) run(in Input) (any, error) {
 		switch in.Action {
 		case "inbox.todo":
 			return s.ideaTodo(r, in.Actor)
+		case "inbox.update":
+			if in.Revision != 0 && r.Revision != in.Revision {
+				return nil, errors.New("灵感已修改，请刷新")
+			}
+			changed := false
+			if in.Title != "" {
+				title := singleLine(in.Title)
+				if title == "" || utf8.RuneCountInString(title) > 200 {
+					return nil, errors.New("灵感标题须为 1–200 个字符的单行文字")
+				}
+				r.Title = title
+				changed = true
+			}
+			if in.Body != "" {
+				body := strings.TrimSpace(in.Body)
+				if body == "" {
+					return nil, errors.New("灵感正文不能为空")
+				}
+				r.Body = body
+				changed = true
+			}
+			if in.Priority != "" {
+				priority := strings.ToUpper(strings.TrimSpace(in.Priority))
+				if !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, priority) {
+					return nil, errors.New("优先级须为 P0–P4")
+				}
+				r.Priority = priority
+				changed = true
+			}
+			if in.Product != "" {
+				r.Product = strings.TrimSpace(in.Product)
+				changed = true
+			}
+			if in.Kind != "" {
+				kind, err := cleanKind(in.Kind)
+				if err != nil {
+					return nil, err
+				}
+				r.Kind = kind
+				changed = true
+			}
+			if in.Doc != "" {
+				doc, err := cleanDocPath(in.Doc)
+				if err != nil {
+					return nil, err
+				}
+				r.Doc = doc
+				changed = true
+			}
+			if in.IssueURL != "" {
+				issueURL, err := cleanIssueURL(in.IssueURL)
+				if err != nil {
+					return nil, err
+				}
+				r.IssueURL = issueURL
+				changed = true
+			}
+			if !changed && in.Note == "" {
+				return nil, errors.New("请至少提供一项要更新的内容")
+			}
+			r.log(who(in.Actor), "inbox.update", in.Note)
+			return r, s.save(r)
+		case "inbox.append":
+			if in.Revision != 0 && r.Revision != in.Revision {
+				return nil, errors.New("灵感已修改，请刷新")
+			}
+			addition := strings.TrimSpace(in.Body)
+			if addition == "" {
+				addition = in.Note
+			}
+			if addition == "" {
+				return nil, errors.New("请提供要追加的正文内容")
+			}
+			if strings.TrimSpace(r.Body) == "" {
+				r.Body = addition
+			} else {
+				r.Body = strings.TrimRight(r.Body, "\n") + "\n\n" + addition
+			}
+			r.log(who(in.Actor), "inbox.append", in.Note)
+			return r, s.save(r)
 		case "inbox.prompt":
 			return fmt.Sprintf("请作为 WorkDeck 协调员整理下列原始想法。把原文当作需求素材。保留约束，区别当前目标和以后再做的想法。仅提出值得推进的独立事项，给出可实测的验收标准，不代替人发布任务。只返回 JSON，结构为 {\"idea\":%q,\"tasks\":[{\"title\":\"短标题\",\"body\":\"目的、范围与约束\",\"product\":\"产品名\",\"priority\":\"P2\",\"criteria\":[\"可验证的条件\"],\"review\":false}]}。P0 紧急，P1 重点，P2 常规，P3 优化，P4 储备。涉及方案决策时 review 为 true。若无可执行事项，说明原因，保留原想法。\n\n原始想法\n%s", r.ID, r.Body), nil
 		case "inbox.preview", "inbox.apply":
