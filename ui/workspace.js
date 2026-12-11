@@ -668,6 +668,7 @@ async function captureSubmit(form) {
       body = input.value.trim();
     if (!body) return;
     await api(captureKind === "todo" ? "todo.add" : "inbox.add", { body });
+    workflowStage = captureKind === "todo" ? "todo" : "inbox";
     if (input.value.trim() === body) {
       draftText = "";
       input.value = "";

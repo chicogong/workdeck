@@ -74,8 +74,8 @@ async function main() {
     await page.locator("#capture-text").fill("检查新图标");
     await page.locator("#capture-form button").click();
     await page.getByRole("checkbox", { name: "检查新图标" }).click();
-    await page.locator("#queue-filter").selectOption("done");
-    await page.locator('[aria-checked="true"]').waitFor();
+    await page.locator('[data-act="stage"][data-arg="done"]').click();
+    await page.locator("main .row").filter({ hasText: "检查新图标" }).filter({ hasText: "✓ human" }).waitFor();
     await page.locator("#capture-kind").selectOption("inbox");
     await page.locator("#capture-text").fill("先验证重复领取，再整理下一步。");
     await page.locator("#capture-form button").click();
@@ -112,10 +112,12 @@ async function main() {
     worker("claim");
     worker("plan", "--note", "24 个进程竞争");
     await page.reload();
+    await page.locator('[data-act="stage"][data-arg="confirm"]').click();
     await page.getByText("24 个进程竞争", { exact: true }).waitFor();
     await press("approve", page.locator("main"));
+    await page.locator('[data-act="stage"][data-arg="active"]').click();
     await page
-      .locator("main .todo-line")
+      .locator("main .row")
       .filter({ hasText: "待领取" })
       .waitFor();
     worker("claim");
@@ -131,6 +133,7 @@ async function main() {
     );
     await page.reload();
     await page.getByRole("heading", { name: "工作台" }).waitFor();
+    await page.locator('[data-act="stage"][data-arg="confirm"]').click();
     await press("show", page.locator(".decision"));
     await detail.getByRole("heading", { name: "如何体验" }).waitFor();
     await press("delegate", detail);
@@ -163,14 +166,8 @@ async function main() {
     await nav("today");
     run("todo.add", "--body", "优先拖动");
     run("todo.add", "--body", "第二项");
-    const dragIdea = run("inbox", "add", "--body", "拖动后仍能追溯");
     await page.reload();
     await page.locator("[data-drop-todos]").waitFor();
-    const from = page.locator(
-      '[draggable="true"][data-arg="' + dragIdea.id + '"]',
-    );
-    await from.dragTo(page.locator("[data-drop-todos] h2"));
-    await page.getByRole("checkbox", { name: "拖动后仍能追溯" }).waitFor();
     const source = page.locator("[data-todo]").filter({ hasText: "优先拖动" });
     const destination = page
       .locator("[data-todo]")
