@@ -6,12 +6,38 @@ struct WorkspaceLocation: Decodable {
   let root, data: String
 }
 
-@MainActor final class Desktop: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+@MainActor final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+  private static let windowAutosaveName = NSWindow.FrameAutosaveName("WorkDeck.TrayWindow.v1")
   private var window: NSWindow!
   private var desk: DeskWindow?
   private var startRequest = 0
   private var worker: Process?
   private var parentPipe: Pipe?
+
+  private var shouldPersistWindowFrame: Bool {
+    ProcessInfo.processInfo.environment["WORKDECK_HOME"] == nil
+  }
+
+  private func clampToVisibleScreen(_ frame: NSRect, minSize: NSSize) -> NSRect {
+    let screens = NSScreen.screens
+    let targetScreen =
+      screens.first(where: { $0.visibleFrame.intersects(frame) })
+      ?? NSScreen.main
+      ?? screens.first
+    guard let visible = targetScreen?.visibleFrame else { return frame }
+    let width = min(max(frame.width, minSize.width), visible.width)
+    let height = min(max(frame.height, minSize.height), visible.height)
+    let maxX = max(visible.minX, visible.maxX - width)
+    let maxY = max(visible.minY, visible.maxY - height)
+    let x = min(max(frame.origin.x, visible.minX), maxX)
+    let y = min(max(frame.origin.y, visible.minY), maxY)
+    return NSRect(x: x, y: y, width: width, height: height)
+  }
+
+  private func saveWindowFrame() {
+    guard shouldPersistWindowFrame, let window else { return }
+    window.saveFrame(usingName: Self.windowAutosaveName)
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     if Bundle.main.bundleIdentifier != nil {
@@ -26,9 +52,16 @@ struct WorkspaceLocation: Decodable {
     window.title = "WorkDeck"
     window.minSize = NSSize(width: 780, height: 490)
     window.contentView = NSView()
-    window.center()
-    if ProcessInfo.processInfo.environment["WORKDECK_HOME"] == nil {
-      window.setFrameAutosaveName("WorkDeck.TrayWindow.v1")
+    window.delegate = self
+    if shouldPersistWindowFrame {
+      if window.setFrameUsingName(Self.windowAutosaveName) {
+        window.setFrame(clampToVisibleScreen(window.frame, minSize: window.minSize), display: false)
+      } else {
+        window.center()
+      }
+      window.setFrameAutosaveName(Self.windowAutosaveName)
+    } else {
+      window.center()
     }
     window.makeKeyAndOrderFront(nil)
     makeMenus()
@@ -283,8 +316,14 @@ struct WorkspaceLocation: Decodable {
     completionHandler([.banner, .sound])
   }
 
+  func windowDidResize(_ notification: Notification) { saveWindowFrame() }
+  func windowDidMove(_ notification: Notification) { saveWindowFrame() }
+  func windowWillClose(_ notification: Notification) { saveWindowFrame() }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ notification: Notification) { stop() }
+  func applicationWillTerminate(_ notification: Notification) {
+    saveWindowFrame()
+    stop()
+  }
 
 }
 
