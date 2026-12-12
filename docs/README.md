@@ -18,6 +18,7 @@
 ## 演进方案与 RFC（`docs/`）
 
 - [`github-backed-workspace.md`](./github-backed-workspace.md)：GitHub 驱动工作区、自动同步与多端闭环方案（Phase 1–3 已合入 `develop`）。
+- [`workspace-architecture-and-blueprint.md`](./workspace-architecture-and-blueprint.md)：开源三层解耦架构（引擎层 / 蓝图层 / 工作区数据层）、蓝图分层与双形态分发、Solo/Team/Open 多场景与 `sync init` / `doctor` 完整设计方案。
 - [`cross-device-remote-collab-plan.md`](./cross-device-remote-collab-plan.md)：`.workdeck` 跨设备同步与远程协作（多 Mac / 手机 / 云端 Agent / 协作者）权衡设计与 Phase 0–3 分阶段落地计划。
 - [`read-first-dashboard-design.md`](./read-first-dashboard-design.md)：只读优先「全局大盘」与新接入动态流设计方案。
 - [`desktop-web-parity.md`](./desktop-web-parity.md)：macOS 桌面端（SwiftUI）与网页端（Web UI）代码统一与混合分层架构方案。
