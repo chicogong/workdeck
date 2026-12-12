@@ -326,7 +326,7 @@ struct SourceColumn: View {
             Text(model.syncing ? "同步中…" : (model.syncError.isEmpty ? "同步" : "重试同步"))
               .font(.caption)
           }
-          .foregroundStyle(model.syncError.isEmpty ? .secondary : .red)
+          .foregroundStyle(model.syncError.isEmpty ? Color.secondary : Color.red)
           .padding(.horizontal, 6)
           .padding(.vertical, 4)
           .background(
