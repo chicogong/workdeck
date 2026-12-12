@@ -5,6 +5,26 @@ import UserNotifications
 func workDate(_ value: String) -> Date? {
   try? Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains(".")).parse(value)
 }
+func workRelativeTime(_ iso: String) -> String {
+  guard let date = workDate(iso) else { return "" }
+  let diff = max(0, Date().timeIntervalSince(date))
+  let mins = Int(diff / 60)
+  if mins < 1 { return "刚刚" }
+  if mins < 60 { return "\(mins)分钟前" }
+  let hrs = mins / 60
+  if hrs < 24 { return "\(hrs)小时前" }
+  let days = hrs / 24
+  if days == 1 { return "昨天" }
+  if days < 7 { return "\(days)天前" }
+  return ""
+}
+func workFreshLevel(_ iso: String) -> Int {
+  guard let date = workDate(iso) else { return 0 }
+  let hrs = Date().timeIntervalSince(date) / 3600
+  if hrs <= 6 { return 2 }
+  if hrs <= 24 { return 1 }
+  return 0
+}
 
 struct WorkEvent: Decodable, Equatable {
   let at, actor, action: String
@@ -204,10 +224,16 @@ struct TrayRow: Equatable {
   var state = ""
   var priority: String? = nil
   var revision = 0
+  var freshLevel = 0
 }
 struct SyncAutoResult: Decodable {
   let committed, pulled, pushed: Bool
   let summary, message, status: String?
+  let skippedAttachments: [String]?
+  enum CodingKeys: String, CodingKey {
+    case committed, pulled, pushed, summary, message, status
+    case skippedAttachments = "skipped_attachments"
+  }
 }
 enum WorkflowStage: String, CaseIterable, Identifiable {
   case todo = "待办"
@@ -290,6 +316,10 @@ struct AgentInfo: Identifiable {
   @Published private(set) var inFlightIDs: Set<String> = []
   @Published private(set) var optimisticStates: [String: String] = [:]
   @Published var syncing = false
+  @Published var syncProgress: Double = 0
+  @Published var syncStep = ""
+  @Published var syncDetail = ""
+  @Published var syncError = ""
   func isInFlight(_ id: String) -> Bool { inFlightIDs.contains(id) }
   func effectiveState(_ r: WorkRecord) -> String { optimisticStates[r.id] ?? r.state }
   func completedActor(for r: WorkRecord) -> String? {
@@ -445,6 +475,8 @@ struct AgentInfo: Identifiable {
     }
     let meta = r.parsedMeta
     let doneBy = completedActor(for: r).map { "✓ " + $0 }
+    let rel = workRelativeTime(r.created)
+    let fresh = ["done", "completed", "canceled"].contains(currentState) ? 0 : workFreshLevel(r.created)
     let info = [
       r.needDecision == true ? "需拍板" : nil,
       r.kindLabel,
@@ -453,11 +485,12 @@ struct AgentInfo: Identifiable {
       doneBy ?? (r.owner ?? r.assignee ?? r.reportBy),
       r.suggestedSummary.map { "建议: " + $0 },
       r.isTodo ? (currentState == "canceled" ? "已取消" : nil) : (stateNames[currentState] ?? currentState),
+      rel.isEmpty ? nil : rel,
     ]
       .compactMap { $0 }.joined(separator: " · ")
     return TrayRow(
       id: r.id, title: meta.title, subtitle: info, symbol: symbol, state: currentState,
-      priority: meta.priority, revision: r.revision
+      priority: meta.priority, revision: r.revision, freshLevel: fresh
     )
   }
   func rows() -> [TrayRow] {
@@ -675,19 +708,44 @@ struct AgentInfo: Identifiable {
   func syncAuto() {
     guard !syncing else { return }
     syncing = true
+    syncError = ""
+    syncDetail = ""
+    syncProgress = 0.25
+    syncStep = "1/3 扫描变更与附件体积…"
     Task {
       defer { syncing = false }
       do {
+        try? await Task.sleep(nanoseconds: 140_000_000)
+        syncProgress = 0.62
+        syncStep = "2/3 提交、拉取并推送远端…"
         let result = try await api.get(SyncAutoResult.self, "sync", ["state": "auto"])
+        syncProgress = 0.90
+        syncStep = "3/3 校验并刷新工作区…"
         await refresh()
+        var ops: [String] = []
+        if result.committed {
+          ops.append("已提交：" + (result.summary ?? "工作区变更"))
+        } else {
+          ops.append("无本地新变更")
+        }
+        if result.pulled { ops.append("已拉取远端") }
+        if result.pushed { ops.append("已推送远端") }
+        if let skipped = result.skippedAttachments, !skipped.isEmpty {
+          ops.append("跳过 \(skipped.count) 个超大/视频附件")
+        }
+        let detail = ops.joined(separator: " · ")
+        syncProgress = 1.0
+        syncStep = ""
+        syncDetail = detail
         if let msg = result.message, !msg.isEmpty {
           notify(msg)
-        } else if result.committed {
-          notify("已同步：" + (result.summary ?? "已提交并推送"))
         } else {
-          notify("工作区已是最新")
+          notify(detail)
         }
       } catch {
+        syncProgress = 0
+        syncStep = ""
+        syncError = error.localizedDescription
         notify(error.localizedDescription)
       }
     }

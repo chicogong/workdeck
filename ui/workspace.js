@@ -3,6 +3,13 @@ const names = { board: "大盘", today: "工作台", products: "产品", resourc
 let selectedAgent = "",
   skillStates = [],
   syncState = null,
+  syncProgress = {
+    running: false,
+    step: "",
+    percent: 0,
+    detail: "",
+    error: "",
+  },
   draftText = "",
   captureKind = "inbox",
   workflowStage = "todo",
@@ -76,10 +83,20 @@ function renderOverview() {
         `<div class="skill-mini"><span>${s.name === "workspace-coordinator" ? "协调员" : "执行者"}</span><small>${s.scope ? "已安装 · " + esc(s.scope) : "未安装"}</small></div>`,
     )
     .join("");
+  const syncBtn = syncProgress.running
+    ? `<button type="button" class="secondary small" disabled>同步中…</button>`
+    : btn(syncProgress.error ? "重试同步" : "一键同步", "sync", "auto", "secondary small");
+  const syncProgressHtml = syncProgress.running
+    ? `<div class="sync-progress" role="progressbar" aria-valuenow="${syncProgress.percent}" aria-valuemin="0" aria-valuemax="100"><div class="sync-track"><i class="sync-bar" style="width:${syncProgress.percent}%"></i></div><small class="sync-step">${esc(syncProgress.step)}</small></div>`
+    : syncProgress.error
+      ? `<div class="sync-detail is-error">同步失败：${esc(syncProgress.error)}</div>`
+      : syncProgress.detail
+        ? `<div class="sync-detail">${esc(syncProgress.detail)}</div>`
+        : "";
   const syncBlock =
     syncState?.available === false
-      ? `<div class="skill-mini"><span>Git 远端同步</span><small>未配置远端</small></div>`
-      : `<div class="skill-mini"><span>${esc(syncState?.label || "Git 远端同步")}</span>${btn("一键同步", "sync", "auto", "secondary small")}</div>`;
+      ? `<div class="sync-card"><div class="sync-head"><span>Git 远端同步</span><small>未配置远端</small></div></div>`
+      : `<div class="sync-card"><div class="sync-head"><span>${esc(syncState?.label || "Git 远端同步")}</span>${syncBtn}</div>${syncProgressHtml}</div>`;
   $("#overview").innerHTML =
     `<div class="lead-card"><div class="person-title"><span class="avatar-wrap">${avatar("主", true)}<i class="status-dot online" aria-hidden="true"></i></span><div><h3>WorkDeck Bot</h3><small>工作区指挥官 · 在线</small></div>${btn("设置", "agent", "coordinator", "text-btn")}</div><button type="button" class="lead-button" data-act="chat" data-arg="coordinator">发起对话 ↗ <kbd class="kbd-pill">⌘J</kbd></button></div>` +
     region("工作区同步", syncBlock) +
@@ -798,12 +815,60 @@ async function deskAction(a, arg) {
       toast("已安装到当前工作区");
       return true;
     case "sync": {
-      const res = await api("sync", { state: arg || "auto" });
-      await Promise.all([refresh(true), checkSyncStatus()]);
-      toast(
-        res?.message ||
-          (res?.committed ? "已同步：" + res.summary : "工作区已是最新"),
-      );
+      if (syncProgress.running) return true;
+      syncProgress = {
+        running: true,
+        step: "1/3 扫描工作区变更与附件体积…",
+        percent: 25,
+        detail: "",
+        error: "",
+      };
+      renderOverview();
+      try {
+        await new Promise((r) => setTimeout(r, 140));
+        syncProgress = {
+          ...syncProgress,
+          step: "2/3 提交本地记录、拉取并推送远端…",
+          percent: 62,
+        };
+        renderOverview();
+        const res = await api("sync", { state: arg || "auto" });
+        syncProgress = {
+          ...syncProgress,
+          step: "3/3 校验并刷新工作区视图…",
+          percent: 90,
+        };
+        renderOverview();
+        await Promise.all([refresh(true), checkSyncStatus()]);
+        const ops = [];
+        if (res?.committed) ops.push("已提交：" + (res.summary || "工作区变更"));
+        else ops.push("无本地新变更");
+        if (res?.pulled) ops.push("已拉取远端");
+        if (res?.pushed) ops.push("已推送远端");
+        if (Array.isArray(res?.skipped_attachments) && res.skipped_attachments.length)
+          ops.push(`跳过 ${res.skipped_attachments.length} 个超大/视频附件`);
+        const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+        const summary = ops.join(" · ");
+        syncProgress = {
+          running: false,
+          step: "",
+          percent: 100,
+          detail: `${now} 完成 · ${summary}`,
+          error: "",
+        };
+        renderOverview();
+        toast(res?.message || summary);
+      } catch (err) {
+        syncProgress = {
+          running: false,
+          step: "",
+          percent: 0,
+          detail: "",
+          error: err?.message || "同步失败",
+        };
+        renderOverview();
+        throw err;
+      }
       return true;
     }
     case "toggle": {
@@ -907,9 +972,56 @@ async function checkSyncStatus() {
   }
   renderOverview();
 }
+function initRailResizer() {
+  const handle = $("#rail-resizer");
+  if (!handle) return;
+  const rootStyle = document.documentElement.style;
+  const savedNormal = Number(localStorage.getItem("workdeck.railWidth"));
+  const savedRead = Number(localStorage.getItem("workdeck.railReadWidth"));
+  if (savedNormal >= 220 && savedNormal <= 900) rootStyle.setProperty("--rail-width", `${savedNormal}px`);
+  if (savedRead >= 280 && savedRead <= 1100) rootStyle.setProperty("--rail-read-width", `${savedRead}px`);
+  let active = false;
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    active = true;
+    handle.classList.add("dragging");
+    document.body.classList.add("resizing");
+    handle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (!active) return;
+    const reading = document.body.classList.contains("reading");
+    const minRail = reading ? 300 : 230;
+    const maxRail = Math.max(minRail, Math.min(window.innerWidth - 320, Math.round(window.innerWidth * 0.72)));
+    const width = Math.round(Math.min(maxRail, Math.max(minRail, window.innerWidth - e.clientX)));
+    rootStyle.setProperty(reading ? "--rail-read-width" : "--rail-width", `${width}px`);
+  });
+  const finish = (e) => {
+    if (!active) return;
+    active = false;
+    handle.classList.remove("dragging");
+    document.body.classList.remove("resizing");
+    if (e && handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+    const reading = document.body.classList.contains("reading");
+    const val = parseInt(rootStyle.getPropertyValue(reading ? "--rail-read-width" : "--rail-width"), 10);
+    if (Number.isFinite(val)) {
+      localStorage.setItem(reading ? "workdeck.railReadWidth" : "workdeck.railWidth", String(val));
+    }
+  };
+  handle.addEventListener("pointerup", finish);
+  handle.addEventListener("pointercancel", finish);
+  handle.addEventListener("dblclick", () => {
+    const reading = document.body.classList.contains("reading");
+    rootStyle.removeProperty(reading ? "--rail-read-width" : "--rail-width");
+    localStorage.removeItem(reading ? "workdeck.railReadWidth" : "workdeck.railWidth");
+    toast("已恢复默认分栏宽度");
+  });
+}
 async function boot() {
   try {
     if (!nativePanel) {
+      initRailResizer();
       [catalog, skillStates] = await Promise.all([api("catalog"), api("skills.status")]);
       await refresh(true);
       checkSyncStatus();

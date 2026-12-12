@@ -280,6 +280,55 @@ struct SourceColumn: View {
       }.listStyle(.sidebar).scrollContentBackground(.hidden).frame(maxHeight: .infinity)
 
       Divider()
+      if model.syncing || !model.syncDetail.isEmpty || !model.syncError.isEmpty {
+        VStack(alignment: .leading, spacing: 4) {
+          if model.syncing {
+            ProgressView(value: model.syncProgress, total: 1.0)
+              .progressViewStyle(.linear)
+              .controlSize(.small)
+            Text(model.syncStep.isEmpty ? "正在同步…" : model.syncStep)
+              .font(.caption2)
+              .foregroundStyle(adaptivePine)
+              .lineLimit(2)
+          } else if !model.syncError.isEmpty {
+            HStack(alignment: .top, spacing: 4) {
+              Text("同步失败：" + model.syncError)
+                .font(.caption2)
+                .foregroundStyle(.red)
+                .lineLimit(2)
+              Spacer(minLength: 2)
+              Button {
+                model.syncError = ""
+              } label: {
+                Image(systemName: "xmark")
+                  .font(.system(size: 9, weight: .semibold))
+                  .foregroundStyle(.secondary)
+              }
+              .buttonStyle(.plain)
+            }
+          } else if !model.syncDetail.isEmpty {
+            HStack(alignment: .top, spacing: 4) {
+              Text(model.syncDetail)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+              Spacer(minLength: 2)
+              Button {
+                model.syncDetail = ""
+              } label: {
+                Image(systemName: "xmark")
+                  .font(.system(size: 9, weight: .semibold))
+                  .foregroundStyle(.tertiary)
+              }
+              .buttonStyle(.plain)
+            }
+          }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(0.025))
+        Divider()
+      }
       HStack(spacing: 4) {
         if model.syncAvailable {
           Button {
@@ -288,10 +337,10 @@ struct SourceColumn: View {
             HStack(spacing: 5) {
               Image(systemName: "arrow.triangle.2.circlepath")
                 .font(.system(size: 12))
-              Text(model.syncing ? "同步中…" : "同步")
+              Text(model.syncing ? "同步中…" : (model.syncError.isEmpty ? "同步" : "重试同步"))
                 .font(.caption)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(model.syncError.isEmpty ? .secondary : .red)
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .background(

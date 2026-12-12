@@ -210,6 +210,7 @@ final class TrayCell: NSTableCellView {
   }
   private let title = NSTextField(labelWithString: "")
   private let subtitle = NSTextField(labelWithString: "")
+  private let freshBadge = NSTextField(labelWithString: "")
   private let priorityBadge = NSTextField(labelWithString: "")
   private let mark = NSImageView()
   private let group: Bool
@@ -222,14 +223,16 @@ final class TrayCell: NSTableCellView {
     title.textColor = group ? .secondaryLabelColor : .labelColor
     subtitle.font = .systemFont(ofSize: 11)
     subtitle.textColor = .secondaryLabelColor
-    priorityBadge.font = .systemFont(ofSize: 10, weight: .semibold)
-    priorityBadge.alignment = .center
-    priorityBadge.wantsLayer = true
-    priorityBadge.layer?.cornerRadius = 4
-    priorityBadge.layer?.masksToBounds = true
-    priorityBadge.setContentHuggingPriority(.required, for: .horizontal)
-    priorityBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
-    priorityBadge.isHidden = true
+    for badge in [freshBadge, priorityBadge] {
+      badge.font = .systemFont(ofSize: 10, weight: .semibold)
+      badge.alignment = .center
+      badge.wantsLayer = true
+      badge.layer?.cornerRadius = 4
+      badge.layer?.masksToBounds = true
+      badge.setContentHuggingPriority(.required, for: .horizontal)
+      badge.setContentCompressionResistancePriority(.required, for: .horizontal)
+      badge.isHidden = true
+    }
     let labels = NSStackView(views: group ? [title] : [title, subtitle])
     labels.orientation = .vertical
     labels.alignment = .leading
@@ -240,9 +243,9 @@ final class TrayCell: NSTableCellView {
     check.imagePosition = .imageOnly
     check.target = self
     check.action = #selector(didToggle)
-    let line = NSStackView(views: group ? [labels] : [mark, check, labels, priorityBadge])
+    let line = NSStackView(views: group ? [labels] : [mark, check, labels, freshBadge, priorityBadge])
     line.orientation = .horizontal
-    line.spacing = 9
+    line.spacing = 8
     line.alignment = .centerY
     line.translatesAutoresizingMaskIntoConstraints = false
     addSubview(line)
@@ -255,6 +258,8 @@ final class TrayCell: NSTableCellView {
       mark.widthAnchor.constraint(equalToConstant: 19).isActive = true
       check.widthAnchor.constraint(equalToConstant: 19).isActive = true
       check.heightAnchor.constraint(equalToConstant: 19).isActive = true
+      freshBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 20).isActive = true
+      freshBadge.heightAnchor.constraint(equalToConstant: 16).isActive = true
       priorityBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
       priorityBadge.heightAnchor.constraint(equalToConstant: 16).isActive = true
     }
@@ -263,6 +268,7 @@ final class TrayCell: NSTableCellView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   private var rowState = ""
   private var rowPriority: String?
+  private var rowFreshLevel = 0
   override var backgroundStyle: NSView.BackgroundStyle {
     didSet { refreshAppearance() }
   }
@@ -286,6 +292,22 @@ final class TrayCell: NSTableCellView {
             ? .systemPurple
             : rowState == "completed" || rowState == "done" ? .systemGreen : .secondaryLabelColor
     }
+    if rowFreshLevel > 0 {
+      freshBadge.stringValue = " 新 "
+      if emphasized {
+        freshBadge.textColor = .white
+        freshBadge.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+      } else if rowFreshLevel >= 2 {
+        freshBadge.textColor = .systemOrange
+        freshBadge.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.15).cgColor
+      } else {
+        freshBadge.textColor = .systemTeal
+        freshBadge.layer?.backgroundColor = NSColor.systemTeal.withAlphaComponent(0.14).cgColor
+      }
+      freshBadge.isHidden = false
+    } else {
+      freshBadge.isHidden = true
+    }
     if let prio = rowPriority, ["P0", "P1"].contains(prio) {
       priorityBadge.stringValue = " " + prio + " "
       if emphasized {
@@ -307,6 +329,7 @@ final class TrayCell: NSTableCellView {
     subtitle.isHidden = row.subtitle.isEmpty
     rowState = row.state
     rowPriority = row.priority
+    rowFreshLevel = row.freshLevel
     if !group {
       let isTodoCheck = row.id.hasPrefix("TODO-") && row.state != "canceled"
       mark.isHidden = isTodoCheck

@@ -19,5 +19,7 @@
 
 - [`github-backed-workspace.md`](./github-backed-workspace.md)：GitHub 驱动工作区、自动同步与多端闭环方案（Phase 1–3 已合入 `develop`）。
 - [`cross-device-remote-collab-plan.md`](./cross-device-remote-collab-plan.md)：`.workdeck` 跨设备同步与远程协作（多 Mac / 手机 / 云端 Agent / 协作者）权衡设计与 Phase 0–3 分阶段落地计划。
+- [`read-first-dashboard-design.md`](./read-first-dashboard-design.md)：只读优先「全局大盘」与新接入动态流设计方案。
+- [`desktop-web-parity.md`](./desktop-web-parity.md)：macOS 桌面端（SwiftUI）与网页端（Web UI）代码统一与混合分层架构方案。
 - [`product-roadmap-v2.md`](./product-roadmap-v2.md)：V2 演进方案——10 秒验收闭环、多 Agent MCP 底座与 UI/架构/性能深度审计（Phase A、Go 分层重构与 Phase B 已合入 `develop`）。
 - [`architecture-v3.md`](./architecture-v3.md)：V3 演进方案——`WorkDeck Bot`（可自定义）多引擎 ACP 底座、三概念边界、精简需求单与 Workflow 流水线、远程 GitHub Issue 单向协作。
