@@ -555,10 +555,29 @@ struct WorkspaceSettings: View {
         if model.syncAvailable {
           Button(model.syncing ? "正在同步…" : "立即同步工作区") { model.syncAuto() }
             .disabled(model.syncing)
+        } else {
+          Button(model.syncing ? "正在开启…" : "原地开启同步") { model.initSync() }
+            .disabled(model.syncing)
         }
       }
       if !model.syncAvailable {
-        Text("提示：将 .workdeck 初始化为独立 Git 仓库后，侧栏将自动显示「同步工作区」按钮。")
+        Text("点击「原地开启同步」会非破坏性地补齐 Git 与校验钩子，不影响任何已有记录。")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Divider()
+      VStack(alignment: .leading, spacing: 8) {
+        Text("AI 接入与演示示例").font(.headline)
+        HStack {
+          Button("复制 AI 接入指令") { model.copyAIOnboardingPrompt() }
+          if model.hasExampleRecords {
+            Button("一键清空演示示例") { model.clearExamples() }
+              .disabled(model.busy)
+          } else {
+            Button("载入演示示例") { model.seedExamples() }
+              .disabled(model.busy)
+          }
+        }
+        Text("复制接入指令给你的 AI 助手，即可自动配置 MCP/Skill 与同步；示例数据可随时一键清空，不影响真实记录。")
           .font(.caption).foregroundStyle(.secondary)
       }
       Divider()

@@ -49,7 +49,8 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck verify TASK --actor human [--assignee NAME]            (发起独立验收任务，兼容旧命令: delegate)
 
 [工作区与服务]
-  workdeck init | catalog.scan | export|import --path workspace.zip | sync [status|pull|push|auto]
+  workdeck init | catalog.scan | export|import --path workspace.zip | sync [init|status|pull|push|auto]
+  workdeck examples.seed | examples.clear                        (载入或一键清空演示示例数据)
   workdeck workspace.paths | workspace.use --path 工作区根目录
   workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
   workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]

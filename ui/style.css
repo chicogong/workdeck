@@ -2045,9 +2045,56 @@ summary {
 .sync-detail.is-error {
   color: #b53232;
 }
+.sync-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.guide-card {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+}
+.example-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  margin: 0 0 14px;
+  border: 1px solid #d5e6de;
+  border-radius: 10px;
+  background: #f3faf6;
+}
+.example-banner.is-empty {
+  border-color: var(--line);
+  background: var(--card);
+}
+.example-banner strong {
+  display: block;
+  font-size: 13px;
+  color: var(--tint);
+}
+.example-banner.is-empty strong {
+  color: var(--ink);
+}
+.example-banner small {
+  display: block;
+  margin-top: 2px;
+}
 @media (prefers-color-scheme: dark) {
   .sync-detail.is-error {
     color: #f49b94;
+  }
+  .example-banner {
+    background: #1d2d26;
+    border-color: #324c40;
+  }
+  .example-banner.is-empty {
+    background: var(--card);
+    border-color: var(--line);
   }
 }
 @media (max-width: 820px) {

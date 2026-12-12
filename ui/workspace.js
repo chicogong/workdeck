@@ -95,11 +95,13 @@ function renderOverview() {
         : "";
   const syncBlock =
     syncState?.available === false
-      ? `<div class="sync-card"><div class="sync-head"><span>Git 远端同步</span><small>未配置远端</small></div></div>`
+      ? `<div class="sync-card"><div class="sync-head"><span>当前仅本机保存</span>${btn("原地开启同步", "syncinit", "", "secondary small")}</div><div class="sync-detail">可随时升级为独立 Git 同步目录，只补不盖，绝不影响已有记录。</div><div class="sync-actions">${btn("复制给 AI 帮我配", "copyai", "", "text-btn")}<a class="text-btn" href="https://github.com/chicogong/workdeck-workspace-template" target="_blank" rel="noreferrer noopener">工作区模板 ↗</a></div></div>`
       : `<div class="sync-card"><div class="sync-head"><span>${esc(syncState?.label || "Git 远端同步")}</span>${syncBtn}</div>${syncProgressHtml}</div>`;
+  const quickGuide = `<div class="guide-card"><div class="sync-actions">${btn("使用指南", "userguide", "", "secondary small")}${btn("复制 AI 接入指令", "copyai", "", "text-btn")}</div></div>`;
   $("#overview").innerHTML =
     `<div class="lead-card"><div class="person-title"><span class="avatar-wrap">${avatar("主", true)}<i class="status-dot online" aria-hidden="true"></i></span><div><h3>WorkDeck Bot</h3><small>工作区指挥官 · 在线</small></div>${btn("设置", "agent", "coordinator", "text-btn")}</div><button type="button" class="lead-button" data-act="chat" data-arg="coordinator">发起对话 ↗ <kbd class="kbd-pill">⌘J</kbd></button></div>` +
     region("工作区同步", syncBlock) +
+    region("上手与 AI 接入", quickGuide) +
     region(
       "执行团队",
       agentRows(),
@@ -245,8 +247,65 @@ function todoRow(r) {
   }
   return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${freshBadge(r)}${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, completedActor(r) ? "✓ " + completedActor(r) : r.owner || r.assignee, relTime(r.updated || r.created)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
 }
+const EXAMPLE_ID_RE = /000000000000e00[1-8]$/;
+function hasExampleRecords() {
+  return records.some((r) => EXAMPLE_ID_RE.test(r.id));
+}
+function aiOnboardingText() {
+  return [
+    "当前使用 WorkDeck 管理任务、待办与协作进展，请你按项目里的 INSTALL_BY_AI.md 文档协助我完成接入：",
+    "1. 检查本地 workdeck CLI 是否可用；",
+    "2. 配置当前工作区的 MCP 或 Skill，让你可以直接读写待办、想法和任务；",
+    "3. 如果我要跨机或和伙伴同步，协助配置当前工作区的 Git 远端仓库；",
+    "4. 遇到需要我选择目录或是否建仓时，用白话向我确认即可，不要让我手动敲终端命令。",
+  ].join("\n");
+}
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  toast(okMsg);
+}
+function showUserGuide() {
+  current = "";
+  const hasEx = hasExampleRecords();
+  openDetail(
+    modalHead("WorkDeck 使用指南", "一页纸上手") +
+      `<div class="guide">` +
+      `<h3>1. 只需要记住两个概念</h3>` +
+      `<p><strong>WorkDeck（工具）</strong>：装在你电脑上的控制台，用来随时记下待办、观测 AI 进度与验收交付，本身不存私人数据。</p>` +
+      `<p><strong>工作区（文件夹）</strong>：存放你所有待办、想法和任务记录的目录。一个人配 AI 或多人配 AI 都用同一套工作区；需要跨机或协作时，把它绑到一个 Git 仓库即可同步。</p>` +
+      `<h3>2. 日常 4 步用法</h3>` +
+      `<p>① 在「工作台」随手记下想法或待办；</p>` +
+      `<p>② 让你的 AI 助手（Cursor / Claude Code / Codex / Gemini 等）领取并执行；</p>` +
+      `<p>③ 平时只看「大盘」，通过 <strong>新</strong> 标记和进度条掌握全局动态；</p>` +
+      `<p>④ 需要人工拍板或最后一步验收时，在「待确认」一键通过或退回。</p>` +
+      `<h3>3. 零命令行接入你的 AI</h3>` +
+      `<p>不用记任何终端命令。点击下方按钮复制接入说明，粘贴到你常用的 AI 对话框里，AI 会自动帮你检查环境并接好工作区。</p>` +
+      `<div class="actions">${btn("一键复制 AI 接入指令", "copyai", "", "primary")}<a class="secondary" href="https://github.com/chicogong/workdeck-workspace-template" target="_blank" rel="noreferrer noopener">查看工作区模板 ↗</a></div>` +
+      `<h3>4. 演示示例数据</h3>` +
+      `<p>${hasEx ? "当前工作区包含「星云笔记」演示示例，熟悉界面后可随时一键清空，绝不会影响你的真实记录。" : "如果你想先体验带进度、运行中 Agent 与验收卡片的大盘效果，可以随时载入一组演示示例，之后一键清空。"}</p>` +
+      `<div class="actions">${hasEx ? btn("一键清空演示示例", "clearExamples", "", "secondary") : btn("载入演示示例（星云笔记）", "seedExamples", "", "secondary")}</div>` +
+      `</div>`,
+  );
+}
 function missionBoard() {
   const allWork = records.filter((r) => /^(TODO|TASK|IDEA)-/.test(r.id));
+  const hasExamples = hasExampleRecords();
+  const exampleBanner = hasExamples
+    ? `<div class="example-banner"><div class="grow"><strong>当前包含演示示例（星云笔记）</strong><small>熟悉大盘与验收流程后可随时清空，绝不会影响你的真实记录。</small></div>${btn("一键清空示例", "clearExamples", "", "secondary small")}</div>`
+    : allWork.length === 0
+      ? `<div class="example-banner is-empty"><div class="grow"><strong>当前工作区为空</strong><small>可以先载入一组演示示例（星云笔记）熟悉大盘、进度条与验收卡片，随时一键清空。</small></div>${btn("载入演示示例", "seedExamples", "", "primary small")}</div>`
+      : "";
   const doingTasks = tasks().filter((r) => r.state === "doing");
   const waitingTasks = decisionRecords();
   const pendingSugs = records.filter((r) => r.id.startsWith("IDEA-") && r.state === "inbox" && r.kind === "suggestion" && (r.suggestion_state || "pending") === "pending");
@@ -347,6 +406,7 @@ function missionBoard() {
       deliveryWeek(),
       "只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收",
     ) +
+    exampleBanner +
     kpis +
     region("刚接入动态", freshFeed, `<small>按创建时间倒序 · 最近 ${recentItems.length} 项</small>`) +
     region("待我最后一步验收 / 拍板", humanQueue, `<small>${needHumanCount} 项需关注</small>`) +
@@ -814,6 +874,40 @@ async function deskAction(a, arg) {
       showSkills();
       toast("已安装到当前工作区");
       return true;
+    case "userguide":
+      showUserGuide();
+      return true;
+    case "copyai":
+      await copyText(aiOnboardingText(), "已复制 AI 接入指令，粘贴给你的 AI 即可");
+      return true;
+    case "seedExamples": {
+      const res = await api("examples.seed");
+      await refresh(true);
+      if (!detail.hidden && sideView?.a === "userguide") showUserGuide();
+      toast(res?.message || "已载入演示示例（星云笔记）");
+      return true;
+    }
+    case "clearExamples": {
+      const res = await api("examples.clear");
+      await refresh(true);
+      if (!detail.hidden && sideView?.a === "userguide") showUserGuide();
+      toast(res?.message || "已清空演示示例，真实记录完好无损");
+      return true;
+    }
+    case "syncinit": {
+      const res = await api("sync", { state: "init" });
+      await checkSyncStatus();
+      syncProgress = {
+        running: false,
+        step: "",
+        percent: 100,
+        detail: "已初始化本地同步结构与校验钩子，绑定远端后即可一键同步",
+        error: "",
+      };
+      renderOverview();
+      toast(res?.message || "已原地开启同步结构，不影响任何已有记录");
+      return true;
+    }
     case "sync": {
       if (syncProgress.running) return true;
       syncProgress = {

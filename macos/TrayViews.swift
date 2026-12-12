@@ -353,16 +353,33 @@ struct SourceColumn: View {
           .help("一键同步 Git 工作区")
           .accessibilityLabel("同步工作区")
         } else {
-          HStack(spacing: 5) {
-            Image(systemName: "folder")
-              .font(.system(size: 11))
-            Text(model.root.lastPathComponent)
-              .font(.caption)
-              .lineLimit(1)
+          Button {
+            model.initSync()
+          } label: {
+            HStack(spacing: 5) {
+              Image(systemName: "arrow.triangle.2.circlepath.circle")
+                .font(.system(size: 12))
+              Text(model.syncing ? "开启中…" : "开启同步")
+                .font(.caption)
+                .lineLimit(1)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+              RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+            )
           }
-          .foregroundStyle(.tertiary)
+          .buttonStyle(.plain)
+          .disabled(model.syncing)
+          .help("原地开启 Git 同步结构（只补不盖，不丢已有记录）")
+          .accessibilityLabel("原地开启同步")
         }
         Spacer(minLength: 4)
+        FooterIconButton(symbol: "sparkles.rectangle.stack", help: "复制 AI 接入指令") {
+          model.copyAIOnboardingPrompt()
+        }
         FooterIconButton(symbol: "globe", help: "在浏览器中打开") {
           NSWorkspace.shared.open(model.api.endpoint)
         }

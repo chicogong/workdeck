@@ -155,7 +155,7 @@ func gitSync(dir, mode string) (any, error) {
 	case "auto":
 		return gitSyncAuto(dir, git)
 	default:
-		return nil, errors.New("sync 支持 status、pull、push 或 auto")
+		return nil, errors.New("sync 支持 init、status、pull、push 或 auto")
 	}
 }
 

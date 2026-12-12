@@ -14,6 +14,14 @@
 
 *图中「潮汐手记」、Atlas 和 Finch 均为临时工作区中的虚构示例。*
 
+## 零门槛上手：让你的 AI 帮你装好
+
+不想手动折腾 `git clone`、目录初始化或 MCP 配置？把本仓库的 [`INSTALL_BY_AI.md`](INSTALL_BY_AI.md) 交给 **Cursor / Claude Code / Codex / Gemini / OpenCode**，直接发送：
+
+> 帮我按照 WorkDeck 仓库里的 `INSTALL_BY_AI.md` 在本机安装并配置 WorkDeck：全程由你执行，先用大白话问我是仅本机使用还是多端/团队共享、是否放入演示示例数据，然后建好工作区并打开界面。
+
+面向普通用户的 1 页纸使用指南见 [`docs/guide.md`](docs/guide.md)。
+
 ## 为什么做 WorkDeck
 
 对话适合讨论，代码仓库适合保存实现。但跨几个工具推进同一个产品时，一条语音想法、某次领取和最后一份体验说明往往散在三个地方。隔天回来，最费时间的是重新找出当时决定了什么，还差谁确认。

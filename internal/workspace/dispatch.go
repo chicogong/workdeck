@@ -8,7 +8,14 @@ func Dispatch(dir, root string, in Input) (any, error) {
 	l := Location{Root: root, Data: dir}
 	switch in.Action {
 	case "sync":
+		if in.State == "init" {
+			return syncInit(dir)
+		}
 		return withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, in.State) })
+	case "examples.seed":
+		return withStore(dir, func(s *Store) (any, error) { return s.seedExamples() })
+	case "examples.clear":
+		return withStore(dir, func(s *Store) (any, error) { return s.clearExamples() })
 	case "workflow":
 		return workdeck.AgentWorkflow, nil
 	case "skills.show":

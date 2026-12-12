@@ -697,12 +697,74 @@ struct AgentInfo: Identifiable {
     await refresh()
     await checkSyncAvailability()
   }
+  var hasExampleRecords: Bool {
+    records.contains { $0.id.contains("000000000000e00") }
+  }
   func checkSyncAvailability() async {
     do {
       _ = try await api.request("sync", ["state": "status"])
       syncAvailable = true
     } catch {
       syncAvailable = false
+    }
+  }
+  func initSync() {
+    guard !syncing else { return }
+    syncing = true
+    syncError = ""
+    syncStep = "正在初始化同步结构…"
+    syncProgress = 0.5
+    Task {
+      defer { syncing = false }
+      do {
+        _ = try await api.request("sync", ["state": "init"])
+        await checkSyncAvailability()
+        syncProgress = 1.0
+        syncStep = ""
+        syncDetail = "已初始化同步结构与校验钩子，绑定远端后即可一键同步"
+        notify("已原地开启同步结构，不影响任何已有记录")
+      } catch {
+        syncProgress = 0
+        syncStep = ""
+        syncError = error.localizedDescription
+        notify(error.localizedDescription)
+      }
+    }
+  }
+  func copyAIOnboardingPrompt() {
+    let text = [
+      "当前使用 WorkDeck 管理任务、待办与协作进展（工作区目录：\(directory.path)），请你按项目内的 INSTALL_BY_AI.md 文档协助我完成接入：",
+      "1. 检查本地 workdeck CLI 是否可用；",
+      "2. 配置当前工作区的 MCP 或 Skill，让你可以直接读写待办、想法和任务；",
+      "3. 如需跨机或多人同步，协助配置当前工作区的 Git 远端仓库；",
+      "4. 涉及路径选择或新建仓库时用白话向我确认即可，不要让我手动敲终端命令。",
+    ].joined(separator: "\n")
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    notify("已复制 AI 接入指令，粘贴给你的 AI 即可")
+  }
+  func seedExamples() {
+    guard !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        _ = try await api.request("examples.seed")
+        await refresh()
+        notify("已载入演示示例（星云笔记）")
+      } catch { notify(error.localizedDescription) }
+    }
+  }
+  func clearExamples() {
+    guard !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        _ = try await api.request("examples.clear")
+        await refresh()
+        notify("已清空演示示例，真实记录完好无损")
+      } catch { notify(error.localizedDescription) }
     }
   }
   func syncAuto() {
