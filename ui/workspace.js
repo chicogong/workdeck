@@ -400,10 +400,13 @@ function missionBoard() {
         .join("")
     : quiet("暂无活跃 Agent 记录");
 
+  const exampleToggle = hasExamples
+    ? btn("清空示例", "clearExamples", "", "secondary small")
+    : btn("体验示例", "seedExamples", "", "secondary small");
   return (
     heading(
       "全局大盘",
-      deliveryWeek(),
+      `<div class="head-buttons">${deliveryWeek()}${btn("使用指南", "userguide", "", "secondary small")}${exampleToggle}</div>`,
       "只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收",
     ) +
     exampleBanner +

@@ -200,6 +200,7 @@ struct SourceColumn: View {
   @ObservedObject var model: WorkspaceModel
   private func areaSymbol(_ area: DeskArea) -> String {
     switch area {
+    case .board: return "gauge.with.dots.needle.67percent"
     case .tray: return "tray.full"
     case .products: return "square.stack.3d.up"
     default: return "folder"
@@ -363,6 +364,13 @@ struct SourceColumn: View {
         .accessibilityLabel("原地开启同步")
       }
       Spacer(minLength: 4)
+      FooterIconButton(
+        symbol: "book.closed",
+        help: "使用指南与 AI 接入",
+        active: model.area == .settings && model.selected == "guide"
+      ) {
+        model.openGuide()
+      }
       FooterIconButton(symbol: "sparkles.rectangle.stack", help: "复制 AI 接入指令") {
         model.copyAIOnboardingPrompt()
       }
@@ -372,7 +380,7 @@ struct SourceColumn: View {
       FooterIconButton(
         symbol: "gearshape",
         help: "工作区设置",
-        active: model.area == .settings
+        active: model.area == .settings && model.selected != "guide"
       ) {
         model.navigate(.settings)
       }
@@ -440,10 +448,32 @@ struct TrayColumn: View {
             Image(systemName: "bubble.left.and.bubble.right")
           }
           .buttonStyle(.borderless).help("Agent 对话").accessibilityLabel("Agent 对话")
+        } else if model.area == .board {
+          if model.selected != nil {
+            Button {
+              model.select(nil)
+            } label: {
+              Label("总览", systemImage: "gauge.with.dots.needle.67percent")
+                .font(.caption)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("返回全局大盘总览")
+          }
+          Menu {
+            Button("使用指南与 AI 接入") { model.openGuide() }
+            if model.hasExampleRecords {
+              Button("一键清空演示示例") { model.clearExamples() }
+            } else {
+              Button("载入演示示例（星云笔记）") { model.seedExamples() }
+            }
+          } label: {
+            Image(systemName: "ellipsis.circle")
+          }.menuStyle(.borderlessButton).fixedSize().help("大盘选项").accessibilityLabel("大盘选项")
         } else if model.area != .settings {
           Menu {
             switch model.area {
-            case .agent, .settings: EmptyView()
+            case .agent, .settings, .board: EmptyView()
             case .tray:
               Button("新建 Agent 任务") { model.panel("newtask") }
             case .products: Button("新建产品档案") { model.panel("newproduct") }

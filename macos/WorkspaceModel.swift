@@ -254,10 +254,11 @@ enum WorkflowStage: String, CaseIterable, Identifiable {
   }
 }
 enum DeskArea: String {
-  static let workspaceAreas: [Self] = [.tray, .products, .library]
+  static let workspaceAreas: [Self] = [.board, .tray, .products, .library]
   case agent = "协作"
   case settings = "工作区设置"
-  case tray = "工作托盘"
+  case board = "大盘"
+  case tray = "工作台"
   case products = "产品"
   case library = "资料库"
 }
@@ -303,7 +304,7 @@ struct AgentInfo: Identifiable {
     didSet { catalogVersion += 1 }
   }
   @Published var skills: [SkillInfo] = []
-  @Published var area: DeskArea = .tray
+  @Published var area: DeskArea = .board
   @Published var selected: String?
   @Published var route: PanelRoute?
   @Published var search = ""
@@ -514,9 +515,20 @@ struct AgentInfo: Identifiable {
       result.append(contentsOf: visible)
     }
     switch area {
+    case .board:
+      let recent = records
+        .filter { ($0.isTodo || $0.isTask || $0.isIdea) && $0.state != "canceled" }
+        .sorted { $0.created > $1.created }
+        .prefix(24)
+        .map(workRow)
+      group("recent", "刚接入动态", Array(recent), always: true)
     case .settings:
       return [
-        TrayRow(id: "paths", title: "目录位置", subtitle: root.path, symbol: "folder"),
+        TrayRow(
+          id: "guide", title: "使用指南与 AI 接入", subtitle: "2 概念 · 4 步用法 · 一键复制给 AI",
+          symbol: "book.closed"
+        ),
+        TrayRow(id: "paths", title: "目录与同步", subtitle: root.path, symbol: "folder"),
         TrayRow(
           id: "skills", title: "Skill 与工作流程", subtitle: "角色说明与安装状态", symbol: "puzzlepiece.extension"
         ),
@@ -643,11 +655,21 @@ struct AgentInfo: Identifiable {
     selected = nil
     chooseFirst()
   }
+  func jumpToStage(_ stage: WorkflowStage) {
+    workflowStage = stage
+    navigate(.tray)
+  }
+  func openGuide() {
+    area = .settings
+    search = ""
+    route = nil
+    selected = "guide"
+  }
   func chooseFirst() {
-    if area == .agent && selected == nil { return }
+    if (area == .agent || area == .board) && selected == nil { return }
     let all = rows().filter { !$0.section }
     if !all.contains(where: { $0.id == selected }), selected != all.first?.id {
-      selected = area == .agent ? nil : all.first?.id
+      selected = (area == .agent || area == .board) ? nil : all.first?.id
     }
   }
   func reveal(_ record: WorkRecord) {

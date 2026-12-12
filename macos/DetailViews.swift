@@ -18,7 +18,13 @@ struct DetailColumn: View {
         EmbeddedPanel(model: model, route: route).id(route)
       } else if let key = model.selected {
         if model.area == .settings {
-          if key == "skills" { SkillDetail(model: model) } else { WorkspaceSettings(model: model) }
+          if key == "guide" {
+            UserGuideView(model: model)
+          } else if key == "skills" {
+            SkillDetail(model: model)
+          } else {
+            WorkspaceSettings(model: model)
+          }
         } else if let r = model.records.first(where: { $0.id == key }) {
           RecordDetail(model: model, r: r).id(key)
         } else if let p = model.products.first(where: { "product:" + $0.name == key }) {
@@ -37,6 +43,8 @@ struct DetailColumn: View {
         } else {
           empty
         }
+      } else if model.area == .board {
+        BoardOverview(model: model)
       } else if model.area == .agent {
         if model.agentName == "coordinator" {
           CoordinatorChatView(chat: model.coordinator, model: model)
@@ -52,7 +60,7 @@ struct DetailColumn: View {
   var empty: some View {
     VStack(spacing: 12) {
       Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 74, height: 74)
-      Text(model.search.isEmpty ? (model.area == .tray ? "工作托盘已清空" : "选择一项查看") : "没有匹配的事项").font(
+      Text(model.search.isEmpty ? (model.area == .tray ? "工作台已清空" : "选择一项查看") : "没有匹配的事项").font(
         .title3.weight(.semibold))
       if model.area == .tray && model.search.isEmpty { Button("记下想法") { model.captureFocus += 1 } }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -584,7 +592,7 @@ struct WorkspaceSettings: View {
       VStack(alignment: .leading, spacing: 6) {
         Text("双节奏提醒").font(.headline)
         Toggle("任务阻塞、需拍板或待方案评审时发送即时 macOS 通知", isOn: $model.notifyEnabled)
-        Text("常规待验收交付会静默累计在 Dock 图标角标与工作托盘徽章中，方便你随时批量验收，不打断思路。")
+        Text("常规待验收交付会静默累计在 Dock 图标角标与工作台徽章中，方便你随时批量验收，不打断思路。")
           .font(.caption).foregroundStyle(.secondary)
       }
       Divider()

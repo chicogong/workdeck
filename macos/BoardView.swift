@@ -1,0 +1,492 @@
+import AppKit
+import SwiftUI
+
+private struct BoardKpiCard: View {
+  let title: String
+  let value: Int
+  let detail: String
+  let accent: Color
+  var liveDot: Bool = false
+  let action: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action: action) {
+      VStack(alignment: .leading, spacing: 5) {
+        HStack(spacing: 6) {
+          if liveDot {
+            Circle()
+              .fill(Color.green)
+              .frame(width: 7, height: 7)
+          }
+          Text(title)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Color.secondary)
+        }
+        Text(String(value))
+          .font(.system(size: 26, weight: .semibold, design: .rounded))
+          .foregroundStyle(accent)
+        Text(detail)
+          .font(.caption2)
+          .foregroundStyle(Color.secondary)
+          .lineLimit(1)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(13)
+      .background(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(Color(nsColor: .controlBackgroundColor))
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(
+            hovering ? adaptivePine.opacity(0.6) : Color.primary.opacity(0.08),
+            lineWidth: 1
+          )
+      )
+    }
+    .buttonStyle(.plain)
+    .onHover { hovering = $0 }
+  }
+}
+
+private struct ProductProgressStat: Identifiable {
+  let id: String
+  let name: String
+  let total: Int
+  let done: Int
+  let fresh: Int
+  var open: Int { max(0, total - done) }
+  var ratio: Double { total > 0 ? Double(done) / Double(total) : 0 }
+  var percent: Int { Int((ratio * 100).rounded()) }
+}
+
+struct BoardOverview: View {
+  @ObservedObject var model: WorkspaceModel
+
+  private var allWork: [WorkRecord] {
+    model.records.filter { $0.isTodo || $0.isTask || $0.isIdea }
+  }
+  private var doingTasks: [WorkRecord] {
+    model.records.filter { $0.isTask && $0.state == "doing" }
+  }
+  private var waitingTasks: [WorkRecord] {
+    model.records
+      .filter { $0.isTask && ($0.isUrgentDecision || ["verify", "review"].contains($0.state)) }
+      .sorted { a, b in
+        if a.isUrgentDecision != b.isUrgentDecision { return a.isUrgentDecision }
+        return (a.priority ?? "P2") < (b.priority ?? "P2")
+      }
+  }
+  private var pendingSuggestions: [WorkRecord] {
+    model.records.filter {
+      $0.isSuggestion && $0.state == "inbox" && ($0.suggestionState ?? "pending") == "pending"
+    }
+  }
+  private var p01TodoCount: Int {
+    model.openTodos.filter { ["P0", "P1"].contains($0.parsedMeta.priority ?? "") }.count
+  }
+  private var fresh24Count: Int {
+    allWork.filter {
+      !["done", "completed", "canceled"].contains($0.state) && workFreshLevel($0.created) > 0
+    }.count
+  }
+  private var activeAgentCount: Int {
+    model.agents.filter { !$0.active.isEmpty }.count
+  }
+  private var productStats: [ProductProgressStat] {
+    var map: [String: (total: Int, done: Int, fresh: Int)] = [:]
+    for r in allWork where r.state != "canceled" {
+      let name = (r.parsedMeta.product ?? r.product ?? "未归类").trimmingCharacters(in: .whitespaces)
+      let key = name.isEmpty ? "未归类" : name
+      var cur = map[key] ?? (0, 0, 0)
+      cur.total += 1
+      let isDone = ["done", "completed"].contains(r.state)
+      if isDone { cur.done += 1 }
+      if !isDone && workFreshLevel(r.created) > 0 { cur.fresh += 1 }
+      map[key] = cur
+    }
+    return map.map { key, v in
+      ProductProgressStat(id: key, name: key, total: v.total, done: v.done, fresh: v.fresh)
+    }
+    .sorted { a, b in
+      if a.open != b.open { return a.open > b.open }
+      return a.total > b.total
+    }
+    .prefix(8)
+    .map { $0 }
+  }
+
+  @ViewBuilder
+  private var exampleBanner: some View {
+    if model.hasExampleRecords {
+      HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("当前包含演示示例（星云笔记）")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(adaptivePine)
+          Text("熟悉大盘、进度条与验收流程后可随时清空，绝不会影响你的真实记录。")
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+        }
+        Spacer()
+        Button("一键清空示例") { model.clearExamples() }
+          .buttonStyle(.bordered)
+          .disabled(model.busy)
+      }
+      .padding(12)
+      .background(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(adaptivePine.opacity(0.08))
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(adaptivePine.opacity(0.28), lineWidth: 1)
+      )
+    } else if allWork.isEmpty {
+      HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("当前工作区为空")
+            .font(.subheadline.weight(.semibold))
+          Text("可以先载入一组「星云笔记」演示示例，立刻体验大盘、Agent 进度与验收卡片，随时一键清空。")
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+        }
+        Spacer()
+        Button("载入演示示例") { model.seedExamples() }
+          .buttonStyle(.borderedProminent)
+          .disabled(model.busy)
+      }
+      .padding(12)
+      .background(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(Color(nsColor: .controlBackgroundColor))
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+      )
+    }
+  }
+
+  private var kpiGrid: some View {
+    let needHuman = waitingTasks.count + pendingSuggestions.count
+    let columns = [GridItem(.adaptive(minimum: 150), spacing: 10)]
+    return LazyVGrid(columns: columns, spacing: 10) {
+      BoardKpiCard(
+        title: "运行中",
+        value: doingTasks.count,
+        detail: activeAgentCount > 0 ? "\(activeAgentCount) 个 Agent 正在推进" : "当前无进行中任务",
+        accent: doingTasks.isEmpty ? Color.primary : adaptivePine,
+        liveDot: !doingTasks.isEmpty
+      ) { model.jumpToStage(.active) }
+
+      BoardKpiCard(
+        title: "待我拍板 / 验收",
+        value: needHuman,
+        detail: needHuman > 0
+          ? "\(waitingTasks.count) 项任务 · \(pendingSuggestions.count) 条新建议"
+          : "全部已清空",
+        accent: needHuman > 0 ? Color.orange : Color.green
+      ) { model.jumpToStage(.confirm) }
+
+      BoardKpiCard(
+        title: "活跃待办",
+        value: model.openTodos.count,
+        detail: "其中 P0/P1 重点 \(p01TodoCount) 项",
+        accent: Color.primary
+      ) { model.jumpToStage(.todo) }
+
+      BoardKpiCard(
+        title: "24h 新接入",
+        value: fresh24Count,
+        detail: fresh24Count > 0 ? "刚由 Agent 或本机写入" : "近 24 小时暂无新增",
+        accent: fresh24Count > 0 ? adaptivePine : Color.primary
+      ) { model.jumpToStage(.inbox) }
+    }
+  }
+
+  private var humanQueueSection: some View {
+    let items = Array(waitingTasks.prefix(5)) + Array(pendingSuggestions.prefix(3))
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text("待我最后一步验收 / 拍板").font(.headline)
+        Spacer()
+        Text("\(waitingTasks.count + pendingSuggestions.count) 项需关注")
+          .font(.caption)
+          .foregroundStyle(Color.secondary)
+      }
+      if items.isEmpty {
+        HStack(spacing: 6) {
+          Image(systemName: "checkmark.circle.fill").foregroundStyle(adaptivePine)
+          Text("暂无需要人工拍板或验收的事项，安心观测即可")
+            .font(.callout)
+            .foregroundStyle(adaptivePine)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(adaptivePine.opacity(0.08))
+        )
+      } else {
+        VStack(spacing: 6) {
+          ForEach(items) { r in
+            Button {
+              model.reveal(r)
+            } label: {
+              HStack(spacing: 8) {
+                Circle()
+                  .fill(r.isUrgentDecision ? Color.red : Color.orange)
+                  .frame(width: 7, height: 7)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(r.parsedMeta.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                  Text(
+                    [r.stateName, r.parsedMeta.product, workRelativeTime(r.updated)]
+                      .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                  )
+                  .font(.caption)
+                  .foregroundStyle(Color.secondary)
+                  .lineLimit(1)
+                }
+                Spacer()
+                if let p = r.parsedMeta.priority {
+                  Text(p)
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.orange.opacity(0.16)))
+                    .foregroundStyle(Color.orange)
+                }
+                Image(systemName: "chevron.right")
+                  .font(.caption2)
+                  .foregroundStyle(Color.secondary)
+              }
+              .padding(.horizontal, 10)
+              .padding(.vertical, 8)
+              .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                  .fill(Color(nsColor: .controlBackgroundColor))
+              )
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+    }
+  }
+
+  private var agentPulseSection: some View {
+    let workers = Array(model.agents.filter { $0.id != "coordinator" }.prefix(6))
+    return VStack(alignment: .leading, spacing: 8) {
+      Text("Agent 运行态").font(.headline)
+      if workers.isEmpty {
+        Text("暂无活跃 Agent 记录，点左下角「复制 AI 接入指令」即可接入 Cursor / Codex / Claude Code。")
+          .font(.caption)
+          .foregroundStyle(Color.secondary)
+      } else {
+        VStack(spacing: 6) {
+          ForEach(workers) { a in
+            let busy = !a.active.isEmpty
+            let desc: String = {
+              if let first = a.active.first { return "正在执行 · " + first.title }
+              if let last = a.recent.first {
+                let act = eventNames[last.1.action] ?? last.1.action
+                let rel = workRelativeTime(last.1.at)
+                return [act, last.0.title, rel].filter { !$0.isEmpty }.joined(separator: " · ")
+              }
+              return "待命中"
+            }()
+            Button {
+              model.showAgent(a.id)
+            } label: {
+              HStack(spacing: 8) {
+                Circle()
+                  .fill(busy ? Color.purple : Color.secondary.opacity(0.4))
+                  .frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(a.id)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.primary)
+                  Text(desc)
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                    .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                  .font(.caption2)
+                  .foregroundStyle(Color.secondary)
+              }
+              .padding(.horizontal, 10)
+              .padding(.vertical, 7)
+              .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                  .fill(Color(nsColor: .controlBackgroundColor))
+              )
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+    }
+  }
+
+  private var productProgressSection: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("各产品进度").font(.headline)
+      if productStats.isEmpty {
+        Text("暂无产品进度数据")
+          .font(.caption)
+          .foregroundStyle(Color.secondary)
+      } else {
+        VStack(spacing: 10) {
+          ForEach(productStats) { stat in
+            VStack(alignment: .leading, spacing: 4) {
+              HStack(spacing: 6) {
+                Text(stat.name).font(.subheadline.weight(.medium))
+                if stat.fresh > 0 {
+                  Text("+\(stat.fresh)新")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(adaptivePine.opacity(0.14)))
+                    .foregroundStyle(adaptivePine)
+                }
+                Spacer()
+                Text("待推进 \(stat.open) · 已完成 \(stat.done)/\(stat.total) (\(stat.percent)%)")
+                  .font(.caption)
+                  .foregroundStyle(Color.secondary)
+              }
+              ProgressView(value: stat.ratio, total: 1.0)
+                .tint(adaptivePine)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 18) {
+        HStack(alignment: .top) {
+          VStack(alignment: .leading, spacing: 4) {
+            Label("全局观测大盘", systemImage: "gauge.with.dots.needle.67percent")
+              .font(.subheadline.weight(.medium))
+              .foregroundStyle(adaptivePine)
+            Text("全局大盘")
+              .font(.system(size: 26, weight: .semibold))
+            Text("只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收")
+              .font(.caption)
+              .foregroundStyle(Color.secondary)
+          }
+          Spacer()
+          VStack(alignment: .trailing, spacing: 6) {
+            Text("近 7 天完成 \(model.recentDeliveryCount)")
+              .font(.caption.weight(.medium))
+              .foregroundStyle(Color.secondary)
+            HStack(spacing: 6) {
+              Button("使用指南") { model.openGuide() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+              if model.hasExampleRecords {
+                Button("清空示例") { model.clearExamples() }
+                  .buttonStyle(.bordered)
+                  .controlSize(.small)
+                  .disabled(model.busy)
+              } else {
+                Button("体验示例") { model.seedExamples() }
+                  .buttonStyle(.bordered)
+                  .controlSize(.small)
+                  .disabled(model.busy)
+              }
+            }
+          }
+        }
+
+        exampleBanner
+        kpiGrid
+        humanQueueSection
+        Divider()
+        agentPulseSection
+        Divider()
+        productProgressSection
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(24)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+struct UserGuideView: View {
+  @ObservedObject var model: WorkspaceModel
+
+  var body: some View {
+    DetailPage(label: "一页纸上手", title: "WorkDeck 使用指南", icon: "book.closed") {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("1. 只需要记住两个概念").font(.headline)
+        Text("WorkDeck（工具）：装在你电脑上的协作控制台，用来随时记下待办、观测 AI 进度与验收交付，本身不存私人数据。")
+          .font(.callout)
+        Text("工作区（文件夹）：存放你所有待办、想法和任务记录的目录。一个人配 AI 或多人配 AI 都用同一套工作区；需要跨机或协作时，把它绑到一个 Git 仓库即可同步。")
+          .font(.callout)
+      }
+
+      Divider()
+
+      VStack(alignment: .leading, spacing: 6) {
+        Text("2. 日常 4 步用法").font(.headline)
+        Text("① 在「工作台」随手记下想法或待办；").font(.callout)
+        Text("② 让你的 AI 助手（Cursor / Claude Code / Codex / Gemini 等）领取并执行；").font(.callout)
+        Text("③ 平时只看「大盘」，通过「新」标记和进度条掌握全局动态；").font(.callout)
+        Text("④ 需要人工拍板或最后一步验收时，在「待确认」一键通过或退回。").font(.callout)
+      }
+
+      Divider()
+
+      VStack(alignment: .leading, spacing: 8) {
+        Text("3. 零命令行接入你的 AI").font(.headline)
+        Text("不用记任何终端命令。点击下方按钮复制接入指令，粘贴到你常用的 AI 对话框里，AI 会自动帮你检查环境、配好 MCP/Skill 与同步。")
+          .font(.callout)
+          .foregroundStyle(Color.secondary)
+        HStack(spacing: 10) {
+          Button("一键复制 AI 接入指令") { model.copyAIOnboardingPrompt() }
+            .buttonStyle(.borderedProminent)
+          if let url = URL(string: "https://github.com/chicogong/workdeck-workspace-template") {
+            Link("查看工作区模板 ↗", destination: url)
+          }
+        }
+      }
+
+      Divider()
+
+      VStack(alignment: .leading, spacing: 8) {
+        Text("4. 演示示例数据（星云笔记）").font(.headline)
+        Text(
+          model.hasExampleRecords
+            ? "当前工作区包含「星云笔记」演示示例，熟悉大盘与验收流程后可随时一键清空，绝不会影响你的真实记录。"
+            : "如果你想体验带进度条、运行中 Agent 与待验收卡片的完整大盘，可以随时载入「星云笔记」演示示例，之后一键清空，绝不影响真实数据。"
+        )
+        .font(.callout)
+        .foregroundStyle(Color.secondary)
+        HStack(spacing: 10) {
+          if model.hasExampleRecords {
+            Button("一键清空演示示例") { model.clearExamples() }
+              .buttonStyle(.bordered)
+              .disabled(model.busy)
+          } else {
+            Button("载入演示示例（星云笔记）") { model.seedExamples() }
+              .buttonStyle(.bordered)
+              .disabled(model.busy)
+          }
+          Button("返回全局大盘") { model.navigate(.board) }
+            .buttonStyle(.link)
+        }
+      }
+    }
+  }
+}
