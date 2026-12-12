@@ -8,11 +8,16 @@
 - [`../BLUEPRINT.md`](../BLUEPRINT.md)：产品定位与核心形态蓝图。
 - [`../DESIGN.md`](../DESIGN.md)：协议状态机、文件格式与安全边界设计。
 - [`../AGENTS.md`](../AGENTS.md)：仓库分支、提交、跨端契约与本地验证门禁规范。
+- [`../INSTALL_BY_AI.md`](../INSTALL_BY_AI.md)：零门槛 AI 一键安装与配置指南（直接复制给任意 AI 执行）。
+- [`../CONTRIBUTING_FOR_AI.md`](../CONTRIBUTING_FOR_AI.md)：AI 协作贡献指南与提交门禁。
 - [`../CHANGELOG.md`](../CHANGELOG.md)：版本变更记录。
 
 ## 使用与工作流文档（`docs/`）
 
 - [`agent-workflow.md`](./agent-workflow.md)：主 Agent 与执行 Agent 的标准协作与验收协议。
+- [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（远程 AI 记入、自动领取、大盘盯盘与闭环验收）。
+- [`orchestrator-integration.md`](./orchestrator-integration.md)：T3 Code、Orca 与 MCP 编排器集成方案（Pull 模式立即可用 + v1.1 Push 模式规划）。
+- [`extension-architecture.md`](./extension-architecture.md)：AI 原生三层声明式扩展架构蓝图。
 - [`catalog.md`](./catalog.md)：`catalog.json` 产品档案、仓库清单与文档指南配置说明。
 
 ## 演进方案与 RFC（`docs/`）

@@ -2,17 +2,25 @@
 
 [简体中文](README.md) · English
 
-[![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=develop)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
+[![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-146554)](LICENSE)
-[![Preview](https://img.shields.io/badge/preview-0.5.0--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.5.0-dev.1)
+[![Release](https://img.shields.io/badge/release-v1.0.0-146554)](https://github.com/chicogong/workdeck/releases/tag/v1.0.0)
 [![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
 [![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
 
 Give an idea to an agent today. When you come back to your Mac, see who took it, what they delivered, and how to try it. WorkDeck keeps that trail in local Markdown files.
 
-![The native Mac inbox shows a coastal observation card ready for review, its acceptance checklist and steps to try it](docs/images/review.png)
+![WorkDeck Mission Board showing live KPIs, agent status, priority to-dos, and pending approvals](docs/images/dashboard-v1.png)
 
-*Tide Notes, Atlas and Finch are fictional examples in a temporary workspace. The preview interface is in Chinese.*
+*Nebula Notes shown above is the built-in one-click demo dataset, which can be cleared anytime without touching real records.*
+
+## Zero-Friction Setup: Let Your AI Install It
+
+Hand [`INSTALL_BY_AI.md`](INSTALL_BY_AI.md) to **Cursor, Claude Code, Codex, Gemini, or OpenCode** and ask it to install and configure WorkDeck for you.
+
+- 1-page quick guide: [`docs/guide.md`](docs/guide.md)
+- Orchestrator integration (T3 Code / Orca / MCP): [`docs/orchestrator-integration.md`](docs/orchestrator-integration.md)
+- AI-native extensibility & contribution guide: [`docs/extension-architecture.md`](docs/extension-architecture.md) · [`CONTRIBUTING_FOR_AI.md`](CONTRIBUTING_FOR_AI.md)
 
 ## Why build it?
 
@@ -31,13 +39,13 @@ Capture → triage → open for work → claim → review a plan when required �
 
 People decide what is worth doing and whether the result works. The Mac coordinator streams a conversation from the selected local Codex or OpenCode CLI. Workers use their existing execution environments and schedulers. Two skills describe the coordinator and worker roles. The Go CLI enforces task transitions for both the Mac app and local browser interface. Git or ZIP supports handoff between machines with one active machine at a time.
 
-![The Mac coordinator turns a fictional offline-route idea into a task and two acceptance criteria. The conversation is mock data.](docs/images/coordinator.png)
+![WorkDeck delivery review pane showing summary, acceptance checklist, and verification steps side by side](docs/images/review-v1.png)
 
-![The worker view shows the task Atlas owns and the controls for opening its host conversation](docs/images/worker.png)
+![WorkDeck built-in user guide with one-click AI setup copy and demo data controls](docs/images/guide-v1.png)
 
-## Get the preview
+## Get v1.0.0
 
-- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download the preview](https://github.com/chicogong/workdeck/releases/tag/v0.5.0-dev.1)
+- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download v1.0.0](https://github.com/chicogong/workdeck/releases/tag/v1.0.0)
 - **CLI.** Run `npm install -g workdeck@dev` to install the preview from the public npm registry, then check `workdeck --version`. The package includes native executables for macOS and Linux on arm64 and x86_64. For offline installation, use the `.tgz` from the same release. [Public npm package](https://www.npmjs.com/package/workdeck) · [Package guide](packaging/npm/README.md)
 
 Try the CLI with fictional data in a temporary directory:

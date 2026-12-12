@@ -2,17 +2,17 @@
 
 简体中文 · [English](README.en.md)
 
-[![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=develop)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
+[![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-146554)](LICENSE)
-[![Preview](https://img.shields.io/badge/preview-0.5.0--dev.1-146554)](https://github.com/chicogong/workdeck/releases/tag/v0.5.0-dev.1)
+[![Release](https://img.shields.io/badge/release-v1.0.0-146554)](https://github.com/chicogong/workdeck/releases/tag/v1.0.0)
 [![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
 [![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
 
 把随口想到的一件事交给 Agent，几天后打开 Mac，仍能看到是谁接了、做到了哪一步，以及自己该试什么。WorkDeck 把这段过程保存在本机的一组 Markdown 文件里。
 
-![工作托盘显示一张待验收的海岸观察卡、验收证据和体验步骤](docs/images/review.png)
+![WorkDeck 全局大盘：3 秒看清所有产品进度、Agent 状态、高优待办与待拍板队列](docs/images/dashboard-v1.png)
 
-*图中「潮汐手记」、Atlas 和 Finch 均为临时工作区中的虚构示例。*
+*图中「星云笔记」为内置一键演示数据，可随时一键清空且不影响真实记录。*
 
 ## 零门槛上手：让你的 AI 帮你装好
 
@@ -20,7 +20,7 @@
 
 > 帮我按照 WorkDeck 仓库里的 `INSTALL_BY_AI.md` 在本机安装并配置 WorkDeck：全程由你执行，先用大白话问我是仅本机使用还是多端/团队共享、是否放入演示示例数据，然后建好工作区并打开界面。
 
-面向普通用户的 1 页纸使用指南见 [`docs/guide.md`](docs/guide.md)。
+面向普通用户的 1 页纸使用指南见 [`docs/guide.md`](docs/guide.md)；编排器对接（T3 Code / Orca / MCP）见 [`docs/orchestrator-integration.md`](docs/orchestrator-integration.md)；自定义扩展与 AI 协作贡献见 [`docs/extension-architecture.md`](docs/extension-architecture.md) 与 [`CONTRIBUTING_FOR_AI.md`](CONTRIBUTING_FOR_AI.md)。
 
 ## 为什么做 WorkDeck
 
@@ -39,13 +39,13 @@
 
 设计上，人做取舍和验收，工具负责执行。Mac 右栏通过本机的 Codex 或 OpenCode 提供内嵌对话，执行工具使用各自的定时任务，两个 Skill 描述角色，Go CLI 负责领取与状态校验。Mac 界面和浏览器界面都读取同一份记录。跨机器使用 Git 或 ZIP 交接，同一时间由一台机器执行。
 
-![在主 Agent 右栏把离线路线的想法整理成任务与验收条件，示例对话使用虚构数据](docs/images/coordinator.png)
+![WorkDeck 交付验收视图：结果摘要、验收清单与体验步骤同屏展示](docs/images/review-v1.png)
 
-![Atlas 的工作清单和对话入口](docs/images/worker.png)
+![WorkDeck 内置使用指南：一键复制 AI 接入指令与一键载入或清空演示数据](docs/images/guide-v1.png)
 
-## 获取开发版
+## 获取正式版（v1.0.0）
 
-- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载开发版](https://github.com/chicogong/workdeck/releases/tag/v0.5.0-dev.1)
+- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载 v1.0.0](https://github.com/chicogong/workdeck/releases/tag/v1.0.0)
 - **CLI** 支持 macOS 和 Linux 的 arm64、x86_64。运行 `npm install -g workdeck@dev` 安装公共 npm 开发版，再用 `workdeck --version` 核对版本。离线安装可使用同一 Release 的 `.tgz`。Mac 应用已自带 CLI。[公共 npm 包](https://www.npmjs.com/package/workdeck) · [包说明](packaging/npm/README.md)
 
 想先体验，可以直接用临时目录：
