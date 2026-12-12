@@ -30,47 +30,49 @@ private struct CoordinatorHeroCard: View {
   @State private var hovering = false
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 9) {
+      HStack(spacing: 7) {
         ZStack(alignment: .bottomTrailing) {
-          RoundedRectangle(cornerRadius: 8, style: .continuous)
+          RoundedRectangle(cornerRadius: 7, style: .continuous)
             .fill(active ? adaptivePine : adaptivePine.opacity(0.14))
-            .frame(width: 28, height: 28)
+            .frame(width: 26, height: 26)
             .overlay {
               Image(systemName: "sparkles")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(active ? Color.white : adaptivePine)
             }
           Circle()
             .fill(chat.busy ? Color.orange : Color.green)
-            .frame(width: 8, height: 8)
+            .frame(width: 7, height: 7)
             .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
             .offset(x: 2, y: 2)
         }
         VStack(alignment: .leading, spacing: 1) {
           Text(chat.botName)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.primary)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(Color.primary)
             .lineLimit(1)
           Text(chat.busy ? "思考中…" : chat.provider.rawValue)
-            .font(.system(size: 11))
-            .foregroundStyle(chat.busy ? Color.orange : .secondary)
+            .font(.system(size: 10.5))
+            .foregroundStyle(chat.busy ? Color.orange : Color.secondary)
             .lineLimit(1)
         }
-        Spacer(minLength: 4)
+        .layoutPriority(1)
+        Spacer(minLength: 2)
         Text("⌘J")
-          .font(.system(size: 10, weight: .medium, design: .rounded))
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 5)
+          .font(.system(size: 9.5, weight: .medium, design: .rounded))
+          .foregroundStyle(Color.secondary)
+          .padding(.horizontal, 4)
           .padding(.vertical, 2)
           .background(
             RoundedRectangle(cornerRadius: 4, style: .continuous)
               .fill(Color.primary.opacity(0.06))
           )
+          .fixedSize()
       }
-      .padding(.horizontal, 10)
-      .padding(.vertical, 8)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 7)
       .background(
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
           .fill(
             active
               ? adaptivePine.opacity(0.14)
@@ -78,7 +80,7 @@ private struct CoordinatorHeroCard: View {
           )
       )
       .overlay(
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
           .strokeBorder(
             active ? adaptivePine.opacity(0.45) : Color.primary.opacity(0.08),
             lineWidth: 1
@@ -107,7 +109,7 @@ private struct WorkerSidebarRow: View {
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 1) {
         Text(agent.id).font(.system(size: 13, weight: .medium)).lineLimit(1)
-        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        Text(subtitle).font(.caption).foregroundStyle(Color.secondary).lineLimit(1)
       }
     }
     .badge(agent.active.count)
@@ -134,10 +136,12 @@ private struct StagePillButton: View {
     Button(action: action) {
       HStack(spacing: 4) {
         Text(title)
+          .fixedSize(horizontal: true, vertical: false)
         if let count {
           Text(String(count))
-            .font(.system(size: 10, weight: .semibold))
-            .padding(.horizontal, 4)
+            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(
               Capsule().fill(
@@ -148,6 +152,7 @@ private struct StagePillButton: View {
             )
         }
       }
+      .fixedSize()
       .font(.caption.weight(active ? .semibold : .medium))
       .padding(.horizontal, 8)
       .padding(.vertical, 4)
@@ -177,8 +182,8 @@ private struct FooterIconButton: View {
     Button(action: action) {
       Image(systemName: symbol)
         .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(active ? adaptivePine : .secondary)
-        .frame(width: 26, height: 26)
+        .foregroundStyle(active ? adaptivePine : Color.secondary)
+        .frame(maxWidth: .infinity, minHeight: 28)
         .background(
           RoundedRectangle(cornerRadius: 6, style: .continuous)
             .fill(
@@ -193,6 +198,56 @@ private struct FooterIconButton: View {
     .onHover { hovering = $0 }
     .help(help)
     .accessibilityLabel(help)
+  }
+}
+
+private struct FooterSyncButton: View {
+  let symbol: String
+  let title: String
+  let isError: Bool
+  let disabled: Bool
+  let help: String
+  let action: () -> Void
+  @State private var hovering = false
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 6) {
+        Image(systemName: symbol)
+          .font(.system(size: 12, weight: .medium))
+        Text(title)
+          .font(.caption.weight(.medium))
+          .lineLimit(1)
+        Spacer(minLength: 4)
+        Image(systemName: isError ? "exclamationmark.circle.fill" : "checkmark.circle")
+          .font(.system(size: 11))
+          .opacity(isError ? 0.9 : 0.45)
+      }
+      .foregroundStyle(isError ? Color.red : Color.secondary)
+      .padding(.horizontal, 9)
+      .padding(.vertical, 6)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .fill(
+            isError
+              ? Color.red.opacity(hovering ? 0.14 : 0.08)
+              : Color.primary.opacity(hovering ? 0.08 : 0.04)
+          )
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .strokeBorder(
+            isError ? Color.red.opacity(0.28) : Color.primary.opacity(0.07),
+            lineWidth: 1
+          )
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+    .buttonStyle(PressScaleButtonStyle())
+    .onHover { hovering = $0 }
+    .disabled(disabled)
+    .help(help)
+    .accessibilityLabel(title)
   }
 }
 
@@ -235,7 +290,7 @@ struct SourceColumn: View {
         if workers.isEmpty {
           Text("暂无执行者")
             .font(.caption)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(Color.secondary)
             .padding(.vertical, 2)
         } else {
           ForEach(workers) { agent in
@@ -251,7 +306,7 @@ struct SourceColumn: View {
           } label: {
             Image(systemName: "plus")
               .font(.system(size: 11, weight: .semibold))
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.secondary)
           }
           .buttonStyle(.plain)
           .help("添加执行者")
@@ -279,7 +334,7 @@ struct SourceColumn: View {
           HStack(alignment: .top, spacing: 4) {
             Text("同步失败：" + model.syncError)
               .font(.caption2)
-              .foregroundStyle(.red)
+              .foregroundStyle(Color.red)
               .lineLimit(2)
             Spacer(minLength: 2)
             Button {
@@ -287,7 +342,7 @@ struct SourceColumn: View {
             } label: {
               Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
             }
             .buttonStyle(.plain)
           }
@@ -295,7 +350,7 @@ struct SourceColumn: View {
           HStack(alignment: .top, spacing: 4) {
             Text(model.syncDetail)
               .font(.caption2)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.secondary)
               .lineLimit(2)
             Spacer(minLength: 2)
             Button {
@@ -303,90 +358,66 @@ struct SourceColumn: View {
             } label: {
               Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Color.secondary)
             }
             .buttonStyle(.plain)
           }
         }
       }
-      .padding(.horizontal, 12)
+      .padding(.horizontal, 10)
       .padding(.vertical, 6)
       .background(Color.primary.opacity(0.025))
       Divider()
     }
   }
   private var footerBar: some View {
-    HStack(spacing: 4) {
+    VStack(spacing: 6) {
       if model.syncAvailable {
-        Button {
+        FooterSyncButton(
+          symbol: "arrow.triangle.2.circlepath",
+          title: model.syncing ? "正在同步…" : (model.syncError.isEmpty ? "同步工作区" : "重试同步"),
+          isError: !model.syncError.isEmpty,
+          disabled: model.syncing,
+          help: "一键同步 Git 工作区"
+        ) {
           model.syncAuto()
-        } label: {
-          HStack(spacing: 5) {
-            Image(systemName: "arrow.triangle.2.circlepath")
-              .font(.system(size: 12))
-            Text(model.syncing ? "同步中…" : (model.syncError.isEmpty ? "同步" : "重试同步"))
-              .font(.caption)
-          }
-          .foregroundStyle(model.syncError.isEmpty ? Color.secondary : Color.red)
-          .padding(.horizontal, 6)
-          .padding(.vertical, 4)
-          .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-              .fill(Color.primary.opacity(0.04))
-          )
         }
-        .buttonStyle(.plain)
-        .disabled(model.syncing)
-        .help("一键同步 Git 工作区")
-        .accessibilityLabel("同步工作区")
       } else {
-        Button {
+        FooterSyncButton(
+          symbol: "arrow.triangle.2.circlepath.circle",
+          title: model.syncing ? "开启中…" : "开启同步",
+          isError: false,
+          disabled: model.syncing,
+          help: "原地开启 Git 同步结构（只补不盖，不丢已有记录）"
+        ) {
           model.initSync()
-        } label: {
-          HStack(spacing: 5) {
-            Image(systemName: "arrow.triangle.2.circlepath.circle")
-              .font(.system(size: 12))
-            Text(model.syncing ? "开启中…" : "开启同步")
-              .font(.caption)
-              .lineLimit(1)
-          }
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 6)
-          .padding(.vertical, 4)
-          .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-              .fill(Color.primary.opacity(0.04))
-          )
         }
-        .buttonStyle(.plain)
-        .disabled(model.syncing)
-        .help("原地开启 Git 同步结构（只补不盖，不丢已有记录）")
-        .accessibilityLabel("原地开启同步")
       }
-      Spacer(minLength: 4)
-      FooterIconButton(
-        symbol: "book.closed",
-        help: "使用指南与 AI 接入",
-        active: model.area == .settings && model.selected == "guide"
-      ) {
-        model.openGuide()
-      }
-      FooterIconButton(symbol: "sparkles.rectangle.stack", help: "复制 AI 接入指令") {
-        model.copyAIOnboardingPrompt()
-      }
-      FooterIconButton(symbol: "globe", help: "在浏览器中打开") {
-        NSWorkspace.shared.open(model.api.endpoint)
-      }
-      FooterIconButton(
-        symbol: "gearshape",
-        help: "工作区设置",
-        active: model.area == .settings && model.selected != "guide"
-      ) {
-        model.navigate(.settings)
+      HStack(spacing: 4) {
+        FooterIconButton(
+          symbol: "book.closed",
+          help: "使用指南与 AI 接入",
+          active: model.area == .settings && model.selected == "guide"
+        ) {
+          model.openGuide()
+        }
+        FooterIconButton(symbol: "sparkles.rectangle.stack", help: "复制 AI 接入指令") {
+          model.copyAIOnboardingPrompt()
+        }
+        FooterIconButton(symbol: "globe", help: "在浏览器中打开") {
+          NSWorkspace.shared.open(model.api.endpoint)
+        }
+        FooterIconButton(
+          symbol: "gearshape",
+          help: "工作区设置",
+          active: model.area == .settings && model.selected != "guide"
+        ) {
+          model.openSettings()
+        }
       }
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 7)
+    .padding(.horizontal, 10)
+    .padding(.vertical, 8)
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -399,7 +430,7 @@ struct SourceColumn: View {
           .lineLimit(1)
         Spacer(minLength: 0)
       }
-      .padding(.horizontal, 14)
+      .padding(.horizontal, 12)
       .padding(.top, 12)
       .padding(.bottom, 10)
 
@@ -469,7 +500,14 @@ struct TrayColumn: View {
             }
           } label: {
             Image(systemName: "ellipsis.circle")
-          }.menuStyle(.borderlessButton).fixedSize().help("大盘选项").accessibilityLabel("大盘选项")
+              .font(.system(size: 15))
+              .foregroundStyle(Color.secondary)
+          }
+          .menuStyle(.borderlessButton)
+          .menuIndicator(.hidden)
+          .fixedSize()
+          .help("大盘选项")
+          .accessibilityLabel("大盘选项")
         } else if model.area != .settings {
           Menu {
             switch model.area {
@@ -483,7 +521,14 @@ struct TrayColumn: View {
             }
           } label: {
             Image(systemName: "ellipsis.circle")
-          }.menuStyle(.borderlessButton).fixedSize().help("列表选项").accessibilityLabel("列表选项")
+              .font(.system(size: 15))
+              .foregroundStyle(Color.secondary)
+          }
+          .menuStyle(.borderlessButton)
+          .menuIndicator(.hidden)
+          .fixedSize()
+          .help("列表选项")
+          .accessibilityLabel("列表选项")
         }
       }.padding(.horizontal, 15).padding(.top, 14).padding(.bottom, 13)
       if model.area == .tray {

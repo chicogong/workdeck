@@ -340,11 +340,24 @@ struct RecordDetail: View {
           if r.state == "todo", model.openTodos.count > 1,
             let i = model.openTodos.firstIndex(where: { $0.id == r.id })
           {
-            Menu("调整顺序") {
-              Button("上移") { model.moveTodo(r, by: -1) }
-                .disabled(i == 0)
-              Button("下移") { model.moveTodo(r, by: 1) }.disabled(i + 1 >= model.openTodos.count)
-            }.fixedSize().disabled(model.isInFlight(r.id))
+            HStack(spacing: 8) {
+              Button {
+                model.moveTodo(r, by: -1)
+              } label: {
+                Label("上移", systemImage: "arrow.up")
+              }
+              .buttonStyle(.bordered)
+              .controlSize(.small)
+              .disabled(i == 0 || model.isInFlight(r.id))
+              Button {
+                model.moveTodo(r, by: 1)
+              } label: {
+                Label("下移", systemImage: "arrow.down")
+              }
+              .buttonStyle(.bordered)
+              .controlSize(.small)
+              .disabled(i + 1 >= model.openTodos.count || model.isInFlight(r.id))
+            }
           }
         } else if r.isTask {
           HStack {

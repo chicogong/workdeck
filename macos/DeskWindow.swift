@@ -18,24 +18,24 @@ import SwiftUI
     splitView.dividerStyle = .thin
     let source = NSSplitViewItem(
       sidebarWithViewController: NSHostingController(rootView: SourceColumn(model: model)))
-    source.minimumThickness = 165
-    source.maximumThickness = 275
-    source.preferredThicknessFraction = 0.17
+    source.minimumThickness = 188
+    source.maximumThickness = 285
+    source.preferredThicknessFraction = 0.18
     source.canCollapse = true
     let list = NSSplitViewItem(
       contentListWithViewController: NSHostingController(rootView: TrayColumn(model: model)))
-    list.minimumThickness = 235
+    list.minimumThickness = 250
     list.maximumThickness = 620
-    list.preferredThicknessFraction = 0.31
+    list.preferredThicknessFraction = 0.30
     list.canCollapse = false
     let detail = NSSplitViewItem(
       viewController: NSHostingController(rootView: DetailColumn(model: model)))
-    detail.minimumThickness = 305
+    detail.minimumThickness = 320
     addSplitViewItem(source)
     addSplitViewItem(list)
     addSplitViewItem(detail)
     if ProcessInfo.processInfo.environment["WORKDECK_HOME"] == nil {
-      splitView.autosaveName = "WorkDeck.NativeColumns.v1"
+      splitView.autosaveName = "WorkDeck.NativeColumns.v2"
     }
   }
   func attach(to window: NSWindow) {

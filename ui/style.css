@@ -2,9 +2,11 @@
   color-scheme: light dark;
   --ink: #26262d;
   --soft: #666873;
+  --muted: var(--soft);
   --faint: #8a8b97;
   --line: #e5e5e9;
   --tint: #19654e;
+  --accent: var(--tint);
   --bg: #fafafa;
   --card: #fff;
   --lilac: #f1effa;

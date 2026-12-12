@@ -49,7 +49,9 @@ struct CoordinatorChatView: View {
           }
         } label: {
           Image(systemName: "ellipsis.circle")
-        }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("对话选项")
+            .font(.system(size: 15))
+            .foregroundStyle(Color.secondary)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("对话选项")
       }.padding(16)
       if renaming {
         HStack(spacing: 8) {

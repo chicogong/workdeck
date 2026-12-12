@@ -665,6 +665,19 @@ struct AgentInfo: Identifiable {
     route = nil
     selected = "guide"
   }
+  func openSettings() {
+    area = .settings
+    search = ""
+    route = nil
+    selected = "paths"
+  }
+  func filterByProduct(_ name: String) {
+    area = .tray
+    route = nil
+    selected = nil
+    search = name == "未归类" ? "" : name
+    chooseFirst()
+  }
   func chooseFirst() {
     if (area == .agent || area == .board) && selected == nil { return }
     let all = rows().filter { !$0.section }

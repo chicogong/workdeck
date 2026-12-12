@@ -95,11 +95,18 @@ struct BoardOverview: View {
     model.agents.filter { !$0.active.isEmpty }.count
   }
   private var productStats: [ProductProgressStat] {
-    var map: [String: (total: Int, done: Int, fresh: Int)] = [:]
+    let priorityTokens: Set<String> = ["P0", "P1", "P2", "P3", "P4"]
+    let canonicalNames = Dictionary(
+      model.products.map { ($0.name.lowercased(), $0.name) },
+      uniquingKeysWith: { first, _ in first }
+    )
+    var map: [String: (display: String, total: Int, done: Int, fresh: Int)] = [:]
     for r in allWork where r.state != "canceled" {
-      let name = (r.parsedMeta.product ?? r.product ?? "未归类").trimmingCharacters(in: .whitespaces)
-      let key = name.isEmpty ? "未归类" : name
-      var cur = map[key] ?? (0, 0, 0)
+      let raw = (r.parsedMeta.product ?? r.product ?? "").trimmingCharacters(in: .whitespaces)
+      let normalized = (raw.isEmpty || priorityTokens.contains(raw.uppercased())) ? "未归类" : raw
+      let key = normalized.lowercased()
+      let preferredName = canonicalNames[key] ?? map[key]?.display ?? normalized
+      var cur = map[key] ?? (preferredName, 0, 0, 0)
       cur.total += 1
       let isDone = ["done", "completed"].contains(r.state)
       if isDone { cur.done += 1 }
@@ -107,7 +114,7 @@ struct BoardOverview: View {
       map[key] = cur
     }
     return map.map { key, v in
-      ProductProgressStat(id: key, name: key, total: v.total, done: v.done, fresh: v.fresh)
+      ProductProgressStat(id: key, name: v.display, total: v.total, done: v.done, fresh: v.fresh)
     }
     .sorted { a, b in
       if a.open != b.open { return a.open > b.open }
@@ -169,40 +176,48 @@ struct BoardOverview: View {
     }
   }
 
-  private var kpiGrid: some View {
+  @ViewBuilder
+  private var kpiCards: some View {
     let needHuman = waitingTasks.count + pendingSuggestions.count
-    let columns = [GridItem(.adaptive(minimum: 150), spacing: 10)]
-    return LazyVGrid(columns: columns, spacing: 10) {
-      BoardKpiCard(
-        title: "运行中",
-        value: doingTasks.count,
-        detail: activeAgentCount > 0 ? "\(activeAgentCount) 个 Agent 正在推进" : "当前无进行中任务",
-        accent: doingTasks.isEmpty ? Color.primary : adaptivePine,
-        liveDot: !doingTasks.isEmpty
-      ) { model.jumpToStage(.active) }
+    BoardKpiCard(
+      title: "运行中",
+      value: doingTasks.count,
+      detail: activeAgentCount > 0 ? "\(activeAgentCount) 个 Agent 正在推进" : "当前无进行中任务",
+      accent: doingTasks.isEmpty ? Color.primary : adaptivePine,
+      liveDot: !doingTasks.isEmpty
+    ) { model.jumpToStage(.active) }
 
-      BoardKpiCard(
-        title: "待我拍板 / 验收",
-        value: needHuman,
-        detail: needHuman > 0
-          ? "\(waitingTasks.count) 项任务 · \(pendingSuggestions.count) 条新建议"
-          : "全部已清空",
-        accent: needHuman > 0 ? Color.orange : Color.green
-      ) { model.jumpToStage(.confirm) }
+    BoardKpiCard(
+      title: "待我拍板 / 验收",
+      value: needHuman,
+      detail: needHuman > 0
+        ? "\(waitingTasks.count) 项任务 · \(pendingSuggestions.count) 条新建议"
+        : "全部已清空",
+      accent: needHuman > 0 ? Color.orange : Color.green
+    ) { model.jumpToStage(.confirm) }
 
-      BoardKpiCard(
-        title: "活跃待办",
-        value: model.openTodos.count,
-        detail: "其中 P0/P1 重点 \(p01TodoCount) 项",
-        accent: Color.primary
-      ) { model.jumpToStage(.todo) }
+    BoardKpiCard(
+      title: "活跃待办",
+      value: model.openTodos.count,
+      detail: "其中 P0/P1 重点 \(p01TodoCount) 项",
+      accent: Color.primary
+    ) { model.jumpToStage(.todo) }
 
-      BoardKpiCard(
-        title: "24h 新接入",
-        value: fresh24Count,
-        detail: fresh24Count > 0 ? "刚由 Agent 或本机写入" : "近 24 小时暂无新增",
-        accent: fresh24Count > 0 ? adaptivePine : Color.primary
-      ) { model.jumpToStage(.inbox) }
+    BoardKpiCard(
+      title: "24h 新接入",
+      value: fresh24Count,
+      detail: fresh24Count > 0 ? "刚由 Agent 或本机写入" : "近 24 小时暂无新增",
+      accent: fresh24Count > 0 ? adaptivePine : Color.primary
+    ) { model.jumpToStage(.inbox) }
+  }
+
+  private var kpiGrid: some View {
+    let fourCols = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+    let twoCols = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)
+    return ViewThatFits(in: .horizontal) {
+      LazyVGrid(columns: fourCols, spacing: 10) { kpiCards }
+        .frame(minWidth: 560)
+      LazyVGrid(columns: twoCols, spacing: 10) { kpiCards }
     }
   }
 
@@ -337,33 +352,53 @@ struct BoardOverview: View {
 
   private var productProgressSection: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("各产品进度").font(.headline)
+      HStack {
+        Text("各产品进度").font(.headline)
+        Spacer()
+        Text("点击可筛选对应工作")
+          .font(.caption2)
+          .foregroundStyle(Color.secondary)
+      }
       if productStats.isEmpty {
         Text("暂无产品进度数据")
           .font(.caption)
           .foregroundStyle(Color.secondary)
       } else {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
           ForEach(productStats) { stat in
-            VStack(alignment: .leading, spacing: 4) {
-              HStack(spacing: 6) {
-                Text(stat.name).font(.subheadline.weight(.medium))
-                if stat.fresh > 0 {
-                  Text("+\(stat.fresh)新")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(adaptivePine.opacity(0.14)))
-                    .foregroundStyle(adaptivePine)
+            Button {
+              model.filterByProduct(stat.name)
+            } label: {
+              VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                  Text(stat.name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.primary)
+                  if stat.fresh > 0 {
+                    Text("+\(stat.fresh)新")
+                      .font(.caption2.weight(.semibold))
+                      .padding(.horizontal, 5)
+                      .padding(.vertical, 1)
+                      .background(Capsule().fill(adaptivePine.opacity(0.14)))
+                      .foregroundStyle(adaptivePine)
+                  }
+                  Spacer()
+                  Text("待推进 \(stat.open) · 已完成 \(stat.done)/\(stat.total) (\(stat.percent)%)")
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
                 }
-                Spacer()
-                Text("待推进 \(stat.open) · 已完成 \(stat.done)/\(stat.total) (\(stat.percent)%)")
-                  .font(.caption)
-                  .foregroundStyle(Color.secondary)
+                ProgressView(value: stat.ratio, total: 1.0)
+                  .tint(adaptivePine)
               }
-              ProgressView(value: stat.ratio, total: 1.0)
-                .tint(adaptivePine)
+              .padding(.horizontal, 10)
+              .padding(.vertical, 7)
+              .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                  .fill(Color(nsColor: .controlBackgroundColor).opacity(0.65))
+              )
+              .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
+            .buttonStyle(.plain)
           }
         }
       }
@@ -373,7 +408,7 @@ struct BoardOverview: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
-        HStack(alignment: .top) {
+        HStack(alignment: .top, spacing: 12) {
           VStack(alignment: .leading, spacing: 4) {
             Label("全局观测大盘", systemImage: "gauge.with.dots.needle.67percent")
               .font(.subheadline.weight(.medium))
@@ -385,24 +420,36 @@ struct BoardOverview: View {
               .foregroundStyle(Color.secondary)
           }
           Spacer()
-          VStack(alignment: .trailing, spacing: 6) {
+          VStack(alignment: .trailing, spacing: 8) {
             Text("近 7 天完成 \(model.recentDeliveryCount)")
               .font(.caption.weight(.medium))
               .foregroundStyle(Color.secondary)
-            HStack(spacing: 6) {
-              Button("使用指南") { model.openGuide() }
+            HStack(spacing: 8) {
+              Button {
+                model.openGuide()
+              } label: {
+                Label("使用指南", systemImage: "book.closed")
+              }
+              .buttonStyle(.bordered)
+              .controlSize(.small)
+              if model.hasExampleRecords {
+                Button {
+                  model.clearExamples()
+                } label: {
+                  Label("清空示例", systemImage: "trash")
+                }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-              if model.hasExampleRecords {
-                Button("清空示例") { model.clearExamples() }
-                  .buttonStyle(.bordered)
-                  .controlSize(.small)
-                  .disabled(model.busy)
+                .disabled(model.busy)
               } else {
-                Button("体验示例") { model.seedExamples() }
-                  .buttonStyle(.bordered)
-                  .controlSize(.small)
-                  .disabled(model.busy)
+                Button {
+                  model.seedExamples()
+                } label: {
+                  Label("体验示例", systemImage: "sparkles")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.busy)
               }
             }
           }
