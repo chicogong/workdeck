@@ -235,6 +235,22 @@ struct SyncAutoResult: Decodable {
     case skippedAttachments = "skipped_attachments"
   }
 }
+struct SyncInfo: Decodable {
+  let git: Bool
+  let branch: String?
+  let remoteName: String?
+  let remoteURL: String?
+  let webURL: String?
+  let hasUpstream: Bool?
+  let dirty: Int?
+  enum CodingKeys: String, CodingKey {
+    case git, branch, dirty
+    case remoteName = "remote_name"
+    case remoteURL = "remote_url"
+    case webURL = "web_url"
+    case hasUpstream = "has_upstream"
+  }
+}
 enum WorkflowStage: String, CaseIterable, Identifiable {
   case todo = "待办"
   case inbox = "收集"
@@ -330,6 +346,21 @@ struct AgentInfo: Identifiable {
     return r.completedActor
   }
   @Published var syncAvailable = false
+  @Published var syncBranch = ""
+  @Published var syncRemoteURL = ""
+  @Published var syncWebURL = ""
+  @Published var syncHasUpstream = false
+  var syncHelpText: String {
+    if !syncAvailable {
+      return "点击原地开启 Git 同步结构（只补不盖，不丢已有记录）"
+    }
+    let target = syncWebURL.isEmpty ? syncRemoteURL : syncWebURL
+    let branchPart = syncBranch.isEmpty ? "" : "（分支 \(syncBranch)）"
+    if !target.isEmpty {
+      return "一键同步工作区至 \(target)\(branchPart)"
+    }
+    return "当前仅本地 Git\(branchPart)，点击可做本地快照；到「工作区设置 → 目录与同步」可绑定远端仓库"
+  }
   @Published var notifyEnabled: Bool = {
     if UserDefaults.standard.object(forKey: "workdeck.notifyEnabled") == nil { return true }
     return UserDefaults.standard.bool(forKey: "workdeck.notifyEnabled")
@@ -737,11 +768,30 @@ struct AgentInfo: Identifiable {
   }
   func checkSyncAvailability() async {
     do {
-      _ = try await api.request("sync", ["state": "status"])
-      syncAvailable = true
+      let info = try await api.get(SyncInfo.self, "sync", ["state": "info"])
+      syncAvailable = info.git
+      syncBranch = info.branch ?? ""
+      syncRemoteURL = info.remoteURL ?? ""
+      syncWebURL = info.webURL ?? ""
+      syncHasUpstream = info.hasUpstream ?? false
     } catch {
       syncAvailable = false
+      syncBranch = ""
+      syncRemoteURL = ""
+      syncWebURL = ""
+      syncHasUpstream = false
     }
+  }
+  func copySyncBindPrompt() {
+    let text = [
+      "请帮我为 WorkDeck 工作区（目录：\(directory.path)）配置跨机 Git 同步仓库：",
+      "1. 先检查当前目录是否已初始化 Git 与校验钩子（没有则执行 workdeck sync init）；",
+      "2. 协助我基于官方工作区模板仓库新建或绑定一个私有同步仓库；",
+      "3. 配好 origin 远端并完成首次推送，不要让我手动敲终端命令。",
+    ].joined(separator: "\n")
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    notify("已复制绑定同步仓库指令，粘贴给你的 AI 即可")
   }
   func initSync() {
     guard !syncing else { return }

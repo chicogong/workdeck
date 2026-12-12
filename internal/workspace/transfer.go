@@ -116,6 +116,80 @@ func (s *Store) restore(path string) (any, error) {
 	}
 	return map[string]any{"restored": len(records)}, s.save(records...)
 }
+func remoteToWebURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.HasPrefix(raw, "git@") {
+		rest := strings.TrimPrefix(raw, "git@")
+		if host, path, ok := strings.Cut(rest, ":"); ok {
+			path = strings.TrimSuffix(path, ".git")
+			return "https://" + host + "/" + strings.TrimPrefix(path, "/")
+		}
+	}
+	if strings.HasPrefix(raw, "ssh://git@") {
+		rest := strings.TrimPrefix(raw, "ssh://git@")
+		rest = strings.TrimSuffix(rest, ".git")
+		return "https://" + rest
+	}
+	if strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://") {
+		return strings.TrimSuffix(raw, ".git")
+	}
+	return ""
+}
+
+func gitSyncInfo(dir string) map[string]any {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	git := func(args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
+		b, e := cmd.CombinedOutput()
+		if e != nil {
+			return "", e
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	top, e := git("rev-parse", "--show-toplevel")
+	if e != nil {
+		return map[string]any{"git": false}
+	}
+	top, _ = filepath.EvalSymlinks(top)
+	real, e := filepath.EvalSymlinks(dir)
+	if e != nil || real != top {
+		return map[string]any{"git": false}
+	}
+	branch, _ := git("rev-parse", "--abbrev-ref", "HEAD")
+	remoteName := "origin"
+	remoteURL, err := git("remote", "get-url", remoteName)
+	if err != nil || remoteURL == "" {
+		if remotes, rerr := git("remote"); rerr == nil && remotes != "" {
+			remoteName = strings.Fields(remotes)[0]
+			remoteURL, _ = git("remote", "get-url", remoteName)
+		} else {
+			remoteName = ""
+		}
+	}
+	_, upErr := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+	porcelain, _ := git("status", "--porcelain")
+	dirty := 0
+	for _, line := range strings.Split(porcelain, "\n") {
+		if strings.TrimSpace(line) != "" {
+			dirty++
+		}
+	}
+	return map[string]any{
+		"git":          true,
+		"branch":       branch,
+		"remote_name":  remoteName,
+		"remote_url":   remoteURL,
+		"web_url":      remoteToWebURL(remoteURL),
+		"has_upstream": upErr == nil,
+		"dirty":        dirty,
+	}
+}
+
 func gitSync(dir, mode string) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

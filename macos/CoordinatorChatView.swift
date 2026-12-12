@@ -146,8 +146,9 @@ struct CoordinatorChatView: View {
           if chat.busy {
             Button("停止回复") { Task { await chat.interrupt() } }.disabled(chat.turnID == nil)
           } else {
-            Button("发送", action: send).buttonStyle(.borderedProminent)
+            Button("发送", action: send).buttonStyle(WorkDeckPrimaryButtonStyle())
               .disabled(localDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+              .help("发送消息给 \(chat.botName)")
           }
         }
       }.padding(12)

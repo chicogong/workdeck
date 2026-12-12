@@ -11,6 +11,9 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		if in.State == "init" {
 			return syncInit(dir)
 		}
+		if in.State == "info" {
+			return gitSyncInfo(dir), nil
+		}
 		return withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, in.State) })
 	case "examples.seed":
 		return withStore(dir, func(s *Store) (any, error) { return s.seedExamples() })

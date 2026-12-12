@@ -260,16 +260,23 @@ struct RecordDetail: View {
         let plan = r.state == "review"
         ExperienceBar(model: model, actions: experience)
         DetailText(title: plan ? "实施方案" : "交付结果", value: plan ? r.plan : r.report, attachmentsDir: attachmentsDir)
-        HStack {
-          Button(plan ? "批准方案" : "验收通过") { model.act(plan ? "approve" : "accept", r) }.buttonStyle(
-            .borderedProminent)
+        HStack(spacing: 8) {
+          Button(plan ? "批准方案" : "验收通过") { model.act(plan ? "approve" : "accept", r) }
+            .buttonStyle(WorkDeckPrimaryButtonStyle())
+            .help(plan ? "批准当前方案并开放执行" : "确认交付无误并标记为已验收")
           Button("退回修改") { model.panel("reopen", r.id) }
+            .buttonStyle(.bordered)
+            .help("退回给执行者并补充修改意见")
           if !plan && r.target == nil {
             Menu {
               Button("委派独立验收") { model.panel("delegate", r.id) }
             } label: {
               Image(systemName: "ellipsis")
-            }.fixedSize().help("更多操作")
+            }
+            .tint(Color.primary)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("更多操作")
           }
         }.disabled(model.isInFlight(r.id))
         Divider()
@@ -282,15 +289,23 @@ struct RecordDetail: View {
         if r.isIdea {
           if r.isSuggestion {
             VStack(alignment: .leading, spacing: 8) {
-              HStack {
+              HStack(spacing: 8) {
                 Button("采纳为待办") { model.act("inbox.adopt", r, ["target": "todo"], selectResult: true) }
-                  .buttonStyle(.borderedProminent)
+                  .buttonStyle(WorkDeckPrimaryButtonStyle())
+                  .help("将这条建议转为个人待办")
                 Button("采纳为任务") { model.act("inbox.adopt", r, ["target": "task"], selectResult: true) }
+                  .buttonStyle(.bordered)
+                  .help("将这条建议转为 Agent 任务")
                 Button("不采纳") { showDeclineBox.toggle() }
+                  .buttonStyle(.bordered)
+                  .help("标记不采纳并保留原文记录")
                 Menu("更多") {
                   Button("与 \(model.coordinator.botName) 对话") { model.openChat("coordinator", record: r) }
                   Button("整理为任务…") { model.panel("triage", r.id) }
-                }.fixedSize()
+                }
+                .tint(Color.primary)
+                .fixedSize()
+                .help("更多流转操作")
               }.disabled(model.isInFlight(r.id))
               if showDeclineBox {
                 VStack(alignment: .leading, spacing: 6) {
@@ -305,23 +320,28 @@ struct RecordDetail: View {
                       declineReason = ""
                       showDeclineBox = false
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(WorkDeckPrimaryButtonStyle())
                     .disabled(declineReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isInFlight(r.id))
                     Button("取消") {
                       showDeclineBox = false
                     }
+                    .buttonStyle(.bordered)
                   }
                 }
               }
             }
           } else {
-            HStack {
-              Button("列为待办") { model.act("inbox.todo", r, selectResult: true) }.buttonStyle(
-                .borderedProminent)
+            HStack(spacing: 8) {
+              Button("列为待办") { model.act("inbox.todo", r, selectResult: true) }
+                .buttonStyle(WorkDeckPrimaryButtonStyle())
+                .help("转为待办并移入工作台「待办」列表")
               Menu("交给 Agent") {
                 Button("与 \(model.coordinator.botName) 对话") { model.openChat("coordinator", record: r) }
                 Button("整理为任务…") { model.panel("triage", r.id) }
-              }.fixedSize()
+              }
+              .tint(Color.primary)
+              .fixedSize()
+              .help("交给主助手讨论或整理成可执行任务")
             }.disabled(model.isInFlight(r.id))
           }
           if let conv = r.convertedTo, !conv.isEmpty {
@@ -571,20 +591,72 @@ struct WorkspaceSettings: View {
       }
       Divider()
       DetailText(title: "任务与想法", value: model.directory.path)
-      HStack {
+      HStack(spacing: 8) {
         Button("打开数据目录") { NSWorkspace.shared.open(model.directory) }
+          .buttonStyle(.bordered)
+          .help("在 Finder 中打开 .workdeck 数据目录")
         if model.syncAvailable {
           Button(model.syncing ? "正在同步…" : "立即同步工作区") { model.syncAuto() }
+            .buttonStyle(WorkDeckPrimaryButtonStyle())
             .disabled(model.syncing)
+            .help(model.syncHelpText)
         } else {
           Button(model.syncing ? "正在开启…" : "原地开启同步") { model.initSync() }
+            .buttonStyle(WorkDeckPrimaryButtonStyle())
             .disabled(model.syncing)
+            .help("在当前目录补齐 Git 同步结构与校验钩子，不影响已有记录")
         }
       }
-      if !model.syncAvailable {
-        Text("点击「原地开启同步」会非破坏性地补齐 Git 与校验钩子，不影响任何已有记录。")
-          .font(.caption).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 6) {
+        Text("同步仓库").font(.headline)
+        if !model.syncRemoteURL.isEmpty {
+          HStack(spacing: 6) {
+            Text(model.syncRemoteURL)
+              .font(.callout.monospaced())
+              .foregroundStyle(Color.primary)
+              .textSelection(.enabled)
+            if !model.syncBranch.isEmpty {
+              Text(model.syncBranch)
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(adaptivePine.opacity(0.14)))
+                .foregroundStyle(adaptivePine)
+            }
+          }
+          HStack(spacing: 8) {
+            if let raw = model.syncWebURL.isEmpty ? nil : model.syncWebURL, let url = URL(string: raw) {
+              Link("在浏览器中打开仓库 ↗", destination: url)
+                .help("打开远端同步仓库页面")
+            }
+            Button("复制仓库地址") {
+              NSPasteboard.general.clearContents()
+              NSPasteboard.general.setString(model.syncRemoteURL, forType: .string)
+              model.notify("已复制同步仓库地址")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("复制当前绑定的 Git 远端地址")
+          }
+        } else {
+          Text(model.syncAvailable
+            ? "当前工作区已开启本地 Git，但尚未绑定远端仓库。可基于官方模板建仓，或复制指令让 AI 帮你配好。"
+            : "如需多台电脑或多人协作，可先开启本地同步，再绑定一个私有 Git 仓库（不会影响任何已有记录）。")
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+          HStack(spacing: 8) {
+            if let url = URL(string: "https://github.com/chicogong/workdeck-workspace-template") {
+              Link("打开官方工作区模板 ↗", destination: url)
+                .help("查看并复用官方工作区模板仓库")
+            }
+            Button("复制 AI 绑定仓库指令") { model.copySyncBindPrompt() }
+              .buttonStyle(.bordered)
+              .controlSize(.small)
+              .help("复制指令给 AI，自动完成仓库绑定与首次推送")
+          }
+        }
       }
+      .padding(.top, 4)
       Divider()
       VStack(alignment: .leading, spacing: 8) {
         Text("AI 接入与演示示例").font(.headline)

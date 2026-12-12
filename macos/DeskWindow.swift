@@ -96,22 +96,29 @@ import SwiftUI
     _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
-    if id == searchItem.itemIdentifier { return searchItem }
+    if id == searchItem.itemIdentifier {
+      searchItem.searchField.toolTip = "搜索当前列表中的待办、想法或任务 (⌘F)"
+      return searchItem
+    }
     if id == .init("workdeck.bot") {
       let item = NSToolbarItem(itemIdentifier: id)
       item.label = model.coordinator.botName
-      item.toolTip = "与 \(model.coordinator.botName) 对话 (⌘J)"
-      item.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "主助手对话")
-      item.isBordered = true
-      item.target = self
-      item.action = #selector(toggleBot)
+      item.toolTip = "打开或切回 \(model.coordinator.botName) 对话 (⌘J)"
+      let button = NSButton(title: model.coordinator.botName, target: self, action: #selector(toggleBot))
+      button.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "主助手对话")
+      button.imagePosition = .imageLeading
+      button.bezelStyle = .texturedRounded
+      button.font = .systemFont(ofSize: 12.5, weight: .medium)
+      button.toolTip = "打开或切回 \(model.coordinator.botName) 对话 (⌘J)"
+      button.setAccessibilityLabel("打开或切回 \(model.coordinator.botName) 对话")
+      item.view = button
       return item
     }
     if id == .init("workdeck.sidebar") {
       let item = NSToolbarItem(itemIdentifier: id)
       item.label = "侧栏"
-      item.toolTip = "显示或隐藏侧栏"
-      item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "显示或隐藏侧栏")
+      item.toolTip = "折叠或展开左侧工作区栏"
+      item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "折叠或展开左侧工作区栏")
       item.isBordered = true
       item.isNavigational = true
       item.target = self

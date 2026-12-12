@@ -116,6 +116,41 @@ private struct WorkerSidebarRow: View {
   }
 }
 
+struct WorkDeckPrimaryButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
+  @State private var hovering = false
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 12.5, weight: .medium))
+      .foregroundStyle(Color.white)
+      .padding(.horizontal, 12)
+      .padding(.vertical, 5)
+      .background(
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .fill(
+            LinearGradient(
+              colors: [
+                adaptivePine.opacity(hovering ? 0.92 : 0.84),
+                adaptivePine.opacity(hovering ? 1.0 : 0.96),
+              ],
+              startPoint: .top,
+              endPoint: .bottom
+            )
+          )
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.75)
+      )
+      .shadow(color: Color.black.opacity(configuration.isPressed ? 0.04 : 0.10), radius: 2, y: 1)
+      .scaleEffect(configuration.isPressed ? 0.97 : 1)
+      .opacity(isEnabled ? (configuration.isPressed ? 0.9 : 1) : 0.48)
+      .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+      .animation(.easeOut(duration: 0.12), value: hovering)
+      .onHover { hovering = $0 }
+  }
+}
+
 private struct PressScaleButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
@@ -261,6 +296,15 @@ struct SourceColumn: View {
     default: return "folder"
     }
   }
+  private func areaHelp(_ area: DeskArea) -> String {
+    switch area {
+    case .board: return "全局大盘：只读观测进度、待验收队列与 24h 新接入"
+    case .tray: return "工作台：记录想法、管理待办与处理待确认交付"
+    case .products: return "产品：管理各个产品档案、蓝图与关联仓库"
+    case .library: return "资料库：浏览本地文档、资源与仓库目录"
+    default: return area.rawValue
+    }
+  }
   @ViewBuilder
   private var sidebarList: some View {
     let workers = model.agents.filter { $0.id != "coordinator" }
@@ -283,6 +327,7 @@ struct SourceColumn: View {
         ForEach(DeskArea.workspaceAreas, id: \.rawValue) { area in
           SidebarLabel(title: area.rawValue, symbol: areaSymbol(area))
             .badge(area == .tray ? model.pendingAttentionCount : 0)
+            .help(areaHelp(area))
             .tag(area.rawValue)
         }
       }
@@ -378,7 +423,7 @@ struct SourceColumn: View {
           title: model.syncing ? "正在同步…" : (model.syncError.isEmpty ? "同步工作区" : "重试同步"),
           isError: !model.syncError.isEmpty,
           disabled: model.syncing,
-          help: "一键同步 Git 工作区"
+          help: model.syncHelpText
         ) {
           model.syncAuto()
         }
@@ -388,7 +433,7 @@ struct SourceColumn: View {
           title: model.syncing ? "开启中…" : "开启同步",
           isError: false,
           disabled: model.syncing,
-          help: "原地开启 Git 同步结构（只补不盖，不丢已有记录）"
+          help: model.syncHelpText
         ) {
           model.initSync()
         }

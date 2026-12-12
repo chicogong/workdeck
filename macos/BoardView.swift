@@ -502,9 +502,11 @@ struct UserGuideView: View {
           .foregroundStyle(Color.secondary)
         HStack(spacing: 10) {
           Button("一键复制 AI 接入指令") { model.copyAIOnboardingPrompt() }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(WorkDeckPrimaryButtonStyle())
+            .help("复制后粘贴到 AI 对话框即可自动完成工作区接入")
           if let url = URL(string: "https://github.com/chicogong/workdeck-workspace-template") {
             Link("查看工作区模板 ↗", destination: url)
+              .help("打开官方工作区模板仓库页面")
           }
         }
       }
