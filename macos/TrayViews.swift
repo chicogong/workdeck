@@ -198,8 +198,189 @@ private struct FooterIconButton: View {
 
 struct SourceColumn: View {
   @ObservedObject var model: WorkspaceModel
-  var body: some View {
+  private func areaSymbol(_ area: DeskArea) -> String {
+    switch area {
+    case .tray: return "tray.full"
+    case .products: return "square.stack.3d.up"
+    default: return "folder"
+    }
+  }
+  @ViewBuilder
+  private var sidebarList: some View {
     let workers = model.agents.filter { $0.id != "coordinator" }
+    List(
+      selection: Binding<String?>(
+        get: {
+          if model.area == .agent { return "agent:" + model.agentName }
+          return model.area.rawValue
+        },
+        set: { value in
+          guard let value else { return }
+          if let area = DeskArea(rawValue: value) {
+            model.navigate(area)
+          } else if value.hasPrefix("agent:") {
+            model.showAgent(String(value.dropFirst(6)))
+          }
+        })
+    ) {
+      Section("工作区") {
+        ForEach(DeskArea.workspaceAreas, id: \.rawValue) { area in
+          SidebarLabel(title: area.rawValue, symbol: areaSymbol(area))
+            .badge(area == .tray ? model.pendingAttentionCount : 0)
+            .tag(area.rawValue)
+        }
+      }
+      Section {
+        if workers.isEmpty {
+          Text("暂无执行者")
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+            .padding(.vertical, 2)
+        } else {
+          ForEach(workers) { agent in
+            WorkerSidebarRow(agent: agent).tag("agent:" + agent.id)
+          }
+        }
+      } header: {
+        HStack {
+          Text("执行团队")
+          Spacer()
+          Button {
+            model.panel("registeragent")
+          } label: {
+            Image(systemName: "plus")
+              .font(.system(size: 11, weight: .semibold))
+              .foregroundStyle(.secondary)
+          }
+          .buttonStyle(.plain)
+          .help("添加执行者")
+          .accessibilityLabel("添加执行者")
+        }
+      }
+    }
+    .listStyle(.sidebar)
+    .scrollContentBackground(.hidden)
+    .frame(maxHeight: .infinity)
+  }
+  @ViewBuilder
+  private var syncStatusStrip: some View {
+    if model.syncing || !model.syncDetail.isEmpty || !model.syncError.isEmpty {
+      VStack(alignment: .leading, spacing: 4) {
+        if model.syncing {
+          ProgressView(value: model.syncProgress, total: 1.0)
+            .progressViewStyle(.linear)
+            .controlSize(.small)
+          Text(model.syncStep.isEmpty ? "正在同步…" : model.syncStep)
+            .font(.caption2)
+            .foregroundStyle(adaptivePine)
+            .lineLimit(2)
+        } else if !model.syncError.isEmpty {
+          HStack(alignment: .top, spacing: 4) {
+            Text("同步失败：" + model.syncError)
+              .font(.caption2)
+              .foregroundStyle(.red)
+              .lineLimit(2)
+            Spacer(minLength: 2)
+            Button {
+              model.syncError = ""
+            } label: {
+              Image(systemName: "xmark")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+          }
+        } else if !model.syncDetail.isEmpty {
+          HStack(alignment: .top, spacing: 4) {
+            Text(model.syncDetail)
+              .font(.caption2)
+              .foregroundStyle(.secondary)
+              .lineLimit(2)
+            Spacer(minLength: 2)
+            Button {
+              model.syncDetail = ""
+            } label: {
+              Image(systemName: "xmark")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 6)
+      .background(Color.primary.opacity(0.025))
+      Divider()
+    }
+  }
+  private var footerBar: some View {
+    HStack(spacing: 4) {
+      if model.syncAvailable {
+        Button {
+          model.syncAuto()
+        } label: {
+          HStack(spacing: 5) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+              .font(.system(size: 12))
+            Text(model.syncing ? "同步中…" : (model.syncError.isEmpty ? "同步" : "重试同步"))
+              .font(.caption)
+          }
+          .foregroundStyle(model.syncError.isEmpty ? .secondary : .red)
+          .padding(.horizontal, 6)
+          .padding(.vertical, 4)
+          .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+              .fill(Color.primary.opacity(0.04))
+          )
+        }
+        .buttonStyle(.plain)
+        .disabled(model.syncing)
+        .help("一键同步 Git 工作区")
+        .accessibilityLabel("同步工作区")
+      } else {
+        Button {
+          model.initSync()
+        } label: {
+          HStack(spacing: 5) {
+            Image(systemName: "arrow.triangle.2.circlepath.circle")
+              .font(.system(size: 12))
+            Text(model.syncing ? "开启中…" : "开启同步")
+              .font(.caption)
+              .lineLimit(1)
+          }
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 6)
+          .padding(.vertical, 4)
+          .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+              .fill(Color.primary.opacity(0.04))
+          )
+        }
+        .buttonStyle(.plain)
+        .disabled(model.syncing)
+        .help("原地开启 Git 同步结构（只补不盖，不丢已有记录）")
+        .accessibilityLabel("原地开启同步")
+      }
+      Spacer(minLength: 4)
+      FooterIconButton(symbol: "sparkles.rectangle.stack", help: "复制 AI 接入指令") {
+        model.copyAIOnboardingPrompt()
+      }
+      FooterIconButton(symbol: "globe", help: "在浏览器中打开") {
+        NSWorkspace.shared.open(model.api.endpoint)
+      }
+      FooterIconButton(
+        symbol: "gearshape",
+        help: "工作区设置",
+        active: model.area == .settings
+      ) {
+        model.navigate(.settings)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 7)
+  }
+  var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         Image(nsImage: NSApp.applicationIconImage)
@@ -224,175 +405,10 @@ struct SourceColumn: View {
       .padding(.horizontal, 10)
       .padding(.bottom, 8)
 
-      List(
-        selection: Binding<String?>(
-          get: {
-            if model.area == .agent { return "agent:" + model.agentName }
-            return model.area.rawValue
-          },
-          set: { value in
-            guard let value else { return }
-            if let area = DeskArea(rawValue: value) {
-              model.navigate(area)
-            } else if value.hasPrefix("agent:") {
-              model.showAgent(String(value.dropFirst(6)))
-            }
-          })
-      ) {
-        Section("工作区") {
-          ForEach(DeskArea.workspaceAreas, id: \.rawValue) { area in
-            SidebarLabel(
-              title: area.rawValue,
-              symbol: area == .tray
-                ? "tray.full" : area == .products ? "square.stack.3d.up" : "folder"
-            )
-            .badge(area == .tray ? model.pendingAttentionCount : 0)
-            .tag(area.rawValue)
-          }
-        }
-        Section {
-          if workers.isEmpty {
-            Text("暂无执行者")
-              .font(.caption)
-              .foregroundStyle(.tertiary)
-              .padding(.vertical, 2)
-          } else {
-            ForEach(workers) { agent in
-              WorkerSidebarRow(agent: agent).tag("agent:" + agent.id)
-            }
-          }
-        } header: {
-          HStack {
-            Text("执行团队")
-            Spacer()
-            Button {
-              model.panel("registeragent")
-            } label: {
-              Image(systemName: "plus")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help("添加执行者")
-            .accessibilityLabel("添加执行者")
-          }
-        }
-      }.listStyle(.sidebar).scrollContentBackground(.hidden).frame(maxHeight: .infinity)
-
+      sidebarList
       Divider()
-      if model.syncing || !model.syncDetail.isEmpty || !model.syncError.isEmpty {
-        VStack(alignment: .leading, spacing: 4) {
-          if model.syncing {
-            ProgressView(value: model.syncProgress, total: 1.0)
-              .progressViewStyle(.linear)
-              .controlSize(.small)
-            Text(model.syncStep.isEmpty ? "正在同步…" : model.syncStep)
-              .font(.caption2)
-              .foregroundStyle(adaptivePine)
-              .lineLimit(2)
-          } else if !model.syncError.isEmpty {
-            HStack(alignment: .top, spacing: 4) {
-              Text("同步失败：" + model.syncError)
-                .font(.caption2)
-                .foregroundStyle(.red)
-                .lineLimit(2)
-              Spacer(minLength: 2)
-              Button {
-                model.syncError = ""
-              } label: {
-                Image(systemName: "xmark")
-                  .font(.system(size: 9, weight: .semibold))
-                  .foregroundStyle(.secondary)
-              }
-              .buttonStyle(.plain)
-            }
-          } else if !model.syncDetail.isEmpty {
-            HStack(alignment: .top, spacing: 4) {
-              Text(model.syncDetail)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-              Spacer(minLength: 2)
-              Button {
-                model.syncDetail = ""
-              } label: {
-                Image(systemName: "xmark")
-                  .font(.system(size: 9, weight: .semibold))
-                  .foregroundStyle(.tertiary)
-              }
-              .buttonStyle(.plain)
-            }
-          }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.primary.opacity(0.025))
-        Divider()
-      }
-      HStack(spacing: 4) {
-        if model.syncAvailable {
-          Button {
-            model.syncAuto()
-          } label: {
-            HStack(spacing: 5) {
-              Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 12))
-              Text(model.syncing ? "同步中…" : (model.syncError.isEmpty ? "同步" : "重试同步"))
-                .font(.caption)
-            }
-            .foregroundStyle(model.syncError.isEmpty ? .secondary : .red)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(
-              RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-            )
-          }
-          .buttonStyle(.plain)
-          .disabled(model.syncing)
-          .help("一键同步 Git 工作区")
-          .accessibilityLabel("同步工作区")
-        } else {
-          Button {
-            model.initSync()
-          } label: {
-            HStack(spacing: 5) {
-              Image(systemName: "arrow.triangle.2.circlepath.circle")
-                .font(.system(size: 12))
-              Text(model.syncing ? "开启中…" : "开启同步")
-                .font(.caption)
-                .lineLimit(1)
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(
-              RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-            )
-          }
-          .buttonStyle(.plain)
-          .disabled(model.syncing)
-          .help("原地开启 Git 同步结构（只补不盖，不丢已有记录）")
-          .accessibilityLabel("原地开启同步")
-        }
-        Spacer(minLength: 4)
-        FooterIconButton(symbol: "sparkles.rectangle.stack", help: "复制 AI 接入指令") {
-          model.copyAIOnboardingPrompt()
-        }
-        FooterIconButton(symbol: "globe", help: "在浏览器中打开") {
-          NSWorkspace.shared.open(model.api.endpoint)
-        }
-        FooterIconButton(
-          symbol: "gearshape",
-          help: "工作区设置",
-          active: model.area == .settings
-        ) {
-          model.navigate(.settings)
-        }
-      }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 7)
+      syncStatusStrip
+      footerBar
     }.tint(adaptivePine)
   }
 }
