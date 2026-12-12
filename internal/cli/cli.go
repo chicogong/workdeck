@@ -36,6 +36,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--note 说明]
   workdeck todo append TODO --body 追加内容
   workdeck todo set TODO --state completed|todo|canceled [--note 说明] | todo move TODO [--before TODO]
+  workdeck todo claim TODO --actor NAME [--note 说明] | todo release TODO [--actor NAME]
   workdeck task add --title 标题 --body 要求 --criterion 验收项 [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
   workdeck task update TASK [--priority P1] [--assignee NAME] [--suggested-harness H] --actor human
 
@@ -48,12 +49,16 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题]
   workdeck verify TASK --actor human [--assignee NAME]            (发起独立验收任务，兼容旧命令: delegate)
 
+[扩展与视图]
+  workdeck extensions list | extensions init [--title annual-review]
+  workdeck views list | views show VIEW_ID | taxonomy
+
 [工作区与服务]
   workdeck init | catalog.scan | export|import --path workspace.zip | sync [init|status|pull|push|auto]
   workdeck examples.seed | examples.clear                        (载入或一键清空演示示例数据)
   workdeck workspace.paths | workspace.use --path 工作区根目录
   workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
-  workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|linked] [--note 消息]
+  workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|orca|t3code|linked] [--note 消息]
   workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
   workdeck serve [--open] | open | mcp [--http 127.0.0.1:8787] [--token SECRET]
 
@@ -228,6 +233,20 @@ func Run(args []string) error {
 		if len(pos) > 0 {
 			in.Action = "todo." + pos[0]
 			pos = pos[1:]
+		}
+	case "extensions":
+		if len(pos) > 0 {
+			in.Action = "extensions." + pos[0]
+			pos = pos[1:]
+		} else {
+			in.Action = "extensions.list"
+		}
+	case "views":
+		if len(pos) > 0 {
+			in.Action = "views." + pos[0]
+			pos = pos[1:]
+		} else {
+			in.Action = "views.list"
 		}
 	case "task":
 		if len(pos) > 0 {

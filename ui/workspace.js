@@ -240,7 +240,8 @@ function todoRow(r) {
   if (r.id.startsWith("TODO-")) {
     const { prio, tag, title } = parseBracketMeta(r);
     const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
-    const meta = [tag, doneBy || sourceActor(r), r.doc ? "关联文档" : "", relTime(r.created)]
+    const ownerTag = !doneBy && r.owner ? `已领: ${r.owner}` : "";
+    const meta = [tag, doneBy || ownerTag || sourceActor(r), r.doc ? "关联文档" : "", relTime(r.created)]
       .filter(Boolean)
       .join(" · ");
     return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${freshBadge(r)}${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : "<small>个人</small>"}</div>`;
@@ -758,7 +759,7 @@ function showAgent(name) {
   const host = bound?.url ? "linked" : defaultHost(name);
   openDetail(
     modalHead(name === "coordinator" ? "主 Agent" : name, "Agent 对话") +
-      `<div class="section"><label for="agent-note">消息</label><textarea id="agent-note" placeholder="讨论什么？"></textarea><label for="agent-host">对话宿主</label><select id="agent-host">${[...(bound?.url ? [["linked", "已关联对话"]] : []), ["codex", "Codex 桌面端"], ["claude", "Claude"], ["chatgpt", "ChatGPT"], ["gemini", "Gemini"]].map(([key, label]) => `<option value="${key}" ${key === host ? "selected" : ""}>${label}</option>`).join("")}</select><div class="actions">${btn("打开对话 ↗", "chat", name, "primary")}${btn("关联对话", "bindagent", name, "text-btn")}</div></div>` +
+      `<div class="section"><label for="agent-note">消息</label><textarea id="agent-note" placeholder="讨论什么？"></textarea><label for="agent-host">对话宿主</label><select id="agent-host">${[...(bound?.url ? [["linked", "已关联对话"]] : []), ["codex", "Codex 桌面端"], ["orca", "Orca Worktree"], ["t3code", "T3 Code"], ["claude", "Claude"], ["chatgpt", "ChatGPT"], ["gemini", "Gemini"]].map(([key, label]) => `<option value="${key}" ${key === host ? "selected" : ""}>${label}</option>`).join("")}</select><div class="actions">${btn("打开对话 ↗", "chat", name, "primary")}${btn("关联对话", "bindagent", name, "text-btn")}</div></div>` +
       (name === "coordinator" ? "" : section("上次检查任务池", bound?.lastPoll ? stamp(bound.lastPoll) : "尚无检查记录")),
   );
 }

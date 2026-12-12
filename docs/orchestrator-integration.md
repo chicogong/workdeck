@@ -54,9 +54,9 @@ Orca 是面向并行 Agent 开发的 ADE（Agent Development Environment），�
      ```
 3. **Computer Use 闭环验收**：交付进入 WorkDeck 的 `verify` 状态后，你既可以亲自在桌面端验收，也可以把体验步骤交给具备 Computer Use 能力的桌面 Agent（或 Orca 浏览器/桌面能力）跑一遍 UI 走查，有问题直接退回队列。
 
-## 3. 演进路线（v1.1 Push 模式）
+## 3. Push 模式一键派工（v1.1 现已可用）
 
-在已验证稳定的 Pull 模式基础上，`v1.1` 计划补齐 **Push 模式一键派工**：
+在已验证稳定的 Pull 模式基础上，`v1.1` 已补齐 **Push 模式一键派工**：
 
-- 在 WorkDeck 任务详情的「交给 Agent」菜单中，增加 **「派发到 Orca Worktree」** 与 **「在 T3 Code 新建线程」** 快捷入口；
-- 点击后自动根据任务关联的产品仓库路径拉起隔离 worktree，并把 `TASK_ID`、验收标准与上游交付上下文直接注入新会话，做到「大盘一键派单 → 编排器并行开干 → 大盘统一验收」。
+- 在 WorkDeck macOS 任务详情的「派发编排」菜单（及 Web/macOS 执行团队宿主选择器）中，新增 **「派发到 Orca Worktree」** 与 **「在 T3 Code 新建线程」** 快捷入口；
+- CLI 亦支持 `workdeck agent.draft --actor orca --state orca <TASK_ID>` 或 `--state t3code`，自动把 `TASK_ID`、验收清单与上游交付摘要打包进隔离 worktree 启动指令并复制到剪贴板，做到「大盘一键派单 → 编排器并行开干 → 大盘统一验收」。

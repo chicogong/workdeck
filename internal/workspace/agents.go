@@ -158,9 +158,10 @@ var threadID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-
 var chatID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 type Handoff struct {
-	URL    string `json:"url"`
-	Prompt string `json:"prompt"`
-	Copy   bool   `json:"copy"`
+	URL     string `json:"url"`
+	Prompt  string `json:"prompt"`
+	Copy    bool   `json:"copy"`
+	Command string `json:"command,omitempty"`
 }
 
 func handoff(dir, root string, in Input) (Handoff, error) {
@@ -179,25 +180,67 @@ func handoff(dir, root string, in Input) (Handoff, error) {
 		skill = roles[0]
 	}
 	context := ""
+	var rec Record
+	var hasRec bool
 	if in.ID != "" {
 		v, e := withStore(dir, func(s *Store) (any, error) {
 			r, ok := s.Records[in.ID]
 			if !ok {
 				return nil, errors.New("找不到关联记录")
 			}
+			if folder(r.ID) == "tasks" {
+				r.Upstream = s.upstreamContext(r)
+			}
 			return r, nil
 		})
 		if e != nil {
 			return Handoff{}, e
 		}
-		r := v.(Record)
-		context = fmt.Sprintf("\n当前事项 %s · %s\n%s", r.ID, r.Title, r.Body)
+		rec = v.(Record)
+		hasRec = true
+		context = fmt.Sprintf("\n当前事项 %s · %s\n%s", rec.ID, rec.Title, rec.Body)
+		if len(rec.Checks) > 0 {
+			var lines []string
+			for _, c := range rec.Checks {
+				mark := " "
+				if c.Done {
+					mark = "x"
+				}
+				lines = append(lines, "- ["+mark+"] "+c.Text)
+			}
+			context += "\n验收清单：\n" + strings.Join(lines, "\n")
+		}
+		if len(rec.Upstream) > 0 {
+			var ups []string
+			for _, u := range rec.Upstream {
+				ups = append(ups, fmt.Sprintf("- %s (%s): %s", u.ID, u.Title, singleLine(u.Report)))
+			}
+			context += "\n上游交付摘要：\n" + strings.Join(ups, "\n")
+		}
 	}
 	note := strings.TrimSpace(in.Note)
 	if note != "" {
 		context += "\n" + note
 	}
+	cwd := dir
+	if dir == filepath.Join(root, ".workdeck") {
+		cwd = root
+	}
 	prompt := fmt.Sprintf("你是 WorkDeck 的%s。使用 %s 工作协议。工作数据目录 %q，CLI 为 %q。调用 CLI 时用 --dir 指向该数据目录。可用 CLI 的 brief 和 show 查看已有工作。用该 CLI 的 skills.show --title %s 阅读角色说明，再与我讨论。%s", role, skill, dir, exe, skill, context)
+	if in.State == "orca" {
+		branchSlug := "workdeck-task"
+		if hasRec {
+			branchSlug = "workdeck/" + strings.ToLower(rec.ID)
+		}
+		orcaPrompt := fmt.Sprintf("通过 WorkDeck MCP/CLI 认领并在独立 git worktree（分支 %s）中完成以下事项，完成后回写验证证据与体验步骤。数据目录：%s；CLI：%s。%s", branchSlug, dir, exe, context)
+		cmd := fmt.Sprintf("orca new --cwd %s --branch %s --prompt %s", shellArg(cwd), shellArg(branchSlug), shellArg(orcaPrompt))
+		return Handoff{URL: "orca://", Prompt: orcaPrompt, Copy: true, Command: cmd}, nil
+	}
+	if in.State == "t3code" {
+		t3Prompt := fmt.Sprintf("请在 T3 Code 独立 git worktree 线程中通过 WorkDeck MCP（workdeck mcp）处理以下事项，完成后勾选验收清单并调用 workdeck report 交付。工作目录：%s；数据目录：%s。%s", cwd, dir, context)
+		cmd := fmt.Sprintf("t3code --cwd %s", shellArg(cwd))
+		return Handoff{URL: "t3code://", Prompt: t3Prompt, Copy: true, Command: cmd}, nil
+	}
 	if in.State == "linked" {
 		v, e := withStore(dir, func(s *Store) (any, error) {
 			for _, r := range s.Records {
@@ -210,7 +253,7 @@ func handoff(dir, root string, in Input) (Handoff, error) {
 		if e != nil {
 			return Handoff{}, e
 		}
-		return Handoff{v.(string), strings.TrimSpace(context), strings.TrimSpace(context) != ""}, nil
+		return Handoff{URL: v.(string), Prompt: strings.TrimSpace(context), Copy: strings.TrimSpace(context) != ""}, nil
 	}
 	if in.State == "claude" || in.State == "gemini" || in.State == "chatgpt" {
 		site := map[string]string{"claude": "https://claude.ai/new", "gemini": "https://gemini.google.com/app", "chatgpt": "https://chatgpt.com/"}[in.State]
@@ -222,17 +265,13 @@ func handoff(dir, root string, in Input) (Handoff, error) {
 			}
 			p = v.(string) + "\n" + note
 		}
-		return Handoff{site, p, true}, nil
+		return Handoff{URL: site, Prompt: p, Copy: true}, nil
 	}
 	if in.State != "" && in.State != "codex" {
 		return Handoff{}, errors.New("未知对话宿主")
 	}
-	cwd := dir
-	if dir == filepath.Join(root, ".workdeck") {
-		cwd = root
-	}
 	q := url.Values{"path": {cwd}, "prompt": {prompt}}
-	return Handoff{"codex://threads/new?" + q.Encode(), prompt, false}, nil
+	return Handoff{URL: "codex://threads/new?" + q.Encode(), Prompt: prompt, Copy: false}, nil
 }
 func openHandoff(dir, root string, in Input) (any, error) {
 	h, e := handoff(dir, root, in)
@@ -243,11 +282,23 @@ func openHandoff(dir, root string, in Input) (any, error) {
 		return h, nil
 	}
 	if h.Copy {
+		clipText := h.Prompt
+		if in.State == "orca" && h.Command != "" {
+			clipText = h.Command
+		}
 		cmd := exec.Command("/usr/bin/pbcopy")
-		cmd.Stdin = strings.NewReader(h.Prompt)
+		cmd.Stdin = strings.NewReader(clipText)
 		if e = cmd.Run(); e != nil {
 			return nil, errors.New("无法复制对话上下文")
 		}
+	}
+	if in.State == "orca" || in.State == "t3code" {
+		appName := "Orca"
+		if in.State == "t3code" {
+			appName = "T3 Code"
+		}
+		opened := exec.Command("/usr/bin/open", "-a", appName).Run() == nil
+		return map[string]any{"opened": opened, "copied": h.Copy, "command": h.Command, "prompt": h.Prompt}, nil
 	}
 	if e = exec.Command("/usr/bin/open", h.URL).Run(); e != nil {
 		return nil, errors.New("无法打开所选宿主，请选择其他对话入口")

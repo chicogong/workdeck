@@ -50,5 +50,5 @@ filter:
 
 ## 演进路线
 
-- **v1.0（当前）**：确立本地优先架构、全局大盘、工作台、零命令行 AI 接入与本扩展规范蓝图。
-- **v1.1（规划中）**：落地 `catalog/taxonomy.yaml` 与 `views/*.yaml` 热加载渲染引擎，并内置首个官方示例扩展包「年度规划与项目汇报（今年/明年）」。
+- **v1.0**：确立本地优先架构、全局大盘、工作台、零命令行 AI 接入与本扩展规范蓝图。
+- **v1.1（当前）**：已落地 `catalog/taxonomy.yaml`、`views/*.yaml` 与 `extensions/<name>/` 声明式解析引擎（`workdeck extensions init` / `extensions list` / `views list` / `views show` / `taxonomy`），并内置首个官方示例扩展包「年度规划与项目汇报（今年/明年）」。

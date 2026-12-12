@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
+### Added
+- **声明式扩展引擎与首个官方示例包（`annual-review`）**：
+  - 支持从 `.workdeck/catalog/taxonomy.yaml` 热加载自定义产品分类与时间维度（如 `year`、`quarter`），并支持从 `.workdeck/views/*.yaml` 与 `.workdeck/extensions/*/views/*.yaml` 声明式解析分栏视图。
+  - 新增 `workdeck extensions list`、`workdeck extensions init [--title annual-review]`、`workdeck views list`、`workdeck views show <VIEW_ID>` 与 `workdeck taxonomy` 命令及对应 HTTP API。
+  - 内置首个纯 YAML + Markdown + `SKILL.md` 官方示例扩展包 **「年度规划与项目汇报（今年/明年）」**（非破坏性初始化，自动跳过已有文件）。
+- **T3 Code 与 Orca Push 模式一键派工**：
+  - `agent.draft` / `agent.open` 新增 `orca` 与 `t3code` 宿主支持：自动组装含 `TASK_ID`/`TODO_ID`、验收清单与上游交付摘要的独立 `git worktree` 派工指令与提示词，一键复制到剪贴板并尝试唤起对应桌面应用。
+  - macOS 原生端任务详情新增「派发编排」菜单（`派发到 Orca Worktree` / `在 T3 Code 新建线程`），Web 端与 macOS 端执行团队宿主选择器同步支持 Orca 与 T3 Code。
+- **待办认领标记（`todo.claim` / `todo.release`）**：
+  - 支持任意 Agent 或执行者通过 `workdeck todo claim <TODO_ID> --actor <NAME>` 认领待办（冲突时拦截提醒），并在 Web 端与 macOS 端清晰展示认领人标记，避免多 Agent 重复撞车。
+
 ## [1.0.0] - 2026-12-12
 
 ### Added

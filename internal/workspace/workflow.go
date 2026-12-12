@@ -692,6 +692,33 @@ func (s *Store) run(in Input) (any, error) {
 		if in.Revision != 0 && r.Revision != in.Revision {
 			return nil, errors.New("待办已修改，请刷新")
 		}
+		if in.Action == "todo.claim" {
+			if in.Actor == "" {
+				return nil, errors.New("领取待办需要指定执行者 --actor")
+			}
+			if r.State != "todo" {
+				return nil, errors.New("只能领取进行中的待办")
+			}
+			if r.Owner != "" && !strings.EqualFold(r.Owner, in.Actor) {
+				return nil, fmt.Errorf("该待办已由 %s 领取，请先释放或协调交接", r.Owner)
+			}
+			r.Owner = in.Actor
+			r.log(in.Actor, "todo.claim", in.Note)
+			return r, s.save(r)
+		}
+		if in.Action == "todo.release" {
+			if r.Owner == "" {
+				return r, nil
+			}
+			prev := r.Owner
+			r.Owner = ""
+			note := in.Note
+			if note == "" {
+				note = "释放原领取人 " + prev
+			}
+			r.log(who(in.Actor), "todo.release", note)
+			return r, s.save(r)
+		}
 		if in.Action == "todo.append" {
 			addition := strings.TrimSpace(in.Body)
 			if addition == "" {

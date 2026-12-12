@@ -387,6 +387,30 @@ struct RecordDetail: View {
             Button("与 Agent 对话") {
               model.openChat(r.owner ?? r.assignee ?? r.reportBy ?? "coordinator", record: r)
             }
+            Menu("派发编排") {
+              Button("派发到 Orca Worktree") {
+                Task {
+                  do {
+                    _ = try await model.api.request(
+                      "agent.open",
+                      ["actor": r.owner ?? r.assignee ?? "orca", "state": "orca", "id": r.id])
+                    model.notify("已复制 Orca Worktree 派工指令")
+                  } catch { model.notify(error.localizedDescription) }
+                }
+              }
+              Button("在 T3 Code 新建线程") {
+                Task {
+                  do {
+                    _ = try await model.api.request(
+                      "agent.open",
+                      ["actor": r.owner ?? r.assignee ?? "t3code", "state": "t3code", "id": r.id])
+                    model.notify("已复制 T3 Code 任务上下文")
+                  } catch { model.notify(error.localizedDescription) }
+                }
+              }
+            }
+            .tint(Color.primary)
+            .fixedSize()
             if ["backlog", "ready"].contains(r.state) {
               Button("调整任务") { model.panel("edit", r.id) }
             }
@@ -532,6 +556,8 @@ struct AgentDetail: View {
         Picker("宿主", selection: $host) {
           if linked { Text("已关联对话").tag("linked") }
           Text("Codex").tag("codex")
+          Text("Orca Worktree").tag("orca")
+          Text("T3 Code").tag("t3code")
           Text("Claude").tag("claude")
           Text("Gemini").tag("gemini")
           Text("ChatGPT").tag("chatgpt")

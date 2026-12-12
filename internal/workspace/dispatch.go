@@ -49,6 +49,16 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return l.docPRComment(in.Path, in.Note, in.ID)
 	case "doc.pr.resolve":
 		return l.docPRResolve(in.Path, in.ID, in.State)
+	case "extensions.init":
+		return withStore(dir, func(s *Store) (any, error) { return initExtension(s.Dir, in.Title) })
+	case "extensions.list":
+		return readOnlyStore(dir, func(s *Store) (any, error) { return s.extensionsSnapshot(), nil })
+	case "taxonomy":
+		return readOnlyStore(dir, func(s *Store) (any, error) { return readTaxonomy(s.Dir), nil })
+	case "views.list":
+		return readOnlyStore(dir, func(s *Store) (any, error) { return s.extensionsSnapshot().Views, nil })
+	case "views.show":
+		return readOnlyStore(dir, func(s *Store) (any, error) { return s.showView(in.ID) })
 	case "brief", "list", "inbox.list", "todo.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.run(in) })
 	}
