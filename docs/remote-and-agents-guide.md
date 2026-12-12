@@ -10,7 +10,7 @@
 | **Codex（OpenAI）** | `workdeck mcp`（stdio）或 CLI | **ChatGPT 手机端 Remote Control**：扫码配对本机 ChatGPT 桌面端，手机直连本机仓库、选分支/worktree、审批命令、看 diff 与截图 | 电脑保持开机联网，ChatGPT 桌面端在线 |
 | **Claude Code（Anthropic）** | `claude mcp add workdeck -- workdeck mcp` | **Claude Code Remote Control**：通过 Claude 手机 App 或 `claude.ai/code` 直接接管本机会话，完整保留本机文件系统与本地 MCP 服务，支持发图与断网自动重连 | 电脑保持开机，本机 `claude` 会话在线 |
 | **Cursor** | `.cursor/mcp.json` 配置 `workdeck mcp` | **Cursor iOS Remote Control**（手机直连本机桌面端 Agent）+ **Cloud Agents**（iOS / Web / Slack / Linear 触发云端异步执行） | 本地遥控需电脑开机不休眠；Cloud Agents 需 GitHub 同步仓 |
-| **Gemini App / Gemini CLI** | Gemini Mac 授权工作区目录；Gemini CLI 配 `~/.gemini/settings.json` | **Gemini Mac App** 原生支持本地目录读写、后台隔离窗口 **Computer Use** 与语音交互；Gemini CLI 需配合手机端远程终端（如 OpenAgents / Termly / Macky） | 本机目录已授权；桌面 UI 走查需开启辅助功能与录屏权限 |
+| **Gemini App / Gemini CLI** | Gemini Mac **Desktop Task 模式直接配置 Skill** + 授权工作区目录；Gemini CLI 配 `~/.gemini/settings.json` | **Gemini Mac App** 原生支持 Skill 驱动的 Task/定时任务、本地目录读写、后台隔离窗口 **Computer Use** 与语音交互；Gemini CLI 需配合手机端远程终端（如 OpenAgents / Termly / Macky） | 本机目录已授权；桌面 UI 走查需开启辅助功能与录屏权限 |
 | **OpenCode / 通用 ACP** | `opencode.json` 注册 `workdeck mcp` | WorkDeck 桌面端右侧栏原生内嵌会话，亦可通过多 Agent 移动控台远程调度 | 本机安装对应 CLI |
 | **Grok Bot / 飞书·钉钉·IM 机器人** | 绑定本机 `.workdeck` 路径，调用 `workdeck --dir <路径>` CLI | 直接在手机 IM 聊天或群里 `@Bot` 记待办、领任务、催进度、跑定时巡检 | Bot 运行在本机或已挂载工作区的宿主机 |
 | **Orca / T3 Code** | MCP（`workdeck mcp`）+ `workdeck poll` | 专注多 `git worktree` 并行编码；WorkDeck `v1.1` 支持任务详情「派发编排」一键生成隔离 worktree 指令 | 本机安装 Orca 或 T3 Code |
@@ -94,10 +94,10 @@ claude mcp add workdeck -- workdeck mcp
 
 ### 3.4 Gemini App（macOS）与 Gemini CLI
 
-**① Gemini Mac App（推荐用于本机多仓开发 + UI 实机验收）**
+**① Gemini Mac App（Desktop / Task 模式原生支持配置 Skill，推荐用于多仓开发 + UI 实机验收）**
 1. 安装 Gemini for Mac，在 **Connected Folders** 中授权你的工作区根目录（例如 `~/Github`）；
-2. 在对话中直接让它运行 `workdeck --dir ~/Github/.workdeck brief`、`todo add`、`todo claim` 等命令；
-3. 当任务进入 `verify`（待验收）状态时，可以让 Gemini Mac App 开启后台隔离窗口 **Computer Use** 实机点击体验步骤、截图留证并回报问题。
+2. **在 Gemini App 的 Skills 中直接配置 WorkDeck Skill**：把随包的 `workspace-coordinator` / `workspace-worker`（或自定义的 `workdeck-todo`）导入/保存为 Skill；之后在 **Desktop Task 模式**下新建任务或定时任务时，无需再手配 MCP JSON，Gemini 会自动按 Skill 规范调用 `workdeck --dir ~/Github/.workdeck` 读写待办、认领任务（`todo claim`）并核对跨仓台账；
+3. 当任务进入 `verify`（待验收）状态时，可以直接让 Gemini Mac App 开启后台隔离窗口 **Computer Use** 实机点击体验步骤、截图留证并回报问题。
 
 **② Gemini CLI**
 在 `~/.gemini/settings.json` 中加入：
