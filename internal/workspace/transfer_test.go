@@ -205,3 +205,44 @@ func TestGitSyncAutoSkipsPrePushHookAndPreservesUnrelatedStagedFile(t *testing.T
 		t.Fatalf("sync auto must not commit unrelated pre-staged README.md: %s", committedFiles)
 	}
 }
+
+func TestGitSyncAutoAttachmentsGuardrailAndCatalogJSON(t *testing.T) {
+	_, localA, _ := setupGitSyncPair(t)
+
+	attDir := filepath.Join(localA, "attachments")
+	if err := os.MkdirAll(attDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Small image + catalog.json should be synced.
+	if err := os.WriteFile(filepath.Join(attDir, "shot.png"), []byte("fake-png-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(localA, "catalog.json"), []byte(`{"selfRepo":"products/open-source/workdeck"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Video file and >5MB file should be skipped by guardrail.
+	if err := os.WriteFile(filepath.Join(attDir, "demo.mp4"), []byte("fake-mp4"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	big := make([]byte, maxSyncAttachmentBytes+1024)
+	if err := os.WriteFile(filepath.Join(attDir, "huge.png"), big, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	resAny, err := gitSync(localA, "auto")
+	if err != nil {
+		t.Fatalf("sync auto failed: %v", err)
+	}
+	res := resAny.(map[string]any)
+	if !res["committed"].(bool) || !strings.Contains(res["summary"].(string), "+1 attachment") {
+		t.Fatalf("expected +1 attachment in summary: %+v", res)
+	}
+
+	tracked := runGitTest(t, localA, "ls-files")
+	if !strings.Contains(tracked, "attachments/shot.png") || !strings.Contains(tracked, "catalog.json") {
+		t.Fatalf("expected shot.png and catalog.json to be tracked: %s", tracked)
+	}
+	if strings.Contains(tracked, "demo.mp4") || strings.Contains(tracked, "huge.png") {
+		t.Fatalf("oversized/video attachments must not be tracked: %s", tracked)
+	}
+}

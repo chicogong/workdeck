@@ -1,5 +1,5 @@
 "use strict";
-const names = { today: "工作台", products: "产品", resources: "资料库" };
+const names = { board: "大盘", today: "工作台", products: "产品", resources: "资料库" };
 let selectedAgent = "",
   skillStates = [],
   syncState = null,
@@ -170,6 +170,37 @@ function sourceActor(r) {
   const actor = r.history?.[0]?.actor;
   return actor && actor !== "human" ? actor : "";
 }
+function relTime(iso) {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return stamp(iso);
+  const diff = Math.max(0, Date.now() - ts);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "刚刚";
+  if (mins < 60) return `${mins}分钟前`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}小时前`;
+  const days = Math.floor(hrs / 24);
+  if (days === 1) return "昨天";
+  if (days < 7) return `${days}天前`;
+  return stamp(iso);
+}
+function isFreshHours(iso, hours = 24) {
+  const ts = Date.parse(iso || "");
+  return Number.isFinite(ts) && Date.now() - ts <= hours * 3600000;
+}
+function freshBadge(r) {
+  if (["done", "completed", "canceled"].includes(r.state)) return "";
+  if (isFreshHours(r.created, 6)) return '<span class="badge-new hot" title="6 小时内新接入">新</span>';
+  if (isFreshHours(r.created, 24)) return '<span class="badge-new" title="24 小时内新接入">新</span>';
+  return "";
+}
+function recordKindLabel(r) {
+  if (r.id.startsWith("TODO-")) return "待办";
+  if (r.id.startsWith("IDEA-")) return r.kind === "suggestion" ? "建议" : "想法";
+  if (r.id.startsWith("TASK-")) return states[r.state] || "任务";
+  return "记录";
+}
 
 function ideaRow(r) {
   const { prio, tag, title } = parseBracketMeta(r);
@@ -180,22 +211,133 @@ function ideaRow(r) {
     r.converted_to?.length ? `已转 ${r.converted_to.length} 项` : "",
     sug ? "建议:" + sug : "",
     r.state === "organized" ? "已整理" : "",
-    stamp(r.created),
+    relTime(r.created),
   ]
     .filter(Boolean)
     .join(" · ");
-  return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">${r.kind === "suggestion" ? "◈" : "✧"}</span>${kindBadge(r.kind)}<span class="grow"><strong>${esc(title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ""}</span>${suggestionStateBadge(r)}${priority(prio)}<span class="arrow">›</span></button>`;
+  return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">${r.kind === "suggestion" ? "◈" : "✧"}</span>${freshBadge(r)}${kindBadge(r.kind)}<span class="grow"><strong>${esc(title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ""}</span>${suggestionStateBadge(r)}${priority(prio)}<span class="arrow">›</span></button>`;
 }
 function todoRow(r) {
   if (r.id.startsWith("TODO-")) {
     const { prio, tag, title } = parseBracketMeta(r);
     const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
-    const meta = [tag, doneBy || sourceActor(r), r.doc ? "关联文档" : ""]
+    const meta = [tag, doneBy || sourceActor(r), r.doc ? "关联文档" : "", relTime(r.created)]
       .filter(Boolean)
       .join(" · ");
-    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : "<small>个人</small>"}</div>`;
+    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${freshBadge(r)}${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : "<small>个人</small>"}</div>`;
   }
-  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, completedActor(r) ? "✓ " + completedActor(r) : r.owner || r.assignee].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
+  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${freshBadge(r)}${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, completedActor(r) ? "✓ " + completedActor(r) : r.owner || r.assignee, relTime(r.updated || r.created)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
+}
+function missionBoard() {
+  const allWork = records.filter((r) => /^(TODO|TASK|IDEA)-/.test(r.id));
+  const doingTasks = tasks().filter((r) => r.state === "doing");
+  const waitingTasks = decisionRecords();
+  const pendingSugs = records.filter((r) => r.id.startsWith("IDEA-") && r.state === "inbox" && r.kind === "suggestion" && (r.suggestion_state || "pending") === "pending");
+  const openTodos = records.filter((r) => r.id.startsWith("TODO-") && r.state === "todo");
+  const p01Todos = openTodos.filter((r) => ["P0", "P1"].includes(parseBracketMeta(r).prio));
+  const fresh24 = allWork.filter((r) => isFreshHours(r.created, 24) && !["done", "completed", "canceled"].includes(r.state));
+  const activeAgents = agentActivity().filter((a) => a.ongoing.length > 0);
+  const needHumanCount = waitingTasks.length + pendingSugs.length;
+
+  const kpis = `<div class="board-kpis" role="region" aria-label="全局状态总览">
+    <button type="button" class="kpi-card ${doingTasks.length ? "is-live" : ""}" data-act="boardjump" data-arg="active">
+      <span class="kpi-label"><i></i>运行中</span>
+      <strong class="kpi-value">${doingTasks.length}</strong>
+      <small>${activeAgents.length ? `${activeAgents.length} 个 Agent 正在推进` : "当前无进行中任务"}</small>
+    </button>
+    <button type="button" class="kpi-card ${needHumanCount ? "is-alert" : "is-ok"}" data-act="boardjump" data-arg="confirm">
+      <span class="kpi-label">待我拍板 / 验收</span>
+      <strong class="kpi-value">${needHumanCount}</strong>
+      <small>${needHumanCount ? `${waitingTasks.length} 项任务 · ${pendingSugs.length} 条新建议` : "全部已清空"}</small>
+    </button>
+    <button type="button" class="kpi-card" data-act="boardjump" data-arg="todo">
+      <span class="kpi-label">活跃待办</span>
+      <strong class="kpi-value">${openTodos.length}</strong>
+      <small>其中 P0/P1 重点 ${p01Todos.length} 项</small>
+    </button>
+    <button type="button" class="kpi-card ${fresh24.length ? "is-fresh" : ""}" data-act="boardjump" data-arg="inbox">
+      <span class="kpi-label">24h 新接入</span>
+      <strong class="kpi-value">${fresh24.length}</strong>
+      <small>${fresh24.length ? "刚由 Agent 或本机写入" : "近 24 小时暂无新增"}</small>
+    </button>
+  </div>`;
+
+  const recentItems = allWork
+    .filter((r) => !["canceled"].includes(r.state))
+    .sort((a, b) => (b.created || "").localeCompare(a.created || ""))
+    .slice(0, 10);
+  const freshFeed = recentItems.length
+    ? `<div class="board-feed">${recentItems
+        .map((r) => {
+          const { prio, tag, title } = parseBracketMeta(r);
+          const who = r.reporter || sourceActor(r) || r.owner || "human";
+          const done = ["done", "completed"].includes(r.state);
+          return `<button type="button" class="feed-row ${done ? "is-done" : ""}" data-act="show" data-arg="${esc(r.id)}">
+            <span class="feed-left">${freshBadge(r)}<span class="feed-kind">${esc(recordKindLabel(r))}</span><strong class="feed-title">${esc(title || r.title)}</strong></span>
+            <span class="feed-meta">${tag ? `<span class="feed-tag">${esc(tag)}</span>` : ""}${priority(prio)}<span class="feed-actor">${esc(who)}</span><time class="feed-time" title="${esc(stamp(r.created))}">${esc(relTime(r.created))}</time></span>
+          </button>`;
+        })
+        .join("")}</div>`
+    : quiet("暂无近期动态");
+
+  const humanQueue = needHumanCount
+    ? `<div class="board-stack">${waitingTasks.slice(0, 4).map((r) => {
+        const { title } = parseBracketMeta(r);
+        return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">●</span>${freshBadge(r)}${priority(r.priority)}<span class="grow"><strong>${esc(title)}</strong><small>${esc([states[r.state], r.product, relTime(r.updated)].filter(Boolean).join(" · "))}</small></span><span class="arrow">›</span></button>`;
+      }).join("")}${pendingSugs.slice(0, 4).map((r) => ideaRow(r)).join("")}</div>`
+    : '<div class="empty empty-ok">✓ 暂无需要人工拍板或验收的事项，安心观测即可</div>';
+
+  const prodStats = new Map();
+  for (const r of allWork) {
+    if (r.state === "canceled") continue;
+    const { tag } = parseBracketMeta(r);
+    const name = (tag || r.product || "未归类").trim();
+    const cur = prodStats.get(name) || { name, total: 0, done: 0, fresh: 0 };
+    cur.total++;
+    if (["done", "completed"].includes(r.state)) cur.done++;
+    if (isFreshHours(r.created, 24) && !["done", "completed"].includes(r.state)) cur.fresh++;
+    prodStats.set(name, cur);
+  }
+  const prodBars = [...prodStats.values()]
+    .sort((a, b) => (b.total - b.done) - (a.total - a.done) || b.total - a.total)
+    .slice(0, 8)
+    .map((p) => {
+      const open = p.total - p.done;
+      const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+      return `<div class="prod-bar-row"><div class="prod-bar-head"><strong>${esc(p.name)}${p.fresh ? ` <span class="badge-new">+${p.fresh}新</span>` : ""}</strong><small>待推进 ${open} · 已完成 ${p.done}/${p.total} (${pct}%)</small></div><div class="prod-track"><i style="width:${pct}%"></i></div></div>`;
+    })
+    .join("") || quiet("暂无产品进度数据");
+
+  const liveAgents = agentActivity().slice(0, 6);
+  const agentPulse = liveAgents.length
+    ? liveAgents
+        .map((a) => {
+          const busy = a.ongoing.length > 0;
+          const last = a.events[0];
+          const desc = busy
+            ? `正在执行 · ${a.ongoing[0].title}`
+            : last
+              ? `${eventNames[last.action] || last.action} · ${last.task.title}`
+              : "待命中";
+          return `<button type="button" class="entry" data-act="agent" data-arg="${esc(a.name)}"><span class="status-dot ${busy ? "busy" : "idle"}" style="position:static;flex:none"></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(desc)}${last ? " · " + relTime(last.at) : ""}</small></span><span class="arrow">›</span></button>`;
+        })
+        .join("")
+    : quiet("暂无活跃 Agent 记录");
+
+  return (
+    heading(
+      "全局大盘",
+      deliveryWeek(),
+      "只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收",
+    ) +
+    kpis +
+    region("刚接入动态", freshFeed, `<small>按创建时间倒序 · 最近 ${recentItems.length} 项</small>`) +
+    region("待我最后一步验收 / 拍板", humanQueue, `<small>${needHumanCount} 项需关注</small>`) +
+    `<div class="board-grid">` +
+    region("Agent 运行态", agentPulse) +
+    region("各产品进度", `<div class="prod-bars">${prodBars}</div>`) +
+    `</div>`
+  );
 }
 function deliveryWeek() {
   const dates = Array.from({ length: 7 }, (_, i) => {
@@ -486,11 +628,13 @@ function render() {
   $main.innerHTML =
     page === "agent"
       ? agentPage(selectedAgent)
-      : page === "today"
-      ? dashboard()
-      : page === "products"
-        ? productPage()
-        : library();
+      : page === "board"
+        ? missionBoard()
+        : page === "today"
+          ? dashboard()
+          : page === "products"
+            ? productPage()
+            : library();
   if (capture && page === "today") $("#capture-form").replaceWith(capture);
   if (page === "products") renderCatalog();
   if (page === "today") {
@@ -560,6 +704,12 @@ function showSkills() {
 }
 async function deskAction(a, arg) {
   switch (a) {
+    case "boardjump":
+      page = "today";
+      workflowStage = arg || "todo";
+      mainFocusIndex = -1;
+      render();
+      return true;
     case "stage":
       workflowStage = arg;
       mainFocusIndex = -1;

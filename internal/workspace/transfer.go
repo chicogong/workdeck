@@ -159,8 +159,62 @@ func gitSync(dir, mode string) (any, error) {
 	}
 }
 
+const maxSyncAttachmentBytes int64 = 5 << 20
+
+var syncSkipVideoExts = map[string]bool{
+	".mp4":  true,
+	".mov":  true,
+	".avi":  true,
+	".mkv":  true,
+	".webm": true,
+	".m4v":  true,
+}
+
+func collectSyncableAttachments(dir string, git func(args ...string) (string, error)) (include []string, skipped []string) {
+	attDir := filepath.Join(dir, "attachments")
+	if info, err := os.Stat(attDir); err != nil || !info.IsDir() {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	_ = filepath.WalkDir(attDir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasPrefix(d.Name(), ".") {
+			return nil
+		}
+		rel, rerr := filepath.Rel(dir, p)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		ext := strings.ToLower(filepath.Ext(d.Name()))
+		info, ierr := d.Info()
+		if ierr != nil || !info.Mode().IsRegular() {
+			return nil
+		}
+		if syncSkipVideoExts[ext] || info.Size() > maxSyncAttachmentBytes {
+			skipped = append(skipped, rel)
+			return nil
+		}
+		seen[rel] = true
+		include = append(include, rel)
+		return nil
+	})
+	if deletedRaw, err := git("ls-files", "--deleted", "-z", "--", "attachments"); err == nil && deletedRaw != "" {
+		for _, p := range strings.Split(deletedRaw, "\x00") {
+			p = filepath.ToSlash(p)
+			if p != "" && !seen[p] {
+				seen[p] = true
+				include = append(include, p)
+			}
+		}
+	}
+	return include, skipped
+}
+
 func summarizeStagedChanges(nameStatus string) string {
-	var addedTodo, addedIdea, addedTask, updated, removed int
+	var addedTodo, addedIdea, addedTask, addedAtt, updated, removed int
 	for _, line := range strings.Split(nameStatus, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -181,6 +235,8 @@ func summarizeStagedChanges(nameStatus string) string {
 				addedIdea++
 			case strings.HasPrefix(path, "tasks/"):
 				addedTask++
+			case strings.HasPrefix(path, "attachments/"):
+				addedAtt++
 			default:
 				updated++
 			}
@@ -200,6 +256,9 @@ func summarizeStagedChanges(nameStatus string) string {
 	if addedTask > 0 {
 		parts = append(parts, fmt.Sprintf("+%d task", addedTask))
 	}
+	if addedAtt > 0 {
+		parts = append(parts, fmt.Sprintf("+%d attachment", addedAtt))
+	}
 	if updated > 0 {
 		parts = append(parts, fmt.Sprintf("%d updated", updated))
 	}
@@ -213,13 +272,15 @@ func summarizeStagedChanges(nameStatus string) string {
 }
 
 func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, error) {
-	protocolPaths := []string{"inbox", "todos", "tasks", "catalog", fm}
+	protocolPaths := []string{"inbox", "todos", "tasks", "catalog", "catalog.json", fm}
 	var existing []string
 	for _, p := range protocolPaths {
 		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
 			existing = append(existing, p)
 		}
 	}
+	attPaths, skippedAtt := collectSyncableAttachments(dir, git)
+	existing = append(existing, attPaths...)
 	committed := false
 	summary := ""
 	if len(existing) > 0 {
@@ -257,14 +318,21 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		if committed {
 			msg = "已完成本地提交（当前分支未配置远端上游，跳过拉取与推送）"
 		}
-		return map[string]any{
+		if len(skippedAtt) > 0 {
+			msg += fmt.Sprintf("；已跳过 %d 个超大或视频附件", len(skippedAtt))
+		}
+		res := map[string]any{
 			"committed": committed,
 			"summary":   summary,
 			"pulled":    false,
 			"pushed":    false,
 			"message":   msg,
 			"status":    status,
-		}, nil
+		}
+		if len(skippedAtt) > 0 {
+			res["skipped_attachments"] = skippedAtt
+		}
+		return res, nil
 	}
 	if _, err := git("pull", "--rebase", "--autostash"); err != nil {
 		inRebase := false
@@ -288,11 +356,16 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		return nil, err
 	}
 	status, _ := git("status", "--short", "--branch")
-	return map[string]any{
+	res := map[string]any{
 		"committed": committed,
 		"summary":   summary,
 		"pulled":    true,
 		"pushed":    true,
 		"status":    status,
-	}, nil
+	}
+	if len(skippedAtt) > 0 {
+		res["skipped_attachments"] = skippedAtt
+		res["message"] = fmt.Sprintf("同步完成（已跳过 %d 个超大或视频附件）", len(skippedAtt))
+	}
+	return res, nil
 }
