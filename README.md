@@ -20,7 +20,7 @@
 
 > 帮我按照 WorkDeck 仓库里的 `INSTALL_BY_AI.md` 在本机安装并配置 WorkDeck：全程由你执行，先用大白话问我是仅本机使用还是多端/团队共享、是否放入演示示例数据，然后建好工作区并打开界面。
 
-面向普通用户的 1 页纸使用指南见 [`docs/guide.md`](docs/guide.md)；编排器对接（T3 Code / Orca / MCP）见 [`docs/orchestrator-integration.md`](docs/orchestrator-integration.md)；自定义扩展与 AI 协作贡献见 [`docs/extension-architecture.md`](docs/extension-architecture.md) 与 [`CONTRIBUTING_FOR_AI.md`](CONTRIBUTING_FOR_AI.md)。
+面向普通用户的 1 页纸使用指南见 [`docs/guide.md`](docs/guide.md)；多 Agent 接入与手机远程操控（Codex / Claude Code / Cursor / Gemini / Grok Bot / OpenCode）见 [`docs/remote-and-agents-guide.md`](docs/remote-and-agents-guide.md)；编排器对接（T3 Code / Orca / MCP）见 [`docs/orchestrator-integration.md`](docs/orchestrator-integration.md)；自定义扩展与 AI 协作贡献见 [`docs/extension-architecture.md`](docs/extension-architecture.md) 与 [`CONTRIBUTING_FOR_AI.md`](CONTRIBUTING_FOR_AI.md)。
 
 ## 为什么做 WorkDeck
 

@@ -14,10 +14,11 @@
 
 ## 使用与工作流文档（`docs/`）
 
+- [`remote-and-agents-guide.md`](./remote-and-agents-guide.md)：多 Agent 接入与手机远程操控指南（Codex / Claude Code / Cursor / Gemini / Grok Bot / OpenCode / Orca / T3 Code 安装配置与远程用法）。
 - [`agent-workflow.md`](./agent-workflow.md)：主 Agent 与执行 Agent 的标准协作与验收协议。
 - [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（远程 AI 记入、自动领取、大盘盯盘与闭环验收）。
-- [`orchestrator-integration.md`](./orchestrator-integration.md)：T3 Code、Orca 与 MCP 编排器集成方案（Pull 模式立即可用 + v1.1 Push 模式规划）。
-- [`extension-architecture.md`](./extension-architecture.md)：AI 原生三层声明式扩展架构蓝图。
+- [`orchestrator-integration.md`](./orchestrator-integration.md)：T3 Code、Orca 与 MCP 编排器集成方案（Pull 模式 + v1.1 Push 模式一键派工）。
+- [`extension-architecture.md`](./extension-architecture.md)：AI 原生三层声明式扩展架构蓝图（v1.1 已落地）。
 - [`catalog.md`](./catalog.md)：`catalog.json` 产品档案、仓库清单与文档指南配置说明。
 
 ## 演进方案与 RFC（`docs/`）

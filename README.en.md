@@ -19,6 +19,7 @@ Give an idea to an agent today. When you come back to your Mac, see who took it,
 Hand [`INSTALL_BY_AI.md`](INSTALL_BY_AI.md) to **Cursor, Claude Code, Codex, Gemini, or OpenCode** and ask it to install and configure WorkDeck for you.
 
 - 1-page quick guide: [`docs/guide.md`](docs/guide.md)
+- Multi-Agent setup & mobile remote control (Codex / Claude Code / Cursor / Gemini / Grok Bot / OpenCode): [`docs/remote-and-agents-guide.md`](docs/remote-and-agents-guide.md)
 - Orchestrator integration (T3 Code / Orca / MCP): [`docs/orchestrator-integration.md`](docs/orchestrator-integration.md)
 - AI-native extensibility & contribution guide: [`docs/extension-architecture.md`](docs/extension-architecture.md) · [`CONTRIBUTING_FOR_AI.md`](CONTRIBUTING_FOR_AI.md)
 
