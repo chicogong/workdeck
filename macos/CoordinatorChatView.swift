@@ -157,7 +157,7 @@ struct CoordinatorChatView: View {
         if !chat.draft.isEmpty { localDraft = chat.draft }
       }
       .onChange(of: chat.draft) { next in
-        if !next.isEmpty && next != localDraft { localDraft = next }
+        if !chat.busy && !next.isEmpty && next != localDraft { localDraft = next }
       }
       .onReceive(
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)

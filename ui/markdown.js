@@ -52,7 +52,10 @@ function guideMarkup(text, currentPath, guides) {
         try {
           target = new URL(m[4], url);
         } catch {}
-        const path = target?.pathname.slice(1);
+        let path = target?.pathname.slice(1) || "";
+        try {
+          path = decodeURIComponent(path);
+        } catch {}
         if (target?.origin === url.origin && known.has(path))
           out += btn(m[3], "guide", path, "text-btn");
         else if (/^https:\/\//i.test(m[4])) out += link(m[3], m[4]);

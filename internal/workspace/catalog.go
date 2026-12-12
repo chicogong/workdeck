@@ -270,10 +270,14 @@ func (l Location) resource(path string) (any, error) {
 			return map[string]any{"title": name, "body": strings.TrimSpace(body), "bundled": true}, nil
 		}
 	}
+	cleanPath := strings.TrimPrefix(path, "./")
+	if unescaped, err := url.PathUnescape(cleanPath); err == nil && unescaped != "" {
+		cleanPath = strings.TrimPrefix(unescaped, "./")
+	}
 	resources := l.catalog().Resources
 	for _, g := range resources {
-		if g.Path == path {
-			p, e := sourceFile(root, path)
+		if g.Path == path || g.Path == cleanPath {
+			p, e := sourceFile(root, g.Path)
 			if e != nil {
 				return nil, e
 			}
@@ -281,14 +285,15 @@ func (l Location) resource(path string) (any, error) {
 			return map[string]any{"title": g.Title, "body": string(b), "resources": resources}, e
 		}
 	}
-	if strings.EqualFold(filepath.Ext(path), ".md") {
-		p, e := sourceFile(root, path)
+	ext := strings.ToLower(filepath.Ext(cleanPath))
+	if ext == ".md" || ext == ".mdx" || ext == ".txt" || ext == ".yaml" || ext == ".yml" || ext == ".json" {
+		p, e := sourceFile(root, cleanPath)
 		if e == nil {
 			b, e := os.ReadFile(p)
 			if e != nil {
 				return nil, e
 			}
-			title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+			title := strings.TrimSuffix(filepath.Base(cleanPath), filepath.Ext(cleanPath))
 			for _, line := range strings.Split(string(b), "\n") {
 				if strings.HasPrefix(line, "# ") {
 					title = strings.TrimSpace(strings.TrimPrefix(line, "# "))

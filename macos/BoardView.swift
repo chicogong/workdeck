@@ -487,10 +487,10 @@ struct UserGuideView: View {
 
       VStack(alignment: .leading, spacing: 6) {
         Text("2. 日常 4 步用法").font(.headline)
-        Text("① 在「工作台」随手记下想法或待办；").font(.callout)
-        Text("② 让你的 AI 助手（Cursor / Claude Code / Codex / Gemini 等）领取并执行；").font(.callout)
-        Text("③ 平时只看「大盘」，通过「新」标记和进度条掌握全局动态；").font(.callout)
-        Text("④ 需要人工拍板或最后一步验收时，在「待确认」一键通过或退回。").font(.callout)
+        Text("① 随时随地记：在「工作台」随手记，或直接指挥任意 AI（手机助手、对话机器人、终端 Agent）远程写入工作区；").font(.callout)
+        Text("② AI 与定时任务领取：让指定 AI 助手（Cursor / Claude Code / Codex / Gemini / OpenCode）或定时任务自动领取、执行并回写证据；").font(.callout)
+        Text("③ 看大盘掌握全局：平时只看「大盘」，通过「新」标记和进度条掌握所有产品与 Agent 动态；").font(.callout)
+        Text("④ 人或 Agent 验收闭环：在「待确认」亲自拍板验收，或交给支持桌面操作（Computer Use）的 Agent 实机体验与打磨细节。").font(.callout)
       }
 
       Divider()

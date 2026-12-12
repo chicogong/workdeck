@@ -285,10 +285,10 @@ function showUserGuide() {
       `<p><strong>WorkDeck（工具）</strong>：装在你电脑上的控制台，用来随时记下待办、观测 AI 进度与验收交付，本身不存私人数据。</p>` +
       `<p><strong>工作区（文件夹）</strong>：存放你所有待办、想法和任务记录的目录。一个人配 AI 或多人配 AI 都用同一套工作区；需要跨机或协作时，把它绑到一个 Git 仓库即可同步。</p>` +
       `<h3>2. 日常 4 步用法</h3>` +
-      `<p>① 在「工作台」随手记下想法或待办；</p>` +
-      `<p>② 让你的 AI 助手（Cursor / Claude Code / Codex / Gemini 等）领取并执行；</p>` +
-      `<p>③ 平时只看「大盘」，通过 <strong>新</strong> 标记和进度条掌握全局动态；</p>` +
-      `<p>④ 需要人工拍板或最后一步验收时，在「待确认」一键通过或退回。</p>` +
+      `<p>① <strong>随时随地记</strong>：在「工作台」随手记，或直接指挥任意 AI（手机助手、对话机器人、终端 Agent）远程写入工作区；</p>` +
+      `<p>② <strong>AI 与定时任务领取</strong>：让指定 AI 助手（Cursor / Claude Code / Codex / Gemini / OpenCode）或定时任务自动领取、执行并回写证据；</p>` +
+      `<p>③ <strong>看大盘掌握全局</strong>：平时只看「大盘」，通过 <strong>新</strong> 标记和进度条掌握所有产品与 Agent 动态；</p>` +
+      `<p>④ <strong>人或 Agent 验收闭环</strong>：在「待确认」亲自拍板验收，或交给支持桌面操作（Computer Use）的 Agent 实机体验与打磨细节。</p>` +
       `<h3>3. 零命令行接入你的 AI</h3>` +
       `<p>不用记任何终端命令。点击下方按钮复制接入说明，粘贴到你常用的 AI 对话框里，AI 会自动帮你检查环境并接好工作区。</p>` +
       `<div class="actions">${btn("一键复制 AI 接入指令", "copyai", "", "primary")}<a class="secondary" href="https://github.com/chicogong/workdeck-workspace-template" target="_blank" rel="noreferrer noopener">查看工作区模板 ↗</a></div>` +

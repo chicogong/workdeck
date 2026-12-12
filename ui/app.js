@@ -711,7 +711,18 @@ async function dispatch(a, arg, el) {
     case "guide": {
       const request = sideEpoch;
       openDetail(modalHead("正在加载文档…", arg) + skeletonMarkup(), false);
-      const g = await api("resource", { path: arg });
+      let g;
+      try {
+        g = await api("resource", { path: arg });
+      } catch (err) {
+        if (request !== sideEpoch) return;
+        openDetail(
+          modalHead("文档加载失败", arg) +
+            `<p class="error" role="alert">${esc(err?.message || "无法读取该文档")}</p>` +
+            `<div class="actions">${btn("重试加载", "guide", arg, "secondary")}${btn("关闭", "close")}</div>`,
+        );
+        return;
+      }
       if (request !== sideEpoch) return;
       current = "";
       openDetail(
@@ -720,7 +731,7 @@ async function dispatch(a, arg, el) {
             ? ""
             : `<div class="actions">${btn("打开原文件", "open.guide", arg)}</div><div id="doc-pr-panel" data-doc="${esc(arg)}"></div>`) +
           guideMarkup(
-            g.body.replace(/^# ([^\n]+)\n/, (line, title) =>
+            String(g.body || "").replace(/^# ([^\n]+)\n/, (line, title) =>
               title.trim() === g.title.trim() ? "" : line,
             ),
             arg,
