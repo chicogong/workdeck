@@ -188,7 +188,7 @@ struct RecordDetail: View {
       label: [meta.priority, r.kindLabel, r.suggestionStateLabel, stateNames[currentState] ?? currentState, meta.product, doneBy ?? (r.owner ?? r.reportBy)]
         .compactMap { $0 }.joined(separator: "  ·  "),
       title: meta.title,
-      icon: r.isSuggestion ? "sparkles" : r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
+      icon: r.isSchedule ? "repeat.circle" : r.isSuggestion ? "sparkles" : r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
     ) {
       if !metaItems.isEmpty || (r.issueURL != nil && !r.issueURL!.isEmpty) {
         FlowRow(spacing: 10) {
@@ -357,6 +357,13 @@ struct RecordDetail: View {
             }
           }
         } else if r.isTodo {
+          if let sid = r.scheduleID, let sched = model.records.first(where: { $0.id == sid }) {
+            Button {
+              model.reveal(sched)
+            } label: {
+              Label(model.L("↻ 查看所属周期模板", "↻ View Parent Schedule") + (r.periodKey.map { " · " + $0 } ?? ""), systemImage: "repeat.circle")
+            }.buttonStyle(.bordered).controlSize(.small)
+          }
           if r.state == "todo", model.openTodos.count > 1,
             let i = model.openTodos.firstIndex(where: { $0.id == r.id })
           {
@@ -379,7 +386,72 @@ struct RecordDetail: View {
               .disabled(i + 1 >= model.openTodos.count || model.isInFlight(r.id))
             }
           }
+        } else if r.isSchedule {
+          let rt = model.scheduleRuntime(for: r)
+          HStack(spacing: 8) {
+            Text(rt.badge)
+              .font(.caption.weight(.semibold))
+              .padding(.horizontal, 8)
+              .padding(.vertical, 3)
+              .background(Capsule().fill(rt.open ? adaptivePine.opacity(0.16) : Color.secondary.opacity(0.14)))
+              .foregroundStyle(rt.open ? adaptivePine : Color.secondary)
+            if rt.open, let inst = rt.instance {
+              Button(model.L("查看当前实例", "View Active Run")) { model.reveal(inst) }
+                .buttonStyle(WorkDeckPrimaryButtonStyle())
+            } else if r.state != "archived" {
+              Button(model.L("立即运行一次", "Run Now")) { model.runSchedule(r) }
+                .buttonStyle(WorkDeckPrimaryButtonStyle())
+            }
+            if r.state == "active" {
+              Button(model.L("暂停", "Pause")) { model.act("schedule.set", r, ["state": "paused"]) }
+              Button(model.L("编辑", "Edit")) { model.panel("schedule.edit", r.id) }
+              Button(model.L("归档", "Archive")) { model.act("schedule.set", r, ["state": "archived"]) }
+            } else if r.state == "paused" {
+              Button(model.L("恢复启用", "Resume")) { model.act("schedule.set", r, ["state": "active"]) }
+              Button(model.L("编辑", "Edit")) { model.panel("schedule.edit", r.id) }
+            } else {
+              Button(model.L("恢复启用", "Resume")) { model.act("schedule.set", r, ["state": "active"]) }
+            }
+          }.disabled(model.isInFlight(r.id))
+          let schedInfo = [
+            r.scheduleMode.map { model.L("模式: ", "Mode: ") + $0 },
+            r.scheduleSpec.map { model.L("表达式: ", "Spec: ") + $0 },
+            r.scheduleTarget.map { model.L("派生目标: ", "Target: ") + ($0 == "task" ? model.L("Agent 任务", "Agent Task") : model.L("个人待办", "TODO")) },
+            rt.agent.map { model.L("当前执行 Agent: ", "Claimed Agent: ") + $0 },
+            r.hostTag.map { model.L("执行设备: ", "Host: ") + $0 },
+            r.nextRunAt.map { model.L("下次到期: ", "Next Run: ") + $0 },
+          ].compactMap { $0 }
+          if !schedInfo.isEmpty {
+            FlowRow(spacing: 10) {
+              ForEach(schedInfo, id: \.self) { item in
+                Text(item).font(.caption).foregroundStyle(.secondary)
+              }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.secondary.opacity(0.08)))
+          }
+          let derived = model.records.filter { $0.scheduleID == r.id }.sorted { $0.created > $1.created }
+          if !derived.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+              Text(model.L("已派生实例", "Derived Runs")).font(.headline)
+              ForEach(derived) { inst in
+                Button {
+                  model.reveal(inst)
+                } label: {
+                  let claim = inst.owner ?? inst.assignee
+                  Text(inst.title + " · " + inst.stateName + (claim != nil ? " · Agent: " + claim! : ""))
+                }.buttonStyle(.link)
+              }
+            }
+          }
         } else if r.isTask {
+          if let sid = r.scheduleID, let sched = model.records.first(where: { $0.id == sid }) {
+            Button {
+              model.reveal(sched)
+            } label: {
+              Label(model.L("↻ 查看所属周期模板", "↻ View Parent Schedule") + (r.periodKey.map { " · " + $0 } ?? ""), systemImage: "repeat.circle")
+            }.buttonStyle(.bordered).controlSize(.small)
+          }
           HStack {
             if ["backlog", "blocked"].contains(r.state) {
               Button("开放领取") { model.act("ready", r) }.buttonStyle(.borderedProminent)
@@ -609,8 +681,22 @@ struct WorkspaceSettings: View {
   @State private var scanning = false
   @State private var scanResult = ""
   var body: some View {
-    DetailPage(label: "工作区设置", title: "目录位置", icon: "folder") {
-      DetailText(title: "工作区根目录", value: model.root.path)
+    DetailPage(label: model.L("工作区设置", "Settings"), title: model.L("偏好与目录设置", "Preferences & Workspace"), icon: "gearshape") {
+      VStack(alignment: .leading, spacing: 8) {
+        Text(model.L("界面语言 / Language", "Language / 界面语言")).font(.headline)
+        Picker("", selection: $model.language) {
+          ForEach(AppLanguage.allCases) { lang in
+            Text(lang.displayName).tag(lang)
+          }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 240)
+        Text(model.L("切换后即时生效并自动保存，不影响工作区原始记录内容。", "Applies immediately and persists locally without modifying workspace records."))
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Divider()
+      DetailText(title: model.L("工作区根目录", "Workspace Root"), value: model.root.path)
       HStack {
         Button("更换目录…", action: model.chooseRoot)
         Button("在 Finder 中打开") { NSWorkspace.shared.open(model.root) }

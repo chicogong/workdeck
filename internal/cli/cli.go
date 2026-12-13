@@ -52,7 +52,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
 [周期性任务]
   workdeck schedule list [--state active|paused|archived] [--mode fixed|after_completion|flexible] [--due]
   workdeck schedule add --title 标题 --body 说明 --mode fixed|after_completion|flexible --spec 规则 [--target todo|task] [--tz Asia/Shanghai] [--host any] [--auto-ready]
-  workdeck schedule update|pause|resume|archive SCHED [--actor NAME]
+  workdeck schedule update|run|pause|resume|archive SCHED [--actor NAME]
   workdeck schedule tick [--now RFC3339] [--host TAG] [--dry-run] [--actor NAME]
   workdeck schedule install-daemon [--interval 900] [--host TAG] [--dry-run] | uninstall-daemon | daemon-status
 

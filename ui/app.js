@@ -50,6 +50,7 @@ const eventNames = {
   "schedule.update": "调整周期",
   "schedule.set": "变更周期状态",
   "schedule.tick": "触发周期实例",
+  "schedule.run": "立即运行周期",
   "schedule.complete": "周期实例闭环",
   "schedule.skip": "跳过过期窗口",
   "schedule.reconcile": "校准周期状态",
@@ -111,6 +112,7 @@ async function api(action, fields = {}) {
       "schedule.update",
       "schedule.set",
       "schedule.tick",
+      "schedule.run",
     ].includes(action)
   ) {
     window.webkit.messageHandlers.workdeckPanel.postMessage({
@@ -161,17 +163,77 @@ const decisionBadge = (r) =>
   r?.need_decision
     ? '<span class="pill urgent-pill">需拍板</span>'
     : "";
-const scheduleModeLabels = {
-  fixed: "固定日历",
-  after_completion: "完成后顺延",
-  flexible: "弹性周期",
+const stateLabel = (state) => {
+  const en = {
+    todo: "TODO",
+    completed: "Completed",
+    canceled: "Canceled",
+    inbox: "Inbox",
+    organized: "Organized",
+    backlog: "Backlog",
+    ready: "Ready",
+    doing: "In Progress",
+    review: "Plan Review",
+    verify: "Verify",
+    blocked: "Blocked",
+    done: "Done",
+    product: "Product",
+    resource: "Resource",
+    active: "Active",
+    paused: "Paused",
+    archived: "Archived",
+  };
+  return getLang() === "en" ? en[state] || state : states[state] || state;
+};
+const scheduleModeLabel = (m) => {
+  const map =
+    getLang() === "en"
+      ? { fixed: "Fixed", after_completion: "After Done", flexible: "Flexible" }
+      : { fixed: "固定日历", after_completion: "完成后顺延", flexible: "弹性周期" };
+  return map[m] || m || "";
 };
 const scheduleModeBadge = (m) =>
-  m && scheduleModeLabels[m]
-    ? `<span class="kind-pill sched-mode-${esc(m)}">${esc(scheduleModeLabels[m])}</span>`
+  m && scheduleModeLabel(m)
+    ? `<span class="kind-pill sched-mode-${esc(m)}">${esc(scheduleModeLabel(m))}</span>`
     : "";
+const scheduleRuntime = (r) => {
+  const inst = r?.active_instance_id
+    ? records.find((x) => x.id === r.active_instance_id)
+    : null;
+  const open = Boolean(inst && !["completed", "canceled", "done"].includes(inst.state));
+  const agent = open ? inst.owner || inst.assignee || "" : "";
+  const isExecuting = Boolean(
+    open &&
+      (["doing", "review", "verify"].includes(inst.state) ||
+        (inst.id.startsWith("TODO-") && Boolean(inst.owner))),
+  );
+  let badgeHtml = "";
+  let statusText = t("未运行 · 等待下次触发", "Idle · waiting for next run");
+  if (open && agent) {
+    if (isExecuting) {
+      badgeHtml = `<span class="pill sched-running"><i></i>${esc(t("运行中 · ", "Running · ") + agent)}</span>`;
+      statusText = t(`运行中（Agent: ${agent}）`, `Running (Agent: ${agent})`);
+    } else {
+      badgeHtml = `<span class="pill sched-claimed">${esc(t("Agent 认领 · ", "Claimed · ") + agent)}</span>`;
+      statusText = t(`已认领（Agent: ${agent}）`, `Claimed (Agent: ${agent})`);
+    }
+  } else if (open) {
+    const lbl = inst.id.startsWith("TASK-")
+      ? t("运行中 · 待认领", "Open · Unclaimed")
+      : t("运行中 · 待办", "Open TODO");
+    badgeHtml = `<span class="pill sched-open">${esc(lbl)}</span>`;
+    statusText = lbl;
+  } else if (r?.state === "active") {
+    badgeHtml = `<span class="pill sched-idle">${esc(t("未运行", "Idle"))}</span>`;
+  } else if (r?.state === "paused") {
+    statusText = t("已暂停", "Paused");
+  } else if (r?.state === "archived") {
+    statusText = t("已归档", "Archived");
+  }
+  return { open, isExecuting, agent, inst: open ? inst : null, badgeHtml, statusText };
+};
 const pill = (state) =>
-  `<span class="pill ${esc(state)}">${esc(states[state] || state)}</span>`;
+  `<span class="pill ${esc(state)}">${esc(stateLabel(state))}</span>`;
 const priority = (p) =>
   p ? `<span class="prio ${esc(p)}">${esc(p)}</span>` : "";
 const tasks = () => records.filter((r) => r.id.startsWith("TASK-"));
@@ -271,7 +333,7 @@ function go(p) {
   $main.scrollTop = 0;
 }
 const modalHead = (title, sub = "") =>
-  `<div class="modal-head"><div><small>${esc(sub)}</small><h2>${esc(title)}</h2></div><div class="head-buttons">${sideTrail.length ? btn("返回", "back", "", "close") : ""}${btn("关闭", "close", "", "close")}</div></div>`;
+  `<div class="modal-head"><div><small>${esc(sub)}</small><h2>${esc(title)}</h2></div><div class="head-buttons">${sideTrail.length ? btn(t("返回", "Back"), "back", "", "close") : ""}${btn(t("关闭", "Close"), "close", "", "close")}</div></div>`;
 const section = (title, body) =>
   body
     ? `<div class="section"><h3>${esc(title)}</h3><div class="bodytext">${esc(body)}</div></div>`
@@ -347,50 +409,58 @@ function recordDetail(id) {
       ),
     );
   } else if (r.id.startsWith("SCHED-")) {
-    const modeText = scheduleModeLabels[r.schedule_mode] || r.schedule_mode || "固定日历";
-    const targetText = r.schedule_target === "task" ? "Agent 任务" : "个人待办";
-    const missText = r.miss_policy === "skip" ? "错过即跳过" : "合并补发一次";
+    const rt = scheduleRuntime(r);
+    const modeText = scheduleModeLabel(r.schedule_mode) || t("固定日历", "Fixed");
+    const targetText = r.schedule_target === "task" ? t("Agent 任务", "Agent Task") : t("个人待办", "Personal TODO");
+    const missText = r.miss_policy === "skip" ? t("错过即跳过", "Skip missed") : t("合并补发一次", "Catch up once");
     const isDue = schedulesDue.some((d) => d.id === r.id);
     const schedMeta = [
-      `模式: ${modeText}`,
-      `表达式: ${r.schedule_spec || "—"}`,
-      `时区: ${r.timezone || "Local"}`,
-      `派生目标: ${targetText}`,
-      `执行设备: ${r.host_tag || "any"}`,
-      r.schedule_mode === "fixed" ? `错过策略: ${missText}` : "",
-      r.schedule_target === "task" ? `自动开放领取: ${r.auto_ready ? "是" : "否"}` : "",
-      `下次到期: ${r.next_run_at ? stamp(r.next_run_at) : "等待当前实例完成"}`,
-      r.last_run_at ? `上次触发: ${stamp(r.last_run_at)}` : "尚未触发",
+      `${t("运行状态", "Runtime")}: ${rt.statusText}`,
+      rt.agent ? `${t("当前执行 Agent", "Claimed Agent")}: ${rt.agent}` : "",
+      `${t("模式", "Mode")}: ${modeText}`,
+      `${t("表达式", "Spec")}: ${r.schedule_spec || "—"}`,
+      `${t("时区", "Timezone")}: ${r.timezone || "Local"}`,
+      `${t("派生目标", "Target")}: ${targetText}`,
+      `${t("执行设备", "Host")}: ${r.host_tag || "any"}`,
+      r.schedule_mode === "fixed" ? `${t("错过策略", "Miss Policy")}: ${missText}` : "",
+      r.schedule_target === "task" ? `${t("自动开放领取", "Auto Ready")}: ${r.auto_ready ? t("是", "Yes") : t("否", "No")}` : "",
+      `${t("下次到期", "Next Run")}: ${r.next_run_at ? stamp(r.next_run_at) : t("等待当前实例完成", "Waiting for active run")}`,
+      r.last_run_at ? `${t("上次触发", "Last Run")}: ${stamp(r.last_run_at)}` : t("尚未触发", "Never run"),
     ].filter(Boolean);
     const acts = [];
     if (r.state === "active") {
-      acts.push(btn("立即检查触发", "schedule.tick", r.id, "primary"));
-      acts.push(btn("暂停周期", "schedule.pause", r.id));
-      acts.push(btn("编辑周期", "schedule.edit", r.id));
-      acts.push(btn("归档", "schedule.archive", r.id));
+      if (rt.open && rt.inst) {
+        acts.push(btn(t("查看当前实例", "View Active Run"), "show", rt.inst.id, "primary"));
+      } else {
+        acts.push(btn(t("立即运行一次", "Run Now"), "schedule.run", r.id, "primary"));
+      }
+      acts.push(btn(t("暂停周期", "Pause"), "schedule.pause", r.id));
+      acts.push(btn(t("编辑周期", "Edit"), "schedule.edit", r.id));
+      acts.push(btn(t("归档", "Archive"), "schedule.archive", r.id));
     } else if (r.state === "paused") {
-      acts.push(btn("恢复启用", "schedule.resume", r.id, "primary"));
-      acts.push(btn("编辑周期", "schedule.edit", r.id));
-      acts.push(btn("归档", "schedule.archive", r.id));
+      acts.push(btn(t("恢复启用", "Resume"), "schedule.resume", r.id, "primary"));
+      if (!rt.open) acts.push(btn(t("立即运行一次", "Run Now"), "schedule.run", r.id));
+      acts.push(btn(t("编辑周期", "Edit"), "schedule.edit", r.id));
+      acts.push(btn(t("归档", "Archive"), "schedule.archive", r.id));
     } else {
-      acts.push(btn("恢复启用", "schedule.resume", r.id, "primary"));
+      acts.push(btn(t("恢复启用", "Resume"), "schedule.resume", r.id, "primary"));
     }
     body +=
-      `<div class="actions detail-action-bar">${scheduleModeBadge(r.schedule_mode)}${isDue ? '<span class="pill sched-overdue">已到期</span>' : ""}${acts.join("")}</div>` +
+      `<div class="actions detail-action-bar">${rt.badgeHtml}${scheduleModeBadge(r.schedule_mode)}${isDue ? `<span class="pill sched-overdue">${esc(t("已到期", "Due"))}</span>` : ""}${acts.join("")}</div>` +
       `<div class="meta-strip">${schedMeta.map((m) => `<span>${esc(m)}</span>`).join("")}</div>` +
       suggestedSection(r);
-    if (r.active_instance_id) {
-      const inst = records.find((y) => y.id === r.active_instance_id);
-      body += `<div class="section"><h3>当前活跃实例</h3><div class="actions">${btn(inst ? `${inst.title} (${states[inst.state] || inst.state})` : r.active_instance_id, "show", r.active_instance_id, "chip")}</div></div>`;
+    if (rt.open && rt.inst) {
+      const instLabel = `${rt.inst.title} (${stateLabel(rt.inst.state)}${rt.agent ? ` · Agent: ${rt.agent}` : ""})`;
+      body += `<div class="section"><h3>${esc(t("当前运行中实例", "Active Instance"))}</h3><div class="actions">${btn(instLabel, "show", rt.inst.id, "chip")}</div></div>`;
     }
-    body += markdownSection("周期模板内容", r.body);
+    body += markdownSection(t("周期模板内容", "Schedule Template"), r.body);
     if (r.checks?.length) {
-      body += `<div class="section"><h3>派生任务验收标准</h3>${r.checks.map((c) => `<div class="minirow">☐　${esc(c.text)}</div>`).join("")}</div>`;
+      body += `<div class="section"><h3>${esc(t("派生任务验收标准", "Acceptance Criteria"))}</h3>${r.checks.map((c) => `<div class="minirow">☐　${esc(c.text)}</div>`).join("")}</div>`;
     }
     const instances = records
       .filter((x) => x.schedule_id === r.id)
       .sort((a, b) => (b.created || "").localeCompare(a.created || ""));
-    body += panel("已派生实例", rows(instances, "尚未触发生成实例。"));
+    body += panel(t("已派生实例", "Derived Runs"), rows(instances, t("尚未触发生成实例。", "No runs created yet.")));
   } else if (r.id.startsWith("TODO-")) {
     const exp = experienceBar(r);
     const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
@@ -745,7 +815,7 @@ async function dispatch(a, arg, el) {
     }
     return;
   }
-  if (["show", "guide", "repo", "product", "agent", "skills", "userguide"].includes(a)) {
+  if (["show", "guide", "repo", "product", "agent", "skills", "userguide", "settings"].includes(a)) {
     if (
       el?.closest("#rail") &&
       sideView &&
@@ -815,8 +885,29 @@ async function dispatch(a, arg, el) {
       const count = res?.created?.length || 0;
       toast(
         count > 0
-          ? `已触发生成 ${count} 项到期实例`
-          : `已检查 ${res?.checked || 0} 项启用周期，当前无新到期项`,
+          ? t(`已触发生成 ${count} 项到期实例`, `Triggered ${count} due schedule(s)`)
+          : t(
+              `已检查 ${res?.checked || 0} 项启用周期，当前无新到期项`,
+              `Checked ${res?.checked || 0} active schedules; none due`,
+            ),
+      );
+      return;
+    }
+    case "schedule.run": {
+      const target = records.find((x) => x.id === arg);
+      if (!target) throw Error(t("周期任务不存在，请刷新", "Schedule not found; please refresh"));
+      const inst = await api("schedule.run", {
+        id: arg,
+        revision: target.revision,
+        actor: "human",
+      });
+      await refresh(true);
+      if (current === arg && !detail.hidden) recordDetail(arg);
+      toast(
+        t(
+          `已立即运行并派生：${inst?.title || arg}`,
+          `Started run: ${inst?.title || arg}`,
+        ),
       );
       return;
     }

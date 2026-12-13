@@ -839,8 +839,10 @@ func (s *Store) run(in Input) (any, error) {
 			return s.scheduleSet(in, r)
 		case "schedule.update":
 			return s.scheduleUpdate(in, r)
+		case "schedule.run":
+			return s.scheduleRun(in, r)
 		default:
-			return nil, errors.New("周期任务仅支持 schedule.update / pause / resume / archive / set")
+			return nil, errors.New("周期任务仅支持 schedule.update / run / pause / resume / archive / set")
 		}
 	}
 	if folder(r.ID) == "catalog" {

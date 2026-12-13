@@ -288,12 +288,26 @@ enum WorkflowStage: String, CaseIterable, Identifiable {
     }
   }
 }
+enum AppLanguage: String, CaseIterable, Identifiable {
+  case zh = "zh"
+  case en = "en"
+  var id: String { rawValue }
+  var displayName: String { self == .zh ? "简体中文" : "English" }
+}
+struct ScheduleRuntime {
+  let open: Bool
+  let isExecuting: Bool
+  let agent: String?
+  let instance: WorkRecord?
+  let badge: String
+}
 enum DeskArea: String {
-  static let workspaceAreas: [Self] = [.board, .tray, .products, .library]
+  static let workspaceAreas: [Self] = [.board, .tray, .schedules, .products, .library]
   case agent = "协作"
   case settings = "工作区设置"
   case board = "大盘"
   case tray = "工作台"
+  case schedules = "周期任务"
   case products = "产品"
   case library = "资料库"
 }
@@ -379,6 +393,76 @@ struct AgentInfo: Identifiable {
       return "一键同步工作区至 \(target)\(branchPart)"
     }
     return "当前仅本地 Git\(branchPart)，点击可做本地快照；到「工作区设置 → 目录与同步」可绑定远端仓库"
+  }
+  @Published var language: AppLanguage = {
+    let raw = UserDefaults.standard.string(forKey: "workdeck.lang") ?? "zh"
+    return AppLanguage(rawValue: raw) ?? .zh
+  }() {
+    didSet {
+      UserDefaults.standard.set(language.rawValue, forKey: "workdeck.lang")
+      recordsVersion += 1
+    }
+  }
+  func L(_ zh: String, _ en: String) -> String { language == .en ? en : zh }
+  func areaTitle(_ a: DeskArea) -> String {
+    guard language == .en else { return a.rawValue }
+    switch a {
+    case .agent: return "Agents"
+    case .settings: return "Settings"
+    case .board: return "Board"
+    case .tray: return "Desk"
+    case .schedules: return "Schedules"
+    case .products: return "Products"
+    case .library: return "Library"
+    }
+  }
+  func stageTitle(_ s: WorkflowStage) -> String {
+    guard language == .en else { return s.rawValue }
+    switch s {
+    case .todo: return "TODOs"
+    case .inbox: return "Inbox"
+    case .confirm: return "Confirm"
+    case .active: return "Active"
+    case .done: return "Done"
+    }
+  }
+  func scheduleRuntime(for r: WorkRecord) -> ScheduleRuntime {
+    let inst = r.activeInstanceID.flatMap { aid in records.first(where: { $0.id == aid }) }
+    let isOpen = inst != nil && !["completed", "canceled", "done"].contains(inst!.state)
+    let agent: String? = isOpen ? ([inst?.owner, inst?.assignee].compactMap { $0 }.first { !$0.isEmpty }) : nil
+    let executing = isOpen && (["doing", "review", "verify"].contains(inst!.state) || (inst!.isTodo && agent != nil))
+    let badge: String
+    if isOpen, let agent {
+      badge = executing ? L("● 运行中 · \(agent)", "● Running · \(agent)") : L("Agent 认领 · \(agent)", "Claimed · \(agent)")
+    } else if isOpen, let inst {
+      badge = inst.isTask ? L("运行中 · 待认领", "Open · Unclaimed") : L("运行中 · 待办", "Open TODO")
+    } else if r.state == "active" {
+      badge = L("未运行", "Idle")
+    } else if r.state == "paused" {
+      badge = L("已暂停", "Paused")
+    } else {
+      badge = L("已归档", "Archived")
+    }
+    return ScheduleRuntime(open: isOpen, isExecuting: executing, agent: agent, instance: isOpen ? inst : nil, badge: badge)
+  }
+  var runningScheduleCount: Int {
+    records.filter { $0.isSchedule && $0.state == "active" && scheduleRuntime(for: $0).open }.count
+  }
+  func runSchedule(_ r: WorkRecord) {
+    act("schedule.run", r)
+    notify(L("已触发立即运行：\(r.title)", "Started run: \(r.title)"))
+  }
+  func tickSchedules() {
+    guard !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        _ = try await api.request("schedule.tick", ["actor": "human"])
+        await refresh()
+        notify(L("已检查并触发到期周期任务", "Checked and triggered due schedules"))
+      } catch { notify(error.localizedDescription) }
+    }
   }
   @Published var notifyEnabled: Bool = {
     if UserDefaults.standard.object(forKey: "workdeck.notifyEnabled") == nil { return true }
@@ -484,7 +568,7 @@ struct AgentInfo: Identifiable {
       if let owner = r.owner, r.state == "doing" {
         entries[owner, default: AgentInfo(id: owner)].active.append(r)
       }
-      for e in r.history ?? [] where !["human", "workdeck", ""].contains(e.actor) {
+      for e in r.history ?? [] where !["human", "workdeck", "scheduler", ""].contains(e.actor) {
         entries[e.actor, default: AgentInfo(id: e.actor)].recent.append((r, e))
       }
     }
@@ -512,6 +596,20 @@ struct AgentInfo: Identifiable {
   }
   func workRow(_ r: WorkRecord) -> TrayRow {
     let currentState = effectiveState(r)
+    if r.isSchedule {
+      let rt = scheduleRuntime(for: r)
+      let sym = rt.open ? "play.circle.fill" : (currentState == "paused" ? "pause.circle" : "repeat.circle")
+      let info = [
+        rt.badge,
+        r.scheduleSpec,
+        r.product,
+        r.scheduleTarget == "task" ? L("Agent 任务", "Agent Task") : L("个人待办", "TODO"),
+      ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+      return TrayRow(
+        id: r.id, title: r.title, subtitle: info, symbol: sym, state: currentState,
+        priority: r.priority, revision: r.revision, freshLevel: 0
+      )
+    }
     let symbol: String
     switch currentState {
     case "verify", "review": symbol = "tray.and.arrow.down"
@@ -528,14 +626,16 @@ struct AgentInfo: Identifiable {
     let doneBy = completedActor(for: r).map { "✓ " + $0 }
     let rel = workRelativeTime(r.created)
     let fresh = ["done", "completed", "canceled"].contains(currentState) ? 0 : workFreshLevel(r.created)
+    let ownerStr: String? = doneBy ?? ((r.owner ?? r.assignee).map { "Agent: " + $0 } ?? r.reportBy)
     let info = [
-      r.needDecision == true ? "需拍板" : nil,
+      r.needDecision == true ? L("需拍板", "Decision") : nil,
+      r.scheduleID != nil ? L("↻ 周期", "↻ Recurring") : nil,
       r.kindLabel,
       r.suggestionStateLabel,
       meta.product,
-      doneBy ?? (r.owner ?? r.assignee ?? r.reportBy),
-      r.suggestedSummary.map { "建议: " + $0 },
-      r.isTodo ? (currentState == "canceled" ? "已取消" : nil) : (stateNames[currentState] ?? currentState),
+      ownerStr,
+      r.suggestedSummary.map { L("建议: ", "Suggested: ") + $0 },
+      r.isTodo ? (currentState == "canceled" ? L("已取消", "Canceled") : nil) : (stateNames[currentState] ?? currentState),
       rel.isEmpty ? nil : rel,
     ]
       .compactMap { $0 }.joined(separator: " · ")
@@ -642,6 +742,14 @@ struct AgentInfo: Identifiable {
           group("complete", "已完成", items.map(workRow), always: true)
         }
       }
+    case .schedules:
+      let allSched = records.filter { $0.isSchedule }
+      let running = allSched.filter { $0.state == "active" && scheduleRuntime(for: $0).open }
+      let idle = allSched.filter { $0.state == "active" && !scheduleRuntime(for: $0).open }
+      let other = allSched.filter { $0.state != "active" }
+      group("sched_running", L("运行中", "Running"), running.map(workRow))
+      group("sched_idle", L("未运行（启用中）", "Idle (Active)"), idle.map(workRow), always: running.isEmpty)
+      group("sched_other", L("已暂停 / 已归档", "Paused / Archived"), other.map(workRow))
     case .products:
       group(
         "products", "产品目录",
@@ -738,6 +846,9 @@ struct AgentInfo: Identifiable {
   func reveal(_ record: WorkRecord) {
     if area == .agent && rows().contains(where: { $0.id == record.id }) {
       select(record.id)
+    } else if record.isSchedule {
+      navigate(.schedules)
+      selected = record.id
     } else if record.state == "product" {
       navigate(.products)
       selected = "product:" + record.title

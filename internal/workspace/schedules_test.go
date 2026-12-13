@@ -273,3 +273,63 @@ func TestScheduleFlexibleHostTagAndLaunchdPlist(t *testing.T) {
 		t.Fatalf("expected plist removed after uninstall")
 	}
 }
+
+func TestScheduleRunAndAgentClaim(t *testing.T) {
+	dir := t.TempDir()
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	// Create an idle fixed schedule whose next run is in the future, targeting an auto-ready TASK.
+	out, err := Dispatch(dir, dir, Input{
+		Action: "schedule.add",
+		Actor:  "human",
+		Proposal: Proposal{
+			Title:    "非定时巡检与认领验证",
+			Body:     "手动运行后由 Agent 认领执行",
+			Product:  "WorkDeck",
+			Priority: "P1",
+			Criteria: []string{"确认 Agent 认领并回写状态"},
+		},
+		ScheduleMode: "fixed",
+		ScheduleSpec: "weekly@mon 09:00",
+		Timezone:     "UTC",
+		Target:       "task",
+		AutoReady:    true,
+		Now:          "2026-12-13T08:00:00Z",
+	})
+	if err != nil {
+		t.Fatalf("schedule.add failed: %v", err)
+	}
+	sched := out.(Record)
+
+	// Run immediately on demand even though next_run_at is in the future.
+	runOut, err := Dispatch(dir, dir, Input{Action: "schedule.run", ID: sched.ID, Actor: "human", Now: "2026-12-13T09:00:00Z"})
+	if err != nil {
+		t.Fatalf("schedule.run failed: %v", err)
+	}
+	inst := runOut.(Record)
+	if !strings.HasPrefix(inst.ID, "TASK-") || inst.ScheduleID != sched.ID || inst.State != "ready" {
+		t.Fatalf("unexpected run instance: %+v", inst)
+	}
+
+	// Second schedule.run while active instance is still open must be rejected cleanly.
+	if _, err := Dispatch(dir, dir, Input{Action: "schedule.run", ID: sched.ID, Actor: "human"}); err == nil {
+		t.Fatalf("expected duplicate schedule.run to fail while active instance is open")
+	}
+
+	// Agent claims the materialized task -> owner is tracked on the active instance.
+	claimed, err := Dispatch(dir, dir, Input{Action: "claim", ID: inst.ID, Actor: "claude-code"})
+	if err != nil {
+		t.Fatalf("claim failed: %v", err)
+	}
+	if claimed.(Record).Owner != "claude-code" || claimed.(Record).State != "doing" {
+		t.Fatalf("expected claude-code doing, got %+v", claimed)
+	}
+	schedAfter, err := Dispatch(dir, dir, Input{Action: "show", ID: sched.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if schedAfter.(Record).ActiveInstanceID != inst.ID {
+		t.Fatalf("expected ActiveInstanceID=%s, got %s", inst.ID, schedAfter.(Record).ActiveInstanceID)
+	}
+}

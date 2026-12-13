@@ -292,17 +292,19 @@ struct SourceColumn: View {
     switch area {
     case .board: return "gauge.with.dots.needle.67percent"
     case .tray: return "tray.full"
+    case .schedules: return "repeat.circle"
     case .products: return "square.stack.3d.up"
     default: return "folder"
     }
   }
   private func areaHelp(_ area: DeskArea) -> String {
     switch area {
-    case .board: return "全局大盘：只读观测进度、待验收队列与 24h 新接入"
-    case .tray: return "工作台：记录想法、管理待办与处理待确认交付"
-    case .products: return "产品：管理各个产品档案、蓝图与关联仓库"
-    case .library: return "资料库：浏览本地文档、资源与仓库目录"
-    default: return area.rawValue
+    case .board: return model.L("全局大盘：只读观测进度、待验收队列与 24h 新接入", "Mission Board: overview of runs, reviews & intake")
+    case .tray: return model.L("工作台：记录想法、管理待办与处理待确认交付", "Desk: capture ideas, manage TODOs & reviews")
+    case .schedules: return model.L("周期任务：查看运行中/未运行周期模板与 Agent 认领状态", "Schedules: recurring templates, live runs & agent claims")
+    case .products: return model.L("产品：管理各个产品档案、蓝图与关联仓库", "Products: product cards, blueprints & repos")
+    case .library: return model.L("资料库：浏览本地文档、资源与仓库目录", "Library: local docs, resources & repositories")
+    default: return model.areaTitle(area)
     }
   }
   @ViewBuilder
@@ -323,17 +325,17 @@ struct SourceColumn: View {
           }
         })
     ) {
-      Section("工作区") {
+      Section(model.L("工作区", "Workspace")) {
         ForEach(DeskArea.workspaceAreas, id: \.rawValue) { area in
-          SidebarLabel(title: area.rawValue, symbol: areaSymbol(area))
-            .badge(area == .tray ? model.pendingAttentionCount : 0)
+          SidebarLabel(title: model.areaTitle(area), symbol: areaSymbol(area))
+            .badge(area == .tray ? model.pendingAttentionCount : (area == .schedules ? model.runningScheduleCount : 0))
             .help(areaHelp(area))
             .tag(area.rawValue)
         }
       }
       Section {
         if workers.isEmpty {
-          Text("暂无执行者")
+          Text(model.L("暂无执行者", "No agents yet"))
             .font(.caption)
             .foregroundStyle(Color.secondary)
             .padding(.vertical, 2)
@@ -344,7 +346,7 @@ struct SourceColumn: View {
         }
       } header: {
         HStack {
-          Text("执行团队")
+          Text(model.L("执行团队", "Agents"))
           Spacer()
           Button {
             model.panel("registeragent")
@@ -513,7 +515,7 @@ struct TrayColumn: View {
         Text(
           model.area == .agent
             ? (model.agentName == "coordinator" ? model.coordinator.botName : model.agentName)
-            : model.area.rawValue
+            : model.areaTitle(model.area)
         ).font(.system(size: 23, weight: .semibold)).accessibilityAddTraits(
           .isHeader)
         Spacer()
@@ -529,19 +531,19 @@ struct TrayColumn: View {
             Button {
               model.select(nil)
             } label: {
-              Label("总览", systemImage: "gauge.with.dots.needle.67percent")
+              Label(model.L("总览", "Overview"), systemImage: "gauge.with.dots.needle.67percent")
                 .font(.caption)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .help("返回全局大盘总览")
+            .help(model.L("返回全局大盘总览", "Back to Board Overview"))
           }
           Menu {
-            Button("使用指南与 AI 接入") { model.openGuide() }
+            Button(model.L("使用指南与 AI 接入", "Guide & AI Setup")) { model.openGuide() }
             if model.hasExampleRecords {
-              Button("一键清空演示示例") { model.clearExamples() }
+              Button(model.L("一键清空演示示例", "Clear Demo Data")) { model.clearExamples() }
             } else {
-              Button("载入演示示例（星云笔记）") { model.seedExamples() }
+              Button(model.L("载入演示示例（星云笔记）", "Load Demo Data")) { model.seedExamples() }
             }
           } label: {
             Image(systemName: "ellipsis.circle")
@@ -551,18 +553,21 @@ struct TrayColumn: View {
           .menuStyle(.borderlessButton)
           .menuIndicator(.hidden)
           .fixedSize()
-          .help("大盘选项")
-          .accessibilityLabel("大盘选项")
+          .help(model.L("大盘选项", "Board Options"))
+          .accessibilityLabel(model.L("大盘选项", "Board Options"))
         } else if model.area != .settings {
           Menu {
             switch model.area {
             case .agent, .settings, .board: EmptyView()
             case .tray:
-              Button("新建 Agent 任务") { model.panel("newtask") }
-            case .products: Button("新建产品档案") { model.panel("newproduct") }
+              Button(model.L("新建 Agent 任务", "New Agent Task")) { model.panel("newtask") }
+            case .schedules:
+              Button(model.L("新建周期任务", "New Schedule")) { model.panel("newschedule") }
+              Button(model.L("检查到期 (Tick)", "Check Due (Tick)")) { model.tickSchedules() }
+            case .products: Button(model.L("新建产品档案", "New Product")) { model.panel("newproduct") }
             case .library:
-              Button("登记资源") { model.panel("newresource") }
-              Toggle("显示仓库和历史事项", isOn: $model.includeRepos)
+              Button(model.L("登记资源", "Add Resource")) { model.panel("newresource") }
+              Toggle(model.L("显示仓库和历史事项", "Show Repos & Legacy"), isOn: $model.includeRepos)
             }
           } label: {
             Image(systemName: "ellipsis.circle")
@@ -613,7 +618,7 @@ struct TrayColumn: View {
             let count = model.stageCount(stage)
             if !stage.isConditional || count > 0 || model.workflowStage == stage {
               StagePillButton(
-                title: stage.rawValue,
+                title: model.stageTitle(stage),
                 count: count,
                 active: model.workflowStage == stage,
                 isAlert: stage == .confirm && count > 0

@@ -2156,6 +2156,88 @@ summary {
   border-color: #c8ddd4;
   background: #f3faf6;
 }
+.pill.sched-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #e1f5e9;
+  color: #156d42;
+  font-weight: 600;
+}
+.pill.sched-running i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 2px #16a34a33;
+}
+.pill.sched-claimed {
+  background: #e8f0fe;
+  color: #1f569c;
+  font-weight: 600;
+}
+.pill.sched-open {
+  background: #fbefda;
+  color: #916c31;
+}
+.pill.sched-idle {
+  background: #f1f2f5;
+  color: #6b6e79;
+}
+.sched-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.sched-row:hover {
+  background: #f7f7fa;
+  border-radius: 6px;
+}
+.sched-row .sched-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  text-align: left;
+}
+.sched-row .sched-main strong {
+  font-weight: 550;
+}
+.sched-row .sched-main small {
+  display: block;
+  font-size: 11px;
+  color: var(--faint);
+}
+.sched-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.lang-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  gap: 3px;
+}
+.lang-toggle button {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--soft);
+}
+.lang-toggle button.active {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 3px #00000014;
+}
 @media (prefers-color-scheme: dark) {
   .sched-mode-fixed {
     background: #1e332c;
@@ -2184,6 +2266,25 @@ summary {
   .pill.sched-overdue {
     background: #3d2224;
     color: #f29b9b;
+  }
+  .pill.sched-running {
+    background: #183626;
+    color: #6ee7a8;
+  }
+  .pill.sched-claimed {
+    background: #1d2f47;
+    color: #93c5fd;
+  }
+  .pill.sched-open {
+    background: #3e311d;
+    color: #f0c97e;
+  }
+  .pill.sched-idle {
+    background: #292c32;
+    color: #9aa0aa;
+  }
+  .sched-row:hover {
+    background: #26292d;
   }
   .daemon-bar.is-ok {
     background: #1d2d26;

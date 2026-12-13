@@ -434,6 +434,19 @@ func mcpTools() []mcpTool {
 				},
 			},
 		},
+		{
+			Name:        "workdeck_run_schedule",
+			Description: "Immediately materialize a single idle recurring schedule (SCHED-*) on demand, guarding against duplicate active instances.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Schedule ID (SCHED-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
 	}
 }
 
@@ -658,6 +671,8 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "schedule.set"
 	case "workdeck_tick_schedules":
 		in.Action = "schedule.tick"
+	case "workdeck_run_schedule":
+		in.Action = "schedule.run"
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}

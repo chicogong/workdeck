@@ -1,5 +1,27 @@
 "use strict";
 
+function getLang() {
+  try {
+    return localStorage.getItem("workdeck.lang") === "en" ? "en" : "zh";
+  } catch {
+    return "zh";
+  }
+}
+function setLang(lang) {
+  const next = lang === "en" ? "en" : "zh";
+  try {
+    localStorage.setItem("workdeck.lang", next);
+  } catch {}
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = next === "en" ? "en" : "zh-CN";
+    document.title = next === "en" ? "WorkDeck · Workspace" : "WorkDeck · 工作区";
+  }
+  return next;
+}
+function t(zh, en) {
+  return getLang() === "en" ? en : zh;
+}
+
 function esc(x) {
   return String(x ?? "").replace(
     /[&<>"']/g,

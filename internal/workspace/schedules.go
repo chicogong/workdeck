@@ -1174,3 +1174,71 @@ func (s *Store) scheduleTick(in Input) (any, error) {
 	}
 	return report, nil
 }
+
+// scheduleRun immediately materializes a single schedule on demand when no open instance is active.
+func (s *Store) scheduleRun(in Input, r Record) (any, error) {
+	if in.Revision != 0 && r.Revision != in.Revision {
+		return nil, errors.New("周期任务已修改，请刷新")
+	}
+	if r.State == "archived" {
+		return nil, errors.New("已归档的周期任务不能直接运行，请先恢复启用")
+	}
+	nowTime := time.Now()
+	if strings.TrimSpace(in.Now) != "" {
+		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(in.Now))
+		if err != nil {
+			return nil, fmt.Errorf("无效 --now 时间格式（须为 RFC3339）: %w", err)
+		}
+		nowTime = parsed
+	}
+	_, loc, err := cleanTimezone(r.Timezone)
+	if err != nil {
+		loc = time.Local
+	}
+	localNow := nowTime.In(loc)
+
+	if r.ActiveInstanceID != "" {
+		if inst, ok := s.Records[r.ActiveInstanceID]; ok && !isInstanceClosed(inst) {
+			return nil, fmt.Errorf("该周期任务当前已有活跃实例正在进行中（%s），请先完成或查看现有实例", inst.ID)
+		}
+		r.ActiveInstanceID = ""
+	}
+
+	var periodKey string
+	switch r.ScheduleMode {
+	case "fixed":
+		periodKey = localNow.Format("2006-01-02T15:04")
+		if r.NextRunAt == "" {
+			if next, err := computeInitialNextRun("fixed", r.ScheduleSpec, loc, localNow); err == nil {
+				r.NextRunAt = next
+			}
+		} else if dueAt, err := time.Parse(time.RFC3339, r.NextRunAt); err == nil && !dueAt.After(nowTime) {
+			if next, err := computeInitialNextRun("fixed", r.ScheduleSpec, loc, localNow); err == nil {
+				r.NextRunAt = next
+			}
+		}
+	case "after_completion":
+		periodKey = localNow.Format("2006-01-02")
+		r.NextRunAt = ""
+	case "flexible":
+		pKey, nextBucket, err := flexiblePeriodKeyAndNext(localNow, r.ScheduleSpec)
+		if err != nil {
+			return nil, err
+		}
+		periodKey = pKey
+		r.NextRunAt = nextBucket.Format(time.RFC3339)
+	default:
+		periodKey = localNow.Format("2006-01-02")
+	}
+
+	actor := who(in.Actor)
+	inst := s.materializeInstance(r, periodKey, actor)
+	r.LastRunAt = nowTime.UTC().Format(time.RFC3339)
+	r.LastPeriodKey = periodKey
+	r.ActiveInstanceID = inst.ID
+	r.log(actor, "schedule.run", inst.ID+" · "+periodKey)
+	if err := s.save(inst, r); err != nil {
+		return nil, err
+	}
+	return inst, nil
+}

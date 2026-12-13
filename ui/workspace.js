@@ -1,5 +1,8 @@
 "use strict";
-const names = { board: "大盘", today: "工作台", schedules: "周期任务", products: "产品", resources: "资料库" };
+const navNames = () =>
+  getLang() === "en"
+    ? { board: "Board", today: "Desk", schedules: "Schedules", products: "Products", resources: "Library" }
+    : { board: "大盘", today: "工作台", schedules: "周期任务", products: "产品", resources: "资料库" };
 let selectedAgent = "",
   skillStates = [],
   syncState = null,
@@ -17,17 +20,39 @@ let selectedAgent = "",
   suggestionStateFilter = "all",
   scheduleStateFilter = "active",
   scheduleModeFilter = "all",
+  scheduleRunFilter = "all",
   daemonStatus = null;
 let sideTrail = [],
   sideView = null,
   sideEpoch = 0;
 const workflowStages = [
-  { id: "todo", label: "待办", match: (r) => r.id.startsWith("TODO-") && r.state === "todo" },
-  { id: "inbox", label: "收集", match: (r) => r.state === "inbox" },
-  { id: "confirm", label: "待确认", urgent: true, match: (r) => r.id.startsWith("TASK-") && (["verify", "blocked", "review"].includes(r.state) || Boolean(r.need_decision)) },
-  { id: "active", label: "进行中", conditional: true, match: (r) => r.id.startsWith("TASK-") && ["backlog", "ready", "doing"].includes(r.state) },
-  { id: "done", label: "已完成", match: (r) => ["done", "completed"].includes(r.state) },
+  { id: "todo", label: "待办", en: "TODOs", match: (r) => r.id.startsWith("TODO-") && r.state === "todo" },
+  { id: "inbox", label: "收集", en: "Inbox", match: (r) => r.state === "inbox" },
+  { id: "confirm", label: "待确认", en: "Confirm", urgent: true, match: (r) => r.id.startsWith("TASK-") && (["verify", "blocked", "review"].includes(r.state) || Boolean(r.need_decision)) },
+  { id: "active", label: "进行中", en: "Active", conditional: true, match: (r) => r.id.startsWith("TASK-") && ["backlog", "ready", "doing"].includes(r.state) },
+  { id: "done", label: "已完成", en: "Done", match: (r) => ["done", "completed"].includes(r.state) },
 ];
+const stageLabel = (s) => (getLang() === "en" ? s.en || s.label : s.label);
+function updateChromeI18n() {
+  const isEn = getLang() === "en";
+  document.documentElement.lang = isEn ? "en" : "zh-CN";
+  document.title = isEn ? "WorkDeck · Workspace" : "WorkDeck · 工作区";
+  const searchBtn = $("#search-button");
+  if (searchBtn) {
+    searchBtn.innerHTML = `${isEn ? "Search" : "搜索"} <kbd>⌘ K</kbd>`;
+    searchBtn.setAttribute("aria-label", isEn ? "Search workspace" : "搜索工作区");
+  }
+  const refBtn = $("#refresh-button");
+  if (refBtn) {
+    refBtn.title = isEn ? "Refresh workspace (⌘R)" : "刷新工作区 (⌘R)";
+    refBtn.setAttribute("aria-label", isEn ? "Refresh workspace" : "刷新工作区");
+  }
+  const setBtn = $("#settings-button");
+  if (setBtn) {
+    setBtn.title = isEn ? "Settings" : "设置";
+    setBtn.setAttribute("aria-label", isEn ? "Settings" : "设置");
+  }
+}
 const avatar = (name, main = false) =>
   `<span class="avatar ${main ? "lead" : ""}" aria-hidden="true">${esc(main ? "✳" : Array.from(name.trim())[0]?.toUpperCase() || "A")}</span>`;
 const region = (title, content, controls = "") =>
@@ -83,45 +108,45 @@ function renderOverview() {
   const skills = skillStates
     .map(
       (s) =>
-        `<div class="skill-mini"><span>${s.name === "workspace-coordinator" ? "协调员" : "执行者"}</span><small>${s.scope ? "已安装 · " + esc(s.scope) : "未安装"}</small></div>`,
+        `<div class="skill-mini"><span>${s.name === "workspace-coordinator" ? t("协调员", "Coordinator") : t("执行者", "Worker")}</span><small>${s.scope ? t("已安装 · ", "Installed · ") + esc(s.scope) : t("未安装", "Not installed")}</small></div>`,
     )
     .join("");
   const syncBtn = syncProgress.running
-    ? `<button type="button" class="secondary small" disabled>同步中…</button>`
-    : btn(syncProgress.error ? "重试同步" : "一键同步", "sync", "auto", "secondary small");
+    ? `<button type="button" class="secondary small" disabled>${esc(t("同步中…", "Syncing…"))}</button>`
+    : btn(syncProgress.error ? t("重试同步", "Retry Sync") : t("一键同步", "Sync Now"), "sync", "auto", "secondary small");
   const syncProgressHtml = syncProgress.running
     ? `<div class="sync-progress" role="progressbar" aria-valuenow="${syncProgress.percent}" aria-valuemin="0" aria-valuemax="100"><div class="sync-track"><i class="sync-bar" style="width:${syncProgress.percent}%"></i></div><small class="sync-step">${esc(syncProgress.step)}</small></div>`
     : syncProgress.error
-      ? `<div class="sync-detail is-error">同步失败：${esc(syncProgress.error)}</div>`
+      ? `<div class="sync-detail is-error">${esc(t("同步失败：", "Sync failed: "))}${esc(syncProgress.error)}</div>`
       : syncProgress.detail
         ? `<div class="sync-detail">${esc(syncProgress.detail)}</div>`
         : "";
   const syncBlock =
     syncState?.available === false
-      ? `<div class="sync-card"><div class="sync-head"><span>当前仅本机保存</span>${btn("原地开启同步", "syncinit", "", "secondary small")}</div><div class="sync-detail">可随时升级为独立 Git 同步目录，只补不盖，绝不影响已有记录。</div><div class="sync-actions">${btn("复制给 AI 帮我配", "copyai", "", "text-btn")}<a class="text-btn" href="https://github.com/chicogong/workdeck-workspace-template" target="_blank" rel="noreferrer noopener">工作区模板 ↗</a></div></div>`
-      : `<div class="sync-card"><div class="sync-head"><span>${esc(syncState?.label || "Git 远端同步")}</span>${syncBtn}</div>${syncProgressHtml}</div>`;
-  const quickGuide = `<div class="guide-card"><div class="sync-actions">${btn("使用指南", "userguide", "", "secondary small")}${btn("复制 AI 接入指令", "copyai", "", "text-btn")}</div></div>`;
+      ? `<div class="sync-card"><div class="sync-head"><span>${esc(t("当前仅本机保存", "Local only"))}</span>${btn(t("原地开启同步", "Enable Git Sync"), "syncinit", "", "secondary small")}</div><div class="sync-detail">${esc(t("可随时升级为独立 Git 同步目录，只补不盖，绝不影响已有记录。", "Upgrade to Git sync anytime without touching existing records."))}</div><div class="sync-actions">${btn(t("复制给 AI 帮我配", "Copy AI Setup"), "copyai", "", "text-btn")}<a class="text-btn" href="https://github.com/chicogong/workdeck-workspace-template" target="_blank" rel="noreferrer noopener">${esc(t("工作区模板 ↗", "Template ↗"))}</a></div></div>`
+      : `<div class="sync-card"><div class="sync-head"><span>${esc(syncState?.label || t("Git 远端同步", "Git Remote Sync"))}</span>${syncBtn}</div>${syncProgressHtml}</div>`;
+  const quickGuide = `<div class="guide-card"><div class="sync-actions">${btn(t("使用指南", "Guide"), "userguide", "", "secondary small")}${btn(t("设置", "Settings"), "settings", "", "secondary small")}${btn(t("复制 AI 指令", "Copy AI Prompt"), "copyai", "", "text-btn")}</div></div>`;
   $("#overview").innerHTML =
-    `<div class="lead-card"><div class="person-title"><span class="avatar-wrap">${avatar("主", true)}<i class="status-dot online" aria-hidden="true"></i></span><div><h3>WorkDeck Bot</h3><small>工作区指挥官 · 在线</small></div>${btn("设置", "agent", "coordinator", "text-btn")}</div><button type="button" class="lead-button" data-act="chat" data-arg="coordinator">发起对话 ↗ <kbd class="kbd-pill">⌘J</kbd></button></div>` +
-    region("工作区同步", syncBlock) +
-    region("上手与 AI 接入", quickGuide) +
+    `<div class="lead-card"><div class="person-title"><span class="avatar-wrap">${avatar("主", true)}<i class="status-dot online" aria-hidden="true"></i></span><div><h3>WorkDeck Bot</h3><small>${esc(t("工作区指挥官 · 在线", "Coordinator · Online"))}</small></div>${btn(t("配置", "Setup"), "agent", "coordinator", "text-btn")}</div><button type="button" class="lead-button" data-act="chat" data-arg="coordinator">${esc(t("发起对话 ↗", "Open Chat ↗"))} <kbd class="kbd-pill">⌘J</kbd></button></div>` +
+    region(t("工作区同步", "Workspace Sync"), syncBlock) +
+    region(t("设置与上手", "Settings & Guide"), quickGuide) +
     region(
-      "执行团队",
+      t("执行团队", "Agents"),
       agentRows(),
-      btn("＋ 添加", "registeragent", "", "text-btn"),
+      btn(t("＋ 添加", "+ Add"), "registeragent", "", "text-btn"),
     ) +
-    region("Codex Skills", skills, btn("管理", "skills", "", "text-btn"));
+    region("Codex Skills", skills, btn(t("管理", "Manage"), "skills", "", "text-btn"));
 }
 function navigation() {
-  $("#nav").innerHTML = Object.entries(names)
+  $("#nav").innerHTML = Object.entries(navNames())
     .map(
       ([k, n]) =>
-        `<button class="nav ${page === k ? "active" : ""}" aria-current="${page === k ? "page" : "false"}" data-act="nav" data-arg="${k}">${n}</button>`,
+        `<button class="nav ${page === k ? "active" : ""}" aria-current="${page === k ? "page" : "false"}" data-act="nav" data-arg="${k}">${esc(n)}</button>`,
     )
     .join("");
 }
 function composer() {
-  return `<form id="capture-form" class="composer"><textarea aria-label="想法、建议或待办" id="capture-text" placeholder="随手记一个想法、外部建议或个人待办…（⌘↵ 提交）" rows="2" required>${esc(draftText)}</textarea><div class="composer-tools"><select aria-label="记录类型" id="capture-kind"><option value="inbox" ${captureKind === "inbox" ? "selected" : ""}>想法（收集箱）</option><option value="suggestion" ${captureKind === "suggestion" ? "selected" : ""}>建议（收集箱）</option><option value="todo" ${captureKind === "todo" ? "selected" : ""}>个人待办</option></select><button type="submit" class="primary">记下 <span aria-hidden="true">↵</span></button></div></form>`;
+  return `<form id="capture-form" class="composer"><textarea aria-label="${esc(t("想法、建议或待办", "Idea, suggestion, or TODO"))}" id="capture-text" placeholder="${esc(t("随手记一个想法、外部建议或个人待办…（⌘↵ 提交）", "Capture an idea, suggestion, or TODO… (⌘↵ to submit)"))}" rows="2" required>${esc(draftText)}</textarea><div class="composer-tools"><select aria-label="${esc(t("记录类型", "Record type"))}" id="capture-kind"><option value="inbox" ${captureKind === "inbox" ? "selected" : ""}>${esc(t("想法（收集箱）", "Idea (Inbox)"))}</option><option value="suggestion" ${captureKind === "suggestion" ? "selected" : ""}>${esc(t("建议（收集箱）", "Suggestion (Inbox)"))}</option><option value="todo" ${captureKind === "todo" ? "selected" : ""}>${esc(t("个人待办", "Personal TODO"))}</option></select><button type="submit" class="primary">${esc(t("记下", "Save"))} <span aria-hidden="true">↵</span></button></div></form>`;
 }
 function workflowBar() {
   const visible = workflowStages.filter(
@@ -132,10 +157,10 @@ function workflowBar() {
       const count = records.filter(s.match).length;
       const active = workflowStage === s.id;
       const hasAlert = s.urgent && count > 0;
-      return `<button type="button" class="wf-step ${active ? "active" : ""} ${hasAlert ? "has-alert" : ""}" data-act="stage" data-arg="${s.id}" aria-pressed="${active}"><span class="wf-top"><span class="wf-label">${s.label}</span></span><strong class="wf-count">${count}</strong></button>`;
+      return `<button type="button" class="wf-step ${active ? "active" : ""} ${hasAlert ? "has-alert" : ""}" data-act="stage" data-arg="${s.id}" aria-pressed="${active}"><span class="wf-top"><span class="wf-label">${esc(stageLabel(s))}</span></span><strong class="wf-count">${count}</strong></button>`;
     })
     .join("");
-  return `<div class="wf-wrap" role="region" aria-label="工作托盘视图"><div class="wf-bar">${cards}</div></div>`;
+  return `<div class="wf-wrap" role="region" aria-label="${esc(t("工作托盘视图", "Work tray views"))}"><div class="wf-bar">${cards}</div></div>`;
 }
 function decisionRecords() {
   const list = tasks().filter(
@@ -244,13 +269,14 @@ function todoRow(r) {
   if (r.id.startsWith("TODO-")) {
     const { prio, tag, title } = parseBracketMeta(r);
     const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
-    const ownerTag = !doneBy && r.owner ? `已领: ${r.owner}` : "";
-    const meta = [tag, r.schedule_id ? "↻ 周期" : "", doneBy || ownerTag || sourceActor(r), r.doc ? "关联文档" : "", relTime(r.created)]
+    const ownerTag = !doneBy && r.owner ? `Agent: ${r.owner}` : "";
+    const meta = [tag, r.schedule_id ? t("↻ 周期", "↻ Recurring") : "", doneBy || ownerTag || sourceActor(r), r.doc ? t("关联文档", "Doc") : "", relTime(r.created)]
       .filter(Boolean)
       .join(" · ");
-    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${freshBadge(r)}${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : "<small>个人</small>"}</div>`;
+    return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${freshBadge(r)}${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : `<small>${esc(t("个人", "Personal"))}</small>`}</div>`;
   }
-  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${freshBadge(r)}${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, r.schedule_id ? "↻ 周期" : "", completedActor(r) ? "✓ " + completedActor(r) : r.owner || r.assignee, relTime(r.updated || r.created)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
+  const claimer = completedActor(r) ? "✓ " + completedActor(r) : (r.owner || r.assignee ? `Agent: ${r.owner || r.assignee}` : "");
+  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${freshBadge(r)}${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, r.schedule_id ? t("↻ 周期", "↻ Recurring") : "", claimer, relTime(r.updated || r.created)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
 }
 const EXAMPLE_ID_RE = /000000000000e00[1-8]$/;
 function hasExampleRecords() {
@@ -320,26 +346,26 @@ function missionBoard() {
   const activeAgents = agentActivity().filter((a) => a.ongoing.length > 0);
   const needHumanCount = waitingTasks.length + pendingSugs.length;
 
-  const kpis = `<div class="board-kpis" role="region" aria-label="全局状态总览">
+  const kpis = `<div class="board-kpis" role="region" aria-label="${esc(t("全局状态总览", "Overview"))}">
     <button type="button" class="kpi-card ${doingTasks.length ? "is-live" : ""}" data-act="boardjump" data-arg="active">
-      <span class="kpi-label"><i></i>运行中</span>
+      <span class="kpi-label"><i></i>${esc(t("运行中", "Running"))}</span>
       <strong class="kpi-value">${doingTasks.length}</strong>
-      <small>${activeAgents.length ? `${activeAgents.length} 个 Agent 正在推进` : "当前无进行中任务"}</small>
+      <small>${esc(activeAgents.length ? t(`${activeAgents.length} 个 Agent 正在推进`, `${activeAgents.length} active agent(s)`) : t("当前无进行中任务", "No active tasks"))}</small>
     </button>
     <button type="button" class="kpi-card ${needHumanCount ? "is-alert" : "is-ok"}" data-act="boardjump" data-arg="confirm">
-      <span class="kpi-label">待我拍板 / 验收</span>
+      <span class="kpi-label">${esc(t("待我拍板 / 验收", "Needs Review"))}</span>
       <strong class="kpi-value">${needHumanCount}</strong>
-      <small>${needHumanCount ? `${waitingTasks.length} 项任务 · ${pendingSugs.length} 条新建议` : "全部已清空"}</small>
+      <small>${esc(needHumanCount ? t(`${waitingTasks.length} 项任务 · ${pendingSugs.length} 条新建议`, `${waitingTasks.length} tasks · ${pendingSugs.length} suggestions`) : t("全部已清空", "All clear"))}</small>
     </button>
     <button type="button" class="kpi-card" data-act="boardjump" data-arg="todo">
-      <span class="kpi-label">活跃待办</span>
+      <span class="kpi-label">${esc(t("活跃待办", "Open TODOs"))}</span>
       <strong class="kpi-value">${openTodos.length}</strong>
-      <small>其中 P0/P1 重点 ${p01Todos.length} 项</small>
+      <small>${esc(t(`其中 P0/P1 重点 ${p01Todos.length} 项`, `${p01Todos.length} high-priority (P0/P1)`))}</small>
     </button>
     <button type="button" class="kpi-card ${fresh24.length ? "is-fresh" : ""}" data-act="boardjump" data-arg="inbox">
-      <span class="kpi-label">24h 新接入</span>
+      <span class="kpi-label">${esc(t("24h 新接入", "New (24h)"))}</span>
       <strong class="kpi-value">${fresh24.length}</strong>
-      <small>${fresh24.length ? "刚由 Agent 或本机写入" : "近 24 小时暂无新增"}</small>
+      <small>${esc(fresh24.length ? t("刚由 Agent 或本机写入", "Recently added") : t("近 24 小时暂无新增", "No new items in 24h"))}</small>
     </button>
   </div>`;
 
@@ -359,20 +385,20 @@ function missionBoard() {
           </button>`;
         })
         .join("")}</div>`
-    : quiet("暂无近期动态");
+    : quiet(t("暂无近期动态", "No recent activity"));
 
   const humanQueue = needHumanCount
     ? `<div class="board-stack">${waitingTasks.slice(0, 4).map((r) => {
         const { title } = parseBracketMeta(r);
-        return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">●</span>${freshBadge(r)}${priority(r.priority)}<span class="grow"><strong>${esc(title)}</strong><small>${esc([states[r.state], r.product, relTime(r.updated)].filter(Boolean).join(" · "))}</small></span><span class="arrow">›</span></button>`;
+        return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">●</span>${freshBadge(r)}${priority(r.priority)}<span class="grow"><strong>${esc(title)}</strong><small>${esc([stateLabel(r.state), r.product, relTime(r.updated)].filter(Boolean).join(" · "))}</small></span><span class="arrow">›</span></button>`;
       }).join("")}${pendingSugs.slice(0, 4).map((r) => ideaRow(r)).join("")}</div>`
-    : '<div class="empty empty-ok">✓ 暂无需要人工拍板或验收的事项，安心观测即可</div>';
+    : `<div class="empty empty-ok">${esc(t("✓ 暂无需要人工拍板或验收的事项，安心观测即可", "✓ Nothing waiting for your approval or verification"))}</div>`;
 
   const prodStats = new Map();
   for (const r of allWork) {
     if (r.state === "canceled") continue;
     const { tag } = parseBracketMeta(r);
-    const name = (tag || r.product || "未归类").trim();
+    const name = (tag || r.product || t("未归类", "Unassigned")).trim();
     const cur = prodStats.get(name) || { name, total: 0, done: 0, fresh: 0 };
     cur.total++;
     if (["done", "completed"].includes(r.state)) cur.done++;
@@ -385,9 +411,9 @@ function missionBoard() {
     .map((p) => {
       const open = p.total - p.done;
       const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
-      return `<div class="prod-bar-row"><div class="prod-bar-head"><strong>${esc(p.name)}${p.fresh ? ` <span class="badge-new">+${p.fresh}新</span>` : ""}</strong><small>待推进 ${open} · 已完成 ${p.done}/${p.total} (${pct}%)</small></div><div class="prod-track"><i style="width:${pct}%"></i></div></div>`;
+      return `<div class="prod-bar-row"><div class="prod-bar-head"><strong>${esc(p.name)}${p.fresh ? ` <span class="badge-new">+${p.fresh}${t("新", " new")}</span>` : ""}</strong><small>${esc(t(`待推进 ${open} · 已完成 ${p.done}/${p.total} (${pct}%)`, `Open ${open} · Done ${p.done}/${p.total} (${pct}%)`))}</small></div><div class="prod-track"><i style="width:${pct}%"></i></div></div>`;
     })
-    .join("") || quiet("暂无产品进度数据");
+    .join("") || quiet(t("暂无产品进度数据", "No product progress yet"));
 
   const liveAgents = agentActivity().slice(0, 6);
   const agentPulse = liveAgents.length
@@ -396,95 +422,136 @@ function missionBoard() {
           const busy = a.ongoing.length > 0;
           const last = a.events[0];
           const desc = busy
-            ? `正在执行 · ${a.ongoing[0].title}`
+            ? `${t("正在执行", "Running")} · ${a.ongoing[0].title}`
             : last
               ? `${eventNames[last.action] || last.action} · ${last.task.title}`
-              : "待命中";
+              : t("待命中", "Idle");
           return `<button type="button" class="entry" data-act="agent" data-arg="${esc(a.name)}"><span class="status-dot ${busy ? "busy" : "idle"}" style="position:static;flex:none"></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(desc)}${last ? " · " + relTime(last.at) : ""}</small></span><span class="arrow">›</span></button>`;
         })
         .join("")
-    : quiet("暂无活跃 Agent 记录");
+    : quiet(t("暂无活跃 Agent 记录", "No agent activity yet"));
 
   const activeSchedules = schedules().filter((r) => r.state === "active");
-  const schedSummary = activeSchedules.length
-    ? `<div class="board-feed">${(schedulesDue.length ? schedulesDue : activeSchedules.slice(0, 4))
-        .slice(0, 4)
-        .map((s) => {
-          const rec = records.find((x) => x.id === s.id) || s;
-          const isOverdue = Boolean(s.overdue || schedulesDue.some((d) => d.id === rec.id));
+  const runningSchedules = activeSchedules.filter((r) => scheduleRuntime(r).open);
+  const schedList = activeSchedules
+    .slice()
+    .sort((a, b) => {
+      const aRun = scheduleRuntime(a).open ? 0 : 1;
+      const bRun = scheduleRuntime(b).open ? 0 : 1;
+      if (aRun !== bRun) return aRun - bRun;
+      const aDue = schedulesDue.some((d) => d.id === a.id) ? 0 : 1;
+      const bDue = schedulesDue.some((d) => d.id === b.id) ? 0 : 1;
+      return aDue - bDue || (a.next_run_at || "9999").localeCompare(b.next_run_at || "9999");
+    })
+    .slice(0, 5);
+  const schedSummary = schedList.length
+    ? `<div class="board-feed">${schedList
+        .map((rec) => {
+          const rt = scheduleRuntime(rec);
+          const isOverdue = schedulesDue.some((d) => d.id === rec.id);
           return `<button type="button" class="feed-row" data-act="show" data-arg="${esc(rec.id)}">
-            <span class="feed-left">${isOverdue ? '<span class="pill sched-overdue">已到期</span>' : scheduleModeBadge(rec.schedule_mode)}<strong class="feed-title">${esc(rec.title)}</strong></span>
-            <span class="feed-meta"><span class="feed-tag">${esc(rec.schedule_spec || "")}</span><time class="feed-time">${esc(rec.next_run_at ? stamp(rec.next_run_at) : "待完成顺延")}</time></span>
+            <span class="feed-left">${rt.badgeHtml}${isOverdue ? `<span class="pill sched-overdue">${esc(t("已到期", "Due"))}</span>` : scheduleModeBadge(rec.schedule_mode)}<strong class="feed-title">${esc(rec.title)}</strong></span>
+            <span class="feed-meta"><span class="feed-tag">${esc(rec.schedule_spec || "")}</span><time class="feed-time">${esc(rec.next_run_at ? stamp(rec.next_run_at) : t("待完成顺延", "After done"))}</time></span>
           </button>`;
         })
         .join("")}</div>`
-    : quiet("暂无启用中的周期任务，可在「周期任务」页新建固定或顺延计划");
+    : quiet(t("暂无启用中的周期任务，可在「周期任务」页新建固定或顺延计划", "No active schedules yet. Create one in Schedules."));
 
   const exampleToggle = hasExamples
-    ? btn("清空示例", "clearExamples", "", "secondary small")
-    : btn("体验示例", "seedExamples", "", "secondary small");
+    ? btn(t("清空示例", "Clear Demo"), "clearExamples", "", "secondary small")
+    : btn(t("体验示例", "Load Demo"), "seedExamples", "", "secondary small");
   return (
     heading(
-      "全局大盘",
-      `<div class="head-buttons">${deliveryWeek()}${btn("使用指南", "userguide", "", "secondary small")}${exampleToggle}</div>`,
-      "只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收",
+      t("全局大盘", "Mission Board"),
+      `<div class="head-buttons">${deliveryWeek()}${btn(t("使用指南", "Guide"), "userguide", "", "secondary small")}${exampleToggle}</div>`,
+      t("只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收", "Read-only overview · recent intake, live runs & final verification"),
     ) +
     exampleBanner +
     kpis +
-    region("刚接入动态", freshFeed, `<small>按创建时间倒序 · 最近 ${recentItems.length} 项</small>`) +
+    region(t("刚接入动态", "Recent Intake"), freshFeed, `<small>${esc(t(`按创建时间倒序 · 最近 ${recentItems.length} 项`, `Latest ${recentItems.length} items`))}</small>`) +
     region(
-      "周期性任务",
+      t("周期性任务", "Recurring Schedules"),
       schedSummary,
-      `<div class="head-buttons"><small>${activeSchedules.length} 项启用 · ${schedulesDue.length} 项到期</small>${schedulesDue.length ? btn("立即触发到期", "schedule.tick", "", "primary small") : ""}${btn("管理周期 ›", "nav", "schedules", "text-btn")}</div>`,
+      `<div class="head-buttons"><small>${esc(t(`${runningSchedules.length} 项运行中 · ${activeSchedules.length} 项启用 · ${schedulesDue.length} 项到期`, `${runningSchedules.length} running · ${activeSchedules.length} active · ${schedulesDue.length} due`))}</small>${schedulesDue.length ? btn(t("立即触发到期", "Run Due"), "schedule.tick", "", "primary small") : ""}${btn(t("管理周期 ›", "Manage ›"), "nav", "schedules", "text-btn")}</div>`,
     ) +
-    region("待我最后一步验收 / 拍板", humanQueue, `<small>${needHumanCount} 项需关注</small>`) +
+    region(t("待我最后一步验收 / 拍板", "Needs Your Review"), humanQueue, `<small>${esc(t(`${needHumanCount} 项需关注`, `${needHumanCount} waiting`))}</small>`) +
     `<div class="board-grid">` +
-    region("Agent 运行态", agentPulse) +
-    region("各产品进度", `<div class="prod-bars">${prodBars}</div>`) +
+    region(t("Agent 运行态", "Agent Activity"), agentPulse) +
+    region(t("各产品进度", "Product Progress"), `<div class="prod-bars">${prodBars}</div>`) +
     `</div>`
   );
 }
 function scheduleRow(r) {
+  const rt = scheduleRuntime(r);
   const isDue = schedulesDue.some((d) => d.id === r.id);
-  const targetLabel = r.schedule_target === "task" ? "任务" : "待办";
+  const targetLabel = r.schedule_target === "task" ? t("任务", "Task") : t("待办", "TODO");
   const nextLabel = r.next_run_at
-    ? (isDue ? "已到期 · " : "下次 ") + stamp(r.next_run_at)
-    : r.active_instance_id
-      ? "等待当前实例完成"
-      : "待触发";
+    ? (isDue ? t("已到期 · ", "Due · ") : t("下次 ", "Next ")) + stamp(r.next_run_at)
+    : rt.open
+      ? t("等待当前实例完成", "Waiting for active run")
+      : t("待触发", "Ready");
   const meta = [
     r.schedule_spec,
-    `派生:${targetLabel}`,
+    `${t("派生", "Target")}:${targetLabel}`,
+    rt.agent ? `Agent: ${rt.agent}` : "",
     r.product,
-    r.host_tag && r.host_tag !== "any" ? `设备:${r.host_tag}` : "",
+    r.host_tag && r.host_tag !== "any" ? `${t("设备", "Host")}:${r.host_tag}` : "",
     nextLabel,
   ]
     .filter(Boolean)
     .join(" · ");
-  return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">↻</span>${isDue ? '<span class="pill sched-overdue">已到期</span>' : ""}${scheduleModeBadge(r.schedule_mode)}<span class="grow"><strong>${esc(r.title)}</strong><small>${esc(meta)}</small></span>${priority(r.priority)}${pill(r.state)}<span class="arrow">›</span></button>`;
+  let quickBtns = "";
+  if (rt.open && rt.inst) {
+    quickBtns =
+      btn(t("查看实例", "View Run"), "show", rt.inst.id, "secondary small") +
+      btn(t("编辑", "Edit"), "schedule.edit", r.id, "text-btn");
+  } else if (r.state === "active") {
+    quickBtns =
+      btn(t("立即运行", "Run Now"), "schedule.run", r.id, "primary small") +
+      btn(t("暂停", "Pause"), "schedule.pause", r.id, "secondary small") +
+      btn(t("编辑", "Edit"), "schedule.edit", r.id, "text-btn");
+  } else if (r.state === "paused") {
+    quickBtns =
+      btn(t("恢复", "Resume"), "schedule.resume", r.id, "primary small") +
+      btn(t("立即运行", "Run Now"), "schedule.run", r.id, "secondary small") +
+      btn(t("编辑", "Edit"), "schedule.edit", r.id, "text-btn");
+  } else {
+    quickBtns = btn(t("恢复", "Resume"), "schedule.resume", r.id, "secondary small");
+  }
+  return `<div class="sched-row"><button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">↻</span>${rt.badgeHtml}${isDue ? `<span class="pill sched-overdue">${esc(t("已到期", "Due"))}</span>` : ""}${scheduleModeBadge(r.schedule_mode)}<span class="grow"><strong>${esc(r.title)}</strong><small>${esc(meta)}</small></span>${priority(r.priority)}${r.state !== "active" ? pill(r.state) : ""}</button><div class="sched-row-actions">${quickBtns}</div></div>`;
 }
 function schedulesPage() {
   const all = schedules();
-  const stateTabs = [
-    ["active", "启用中"],
-    ["all", "全部"],
-    ["paused", "已暂停"],
-    ["archived", "已归档"],
+  const runTabs = [
+    ["all", t("全部状态", "All")],
+    ["running", t("运行中", "Running")],
+    ["idle", t("未运行", "Idle")],
   ]
     .map(
       ([v, label]) =>
-        `<button type="button" class="subfilter-chip ${scheduleStateFilter === v ? "active" : ""}" data-act="schedstate" data-arg="${v}">${label}</button>`,
+        `<button type="button" class="subfilter-chip ${scheduleRunFilter === v ? "active" : ""}" data-act="schedrunfilter" data-arg="${v}">${esc(label)}</button>`,
+    )
+    .join("");
+  const stateTabs = [
+    ["active", t("启用中", "Active")],
+    ["all", t("全部", "All")],
+    ["paused", t("已暂停", "Paused")],
+    ["archived", t("已归档", "Archived")],
+  ]
+    .map(
+      ([v, label]) =>
+        `<button type="button" class="subfilter-chip ${scheduleStateFilter === v ? "active" : ""}" data-act="schedstate" data-arg="${v}">${esc(label)}</button>`,
     )
     .join("");
   const modeTabs = [
-    ["all", "全部模式"],
-    ["fixed", "固定日历"],
-    ["after_completion", "完成后顺延"],
-    ["flexible", "弹性周期"],
+    ["all", t("全部模式", "All Modes")],
+    ["fixed", t("固定日历", "Fixed")],
+    ["after_completion", t("完成后顺延", "After Done")],
+    ["flexible", t("弹性周期", "Flexible")],
   ]
     .map(
       ([v, label]) =>
-        `<button type="button" class="subfilter-chip ${scheduleModeFilter === v ? "active" : ""}" data-act="schedmode" data-arg="${v}">${label}</button>`,
+        `<button type="button" class="subfilter-chip ${scheduleModeFilter === v ? "active" : ""}" data-act="schedmode" data-arg="${v}">${esc(label)}</button>`,
     )
     .join("");
   let list = all;
@@ -494,40 +561,50 @@ function schedulesPage() {
   if (scheduleModeFilter !== "all") {
     list = list.filter((r) => r.schedule_mode === scheduleModeFilter);
   }
+  if (scheduleRunFilter === "running") {
+    list = list.filter((r) => scheduleRuntime(r).open);
+  } else if (scheduleRunFilter === "idle") {
+    list = list.filter((r) => !scheduleRuntime(r).open);
+  }
   list = list.slice().sort((a, b) => {
+    const aRun = scheduleRuntime(a).open ? 0 : 1;
+    const bRun = scheduleRuntime(b).open ? 0 : 1;
+    if (aRun !== bRun) return aRun - bRun;
     const aDue = schedulesDue.some((d) => d.id === a.id) ? 0 : 1;
     const bDue = schedulesDue.some((d) => d.id === b.id) ? 0 : 1;
     if (aDue !== bDue) return aDue - bDue;
     return (a.next_run_at || "9999").localeCompare(b.next_run_at || "9999") || a.id.localeCompare(b.id);
   });
+  const runningCount = all.filter((r) => r.state === "active" && scheduleRuntime(r).open).length;
+  const idleCount = all.filter((r) => r.state === "active" && !scheduleRuntime(r).open).length;
   const daemonOk = Boolean(daemonStatus?.loaded);
   const daemonText = daemonStatus
     ? daemonOk
-      ? `本机单心跳已运行（${daemonStatus.label || "com.aimake.workdeck.tick"}）`
+      ? t(`本机单心跳已运行（${daemonStatus.label || "com.aimake.workdeck.tick"}）`, `Local LaunchAgent running (${daemonStatus.label || "com.aimake.workdeck.tick"})`)
       : daemonStatus.installed
-        ? "LaunchAgent 已写入但尚未加载"
-        : "尚未启用本机后台心跳（任意 AI 与手动触发仍可随时使用）"
-    : "本机 macOS 单心跳状态（com.aimake.workdeck.tick）";
-  const daemonCard = `<div class="daemon-bar ${daemonOk ? "is-ok" : ""}"><div class="grow"><strong>${esc(daemonText)}</strong><small>所有周期模板存于 .workdeck/schedules/ 随 Git 跨电脑同步；换电脑只需运行一次 <code>workdeck schedule install-daemon</code>。</small></div><div class="head-buttons">${btn("复制启用命令", "schedule.daemon.copy", "", "secondary small")}${btn("刷新状态", "schedule.daemon.refresh", "", "text-btn")}</div></div>`;
-  const filterBar = `<div class="subfilter-bar">${stateTabs}<span class="subfilter-sep">|</span>${modeTabs}</div>`;
+        ? t("LaunchAgent 已写入但尚未加载", "LaunchAgent installed but not loaded")
+        : t("尚未启用本机后台心跳（任意 AI 与手动触发仍可随时使用）", "Local LaunchAgent not enabled (AI & manual runs still work)")
+    : t("本机 macOS 单心跳状态（com.aimake.workdeck.tick）", "macOS LaunchAgent status (com.aimake.workdeck.tick)");
+  const daemonCard = `<div class="daemon-bar ${daemonOk ? "is-ok" : ""}"><div class="grow"><strong>${esc(daemonText)}</strong><small>${esc(t("所有周期模板存于 .workdeck/schedules/ 随 Git 跨电脑同步；换电脑只需运行一次 ", "Templates live in .workdeck/schedules/ and sync via Git. On a new Mac run "))}<code>workdeck schedule install-daemon</code>${esc(t("。", "."))}</small></div><div class="head-buttons">${btn(t("复制启用命令", "Copy Command"), "schedule.daemon.copy", "", "secondary small")}${btn(t("刷新状态", "Refresh"), "schedule.daemon.refresh", "", "text-btn")}</div></div>`;
+  const filterBar = `<div class="subfilter-bar">${runTabs}<span class="subfilter-sep">|</span>${stateTabs}<span class="subfilter-sep">|</span>${modeTabs}</div>`;
   const rowsHtml = list.length
     ? list.map(scheduleRow).join("")
     : quiet(
         all.length
-          ? "当前筛选条件下没有周期任务"
-          : "还没有周期任务，点击右上角「＋ 新建周期」创建固定日历、完成后顺延或弹性周期模板",
+          ? t("当前筛选条件下没有周期任务", "No schedules match the current filters")
+          : t("还没有周期任务，点击右上角「＋ 新建周期」创建固定日历、完成后顺延或弹性周期模板", "No schedules yet. Click + New Schedule to create one."),
       );
   return (
     heading(
-      "周期任务",
-      `<div class="head-buttons">${btn("检查到期 (Tick)", "schedule.tick", "", "secondary small")}${btn("＋ 新建周期", "newschedule", "", "primary small")}</div>`,
-      "Git 同步的跨设备周期模板 · 任意 AI 可通过 CLI / MCP 查看与触发",
+      t("周期任务", "Schedules"),
+      `<div class="head-buttons">${btn(t("检查到期 (Tick)", "Check Due (Tick)"), "schedule.tick", "", "secondary small")}${btn(t("＋ 新建周期", "+ New Schedule"), "newschedule", "", "primary small")}</div>`,
+      t("Git 同步的跨设备周期模板 · 任意 AI 可通过 CLI / MCP 查看与触发", "Git-synced recurring templates · inspectable & runnable by any AI via CLI / MCP"),
     ) +
     daemonCard +
     region(
-      "周期模板",
+      t("周期模板", "Schedule Templates"),
       filterBar + rowsHtml,
-      `<small>${list.length} 项 · ${schedulesDue.length} 项已到期</small>`,
+      `<small>${esc(t(`${runningCount} 项运行中 · ${idleCount} 项未运行 · ${schedulesDue.length} 项已到期`, `${runningCount} running · ${idleCount} idle · ${schedulesDue.length} due`))}</small>`,
     )
   );
 }
@@ -566,9 +643,9 @@ function deliveryWeek() {
 function dashboard() {
   const topHeader =
     heading(
-      "工作台",
+      t("工作台", "Desk"),
       deliveryWeek(),
-      new Date().toLocaleDateString("zh-CN", {
+      new Date().toLocaleDateString(getLang() === "en" ? "en-US" : "zh-CN", {
         month: "long",
         day: "numeric",
         weekday: "long",
@@ -648,9 +725,9 @@ function dashboard() {
   return (
     topHeader +
     region(
-      activeStage.label,
+      stageLabel(activeStage),
       body,
-      `<small>${filtered.length} 项</small>` + btn("＋ 任务", "newtask", "", "text-btn"),
+      `<small>${esc(t(`${filtered.length} 项`, `${filtered.length} items`))}</small>` + btn(t("＋ 任务", "+ Task"), "newtask", "", "text-btn"),
     )
   );
 }
@@ -687,8 +764,8 @@ function related(p) {
 }
 function productPage() {
   return (
-    heading("产品", btn("＋ 产品档案", "newproduct", "", "secondary")) +
-    `<input id="catalog-q" class="searchfield" aria-label="筛选产品" placeholder="查找产品" value="${esc(catalogQuery)}"><div id="catalog-results"></div>`
+    heading(t("产品", "Products"), btn(t("＋ 产品档案", "+ Product"), "newproduct", "", "secondary")) +
+    `<input id="catalog-q" class="searchfield" aria-label="${esc(t("筛选产品", "Filter products"))}" placeholder="${esc(t("查找产品", "Search products"))}" value="${esc(catalogQuery)}"><div id="catalog-results"></div>`
   );
 }
 function renderCatalog() {
@@ -784,7 +861,7 @@ function library() {
         new Map(),
       );
   return (
-    heading("资料库", btn("＋ 资源", "newresource", "", "secondary")) +
+    heading(t("资料库", "Library"), btn(t("＋ 资源", "+ Resource"), "newresource", "", "secondary")) +
     [...groups]
       .map(([k, docs]) =>
         region(
@@ -896,8 +973,32 @@ function showSkills() {
         .join(""),
   );
 }
+function showSettings() {
+  current = "";
+  const lang = getLang();
+  const daemonOk = Boolean(daemonStatus?.loaded);
+  const hasEx = hasExampleRecords();
+  openDetail(
+    modalHead(t("设置", "Settings"), t("偏好与工作区配置", "Preferences & Workspace")) +
+      `<div class="section"><h3>${esc(t("界面语言 / Language", "Language / 界面语言"))}</h3><div class="lang-toggle" role="group" aria-label="Language"><button type="button" class="${lang === "zh" ? "active" : ""}" data-act="setlang" data-arg="zh">简体中文</button><button type="button" class="${lang === "en" ? "active" : ""}" data-act="setlang" data-arg="en">English</button></div><p class="sub">${esc(t("切换后即时生效并记住你的偏好，不影响工作区原始记录内容。", "Applies immediately and persists locally without modifying workspace records."))}</p></div>` +
+      `<div class="section"><h3>${esc(t("周期任务后台心跳 (launchd)", "Recurring Daemon (launchd)"))}</h3><p class="sub">${esc(daemonOk ? t("已运行 · com.aimake.workdeck.tick", "Running · com.aimake.workdeck.tick") : t("未运行 · 可随时手动或由任意 AI 触发，也可安装本机心跳", "Not running · manual & AI triggers still work, or install LaunchAgent"))}</p><div class="actions">${btn(t("复制安装命令", "Copy Install Command"), "schedule.daemon.copy", "", "secondary small")}${btn(t("刷新状态", "Refresh Status"), "schedule.daemon.refresh", "", "text-btn")}</div></div>` +
+      `<div class="section"><h3>${esc(t("工作区同步", "Workspace Sync"))}</h3><p class="sub">${esc(syncState?.label || t("Git 远端同步", "Git Remote Sync"))}</p><div class="actions">${syncState?.available === false ? btn(t("原地开启同步", "Enable Git Sync"), "syncinit", "", "secondary small") : btn(t("一键同步", "Sync Now"), "sync", "auto", "secondary small")}</div></div>` +
+      `<div class="section"><h3>${esc(t("AI 接入与演示数据", "AI Onboarding & Demo Data"))}</h3><div class="actions">${btn(t("复制 AI 接入指令", "Copy AI Prompt"), "copyai", "", "secondary small")}${btn(t("使用指南", "User Guide"), "userguide", "", "secondary small")}${hasEx ? btn(t("清空演示示例", "Clear Demo"), "clearExamples", "", "secondary small") : btn(t("载入演示示例", "Load Demo"), "seedExamples", "", "secondary small")}</div></div>`,
+  );
+}
 async function deskAction(a, arg) {
   switch (a) {
+    case "settings":
+      showSettings();
+      return true;
+    case "setlang":
+      setLang(arg);
+      updateChromeI18n();
+      render();
+      if (!detail.hidden && sideView?.a === "settings") showSettings();
+      else if (current && !detail.hidden) recordDetail(current);
+      toast(arg === "en" ? "Switched to English" : "已切换为简体中文");
+      return true;
     case "boardjump":
       page = "today";
       workflowStage = arg || "todo";
@@ -916,6 +1017,10 @@ async function deskAction(a, arg) {
       return true;
     case "sugstate":
       suggestionStateFilter = arg || "all";
+      render();
+      return true;
+    case "schedrunfilter":
+      scheduleRunFilter = arg || "all";
       render();
       return true;
     case "schedstate":
@@ -1256,6 +1361,7 @@ function initRailResizer() {
   });
 }
 async function boot() {
+  updateChromeI18n();
   try {
     if (!nativePanel) {
       initRailResizer();

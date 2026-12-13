@@ -180,33 +180,33 @@ struct BoardOverview: View {
   private var kpiCards: some View {
     let needHuman = waitingTasks.count + pendingSuggestions.count
     BoardKpiCard(
-      title: "运行中",
+      title: model.L("运行中", "Running"),
       value: doingTasks.count,
-      detail: activeAgentCount > 0 ? "\(activeAgentCount) 个 Agent 正在推进" : "当前无进行中任务",
+      detail: activeAgentCount > 0 ? model.L("\(activeAgentCount) 个 Agent 正在推进", "\(activeAgentCount) active agent(s)") : model.L("当前无进行中任务", "No active tasks"),
       accent: doingTasks.isEmpty ? Color.primary : adaptivePine,
       liveDot: !doingTasks.isEmpty
     ) { model.jumpToStage(.active) }
 
     BoardKpiCard(
-      title: "待我拍板 / 验收",
+      title: model.L("待我拍板 / 验收", "Needs Review"),
       value: needHuman,
       detail: needHuman > 0
-        ? "\(waitingTasks.count) 项任务 · \(pendingSuggestions.count) 条新建议"
-        : "全部已清空",
+        ? model.L("\(waitingTasks.count) 项任务 · \(pendingSuggestions.count) 条新建议", "\(waitingTasks.count) tasks · \(pendingSuggestions.count) suggestions")
+        : model.L("全部已清空", "All clear"),
       accent: needHuman > 0 ? Color.orange : Color.green
     ) { model.jumpToStage(.confirm) }
 
     BoardKpiCard(
-      title: "活跃待办",
+      title: model.L("活跃待办", "Open TODOs"),
       value: model.openTodos.count,
-      detail: "其中 P0/P1 重点 \(p01TodoCount) 项",
+      detail: model.L("其中 P0/P1 重点 \(p01TodoCount) 项", "\(p01TodoCount) P0/P1 priority"),
       accent: Color.primary
     ) { model.jumpToStage(.todo) }
 
     BoardKpiCard(
-      title: "24h 新接入",
+      title: model.L("24h 新接入", "New (24h)"),
       value: fresh24Count,
-      detail: fresh24Count > 0 ? "刚由 Agent 或本机写入" : "近 24 小时暂无新增",
+      detail: fresh24Count > 0 ? model.L("刚由 Agent 或本机写入", "Recently added") : model.L("近 24 小时暂无新增", "No new items"),
       accent: fresh24Count > 0 ? adaptivePine : Color.primary
     ) { model.jumpToStage(.inbox) }
   }
@@ -405,17 +405,77 @@ struct BoardOverview: View {
     }
   }
 
+  private var recurringSchedulesSection: some View {
+    let active = model.records.filter { $0.isSchedule && $0.state == "active" }
+    let running = active.filter { model.scheduleRuntime(for: $0).open }
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text(model.L("周期性任务", "Recurring Schedules")).font(.headline)
+        Spacer()
+        Text(model.L("\(running.count) 项运行中 · \(active.count) 项启用", "\(running.count) running · \(active.count) active"))
+          .font(.caption)
+          .foregroundStyle(Color.secondary)
+        Button(model.L("管理周期 ›", "Manage ›")) { model.navigate(.schedules) }
+          .buttonStyle(.link)
+          .font(.caption)
+      }
+      if active.isEmpty {
+        Text(model.L("暂无启用中的周期任务，可在「周期任务」页新建固定或顺延计划。", "No active schedules yet."))
+          .font(.caption)
+          .foregroundStyle(Color.secondary)
+      } else {
+        VStack(spacing: 6) {
+          ForEach(Array(active.prefix(5))) { r in
+            let rt = model.scheduleRuntime(for: r)
+            Button {
+              model.reveal(r)
+            } label: {
+              HStack(spacing: 8) {
+                Circle()
+                  .fill(rt.open ? Color.green : Color.secondary.opacity(0.4))
+                  .frame(width: 7, height: 7)
+                Text(rt.badge)
+                  .font(.caption2.weight(.semibold))
+                  .padding(.horizontal, 6)
+                  .padding(.vertical, 2)
+                  .background(Capsule().fill(rt.open ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.12)))
+                  .foregroundStyle(rt.open ? adaptivePine : Color.secondary)
+                Text(r.title)
+                  .font(.subheadline.weight(.medium))
+                  .foregroundStyle(Color.primary)
+                  .lineLimit(1)
+                Spacer()
+                Text(r.scheduleSpec ?? "")
+                  .font(.caption)
+                  .foregroundStyle(Color.secondary)
+                Image(systemName: "chevron.right")
+                  .font(.caption2)
+                  .foregroundStyle(Color.secondary)
+              }
+              .padding(.horizontal, 10)
+              .padding(.vertical, 7)
+              .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                  .fill(Color(nsColor: .controlBackgroundColor))
+              )
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+    }
+  }
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         HStack(alignment: .top, spacing: 12) {
           VStack(alignment: .leading, spacing: 4) {
-            Label("全局观测大盘", systemImage: "gauge.with.dots.needle.67percent")
+            Label(model.L("全局观测大盘", "Mission Board"), systemImage: "gauge.with.dots.needle.67percent")
               .font(.subheadline.weight(.medium))
               .foregroundStyle(adaptivePine)
-            Text("全局大盘")
+            Text(model.L("全局大盘", "Mission Board"))
               .font(.system(size: 26, weight: .semibold))
-            Text("只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收")
+            Text(model.L("只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收", "Read-only overview · recent intake, live runs & final verification"))
               .font(.caption)
               .foregroundStyle(Color.secondary)
           }
@@ -457,6 +517,7 @@ struct BoardOverview: View {
 
         exampleBanner
         kpiGrid
+        recurringSchedulesSection
         humanQueueSection
         Divider()
         agentPulseSection
