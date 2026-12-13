@@ -107,6 +107,10 @@ async function api(action, fields = {}) {
       "delegate",
       "reopen",
       "reclaim",
+      "schedule.add",
+      "schedule.update",
+      "schedule.set",
+      "schedule.tick",
     ].includes(action)
   ) {
     window.webkit.messageHandlers.workdeckPanel.postMessage({
@@ -439,8 +443,12 @@ function recordDetail(id) {
     );
     const exp = experienceBar(r);
     const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
+    const parentSched = r.schedule_id
+      ? `<div class="actions">${btn("↻ 查看所属周期模板" + (r.period_key ? " · " + r.period_key : ""), "show", r.schedule_id, "chip")}</div>`
+      : "";
     body +=
       `<div class="actions detail-action-bar">${acts.join("")}</div>` +
+      parentSched +
       suggestedSection(r) +
       exp +
       markdownSection("任务要求", r.body) +

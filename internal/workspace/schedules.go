@@ -882,6 +882,16 @@ func (s *Store) scheduleUpdate(in Input, r Record) (any, error) {
 		r.SuggestedBot = v
 		changed = true
 	}
+	if len(in.Criteria) > 0 {
+		var checks []Check
+		for _, c := range in.Criteria {
+			if c = strings.TrimSpace(c); c != "" {
+				checks = append(checks, Check{Text: c})
+			}
+		}
+		r.Checks = checks
+		changed = true
+	}
 	if recomputeNext {
 		tzName, loc, err := validateScheduleSpec(r.ScheduleMode, r.ScheduleSpec, r.Timezone)
 		if err != nil {

@@ -81,7 +81,9 @@ async function main() {
     await form.locator('[type="submit"]').click();
     await detail.getByRole("heading", { name: "每周依赖安全巡检" }).waitFor();
     await press("schedule.tick", detail);
+    await detail.getByRole("heading", { name: "当前活跃实例" }).waitFor();
     await detail.getByRole("heading", { name: "已派生实例" }).waitFor();
+    await page.screenshot({ path: path.join(root, "build/ui-schedules.png") });
     await press("schedule.pause", detail);
     await detail.getByText("已暂停").first().waitFor();
     await press("schedule.resume", detail);
@@ -89,6 +91,7 @@ async function main() {
     await press("close", detail);
     await nav("board");
     await page.getByRole("heading", { name: "周期性任务" }).waitFor();
+    await page.screenshot({ path: path.join(root, "build/ui-board.png") });
     await nav("today");
     await page.locator("#capture-kind").selectOption("todo");
     await page.locator("#capture-text").fill("检查新图标");
