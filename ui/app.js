@@ -20,6 +20,9 @@ const states = {
   done: "已完成",
   product: "产品档案",
   resource: "资源指针",
+  active: "启用中",
+  paused: "已暂停",
+  archived: "已归档",
 };
 const eventNames = {
   progress: "进展",
@@ -43,6 +46,13 @@ const eventNames = {
   "todo.update": "更新待办",
   "inbox.adopt": "采纳建议",
   "inbox.decline": "不采纳建议",
+  "schedule.add": "新建周期",
+  "schedule.update": "调整周期",
+  "schedule.set": "变更周期状态",
+  "schedule.tick": "触发周期实例",
+  "schedule.complete": "周期实例闭环",
+  "schedule.skip": "跳过过期窗口",
+  "schedule.reconcile": "校准周期状态",
   delegate: "委派验收",
   restore: "恢复",
   register: "登记",
@@ -57,6 +67,7 @@ if (location.hash) {
   history.replaceState(null, "", location.pathname + location.search);
 }
 let records = [],
+  schedulesDue = [],
   catalog = { repos: [], resources: [], legacy: [], notices: [] },
   page = "today",
   current = "",
@@ -146,11 +157,21 @@ const decisionBadge = (r) =>
   r?.need_decision
     ? '<span class="pill urgent-pill">需拍板</span>'
     : "";
+const scheduleModeLabels = {
+  fixed: "固定日历",
+  after_completion: "完成后顺延",
+  flexible: "弹性周期",
+};
+const scheduleModeBadge = (m) =>
+  m && scheduleModeLabels[m]
+    ? `<span class="kind-pill sched-mode-${esc(m)}">${esc(scheduleModeLabels[m])}</span>`
+    : "";
 const pill = (state) =>
   `<span class="pill ${esc(state)}">${esc(states[state] || state)}</span>`;
 const priority = (p) =>
   p ? `<span class="prio ${esc(p)}">${esc(p)}</span>` : "";
 const tasks = () => records.filter((r) => r.id.startsWith("TASK-"));
+const schedules = () => records.filter((r) => r.id.startsWith("SCHED-"));
 const byState = (...ss) => records.filter((r) => ss.includes(r.state));
 const stamp = (v) =>
   v
@@ -212,6 +233,7 @@ async function refresh(force = false) {
   if (n !== loadSequence || !data.records) return;
   snapshot = data.snapshot;
   records = data.records;
+  schedulesDue = Array.isArray(data.schedules_due) ? data.schedules_due : [];
   if (typeof data.catalogStamp === "string") {
     const changed = lastCatalogStamp !== null && lastCatalogStamp !== data.catalogStamp;
     lastCatalogStamp = data.catalogStamp;
@@ -320,10 +342,59 @@ function recordDetail(id) {
         "整理后选中的任务会关联到这条原文。",
       ),
     );
+  } else if (r.id.startsWith("SCHED-")) {
+    const modeText = scheduleModeLabels[r.schedule_mode] || r.schedule_mode || "固定日历";
+    const targetText = r.schedule_target === "task" ? "Agent 任务" : "个人待办";
+    const missText = r.miss_policy === "skip" ? "错过即跳过" : "合并补发一次";
+    const isDue = schedulesDue.some((d) => d.id === r.id);
+    const schedMeta = [
+      `模式: ${modeText}`,
+      `表达式: ${r.schedule_spec || "—"}`,
+      `时区: ${r.timezone || "Local"}`,
+      `派生目标: ${targetText}`,
+      `执行设备: ${r.host_tag || "any"}`,
+      r.schedule_mode === "fixed" ? `错过策略: ${missText}` : "",
+      r.schedule_target === "task" ? `自动开放领取: ${r.auto_ready ? "是" : "否"}` : "",
+      `下次到期: ${r.next_run_at ? stamp(r.next_run_at) : "等待当前实例完成"}`,
+      r.last_run_at ? `上次触发: ${stamp(r.last_run_at)}` : "尚未触发",
+    ].filter(Boolean);
+    const acts = [];
+    if (r.state === "active") {
+      acts.push(btn("立即检查触发", "schedule.tick", r.id, "primary"));
+      acts.push(btn("暂停周期", "schedule.pause", r.id));
+      acts.push(btn("编辑周期", "schedule.edit", r.id));
+      acts.push(btn("归档", "schedule.archive", r.id));
+    } else if (r.state === "paused") {
+      acts.push(btn("恢复启用", "schedule.resume", r.id, "primary"));
+      acts.push(btn("编辑周期", "schedule.edit", r.id));
+      acts.push(btn("归档", "schedule.archive", r.id));
+    } else {
+      acts.push(btn("恢复启用", "schedule.resume", r.id, "primary"));
+    }
+    body +=
+      `<div class="actions detail-action-bar">${scheduleModeBadge(r.schedule_mode)}${isDue ? '<span class="pill sched-overdue">已到期</span>' : ""}${acts.join("")}</div>` +
+      `<div class="meta-strip">${schedMeta.map((m) => `<span>${esc(m)}</span>`).join("")}</div>` +
+      suggestedSection(r);
+    if (r.active_instance_id) {
+      const inst = records.find((y) => y.id === r.active_instance_id);
+      body += `<div class="section"><h3>当前活跃实例</h3><div class="actions">${btn(inst ? `${inst.title} (${states[inst.state] || inst.state})` : r.active_instance_id, "show", r.active_instance_id, "chip")}</div></div>`;
+    }
+    body += markdownSection("周期模板内容", r.body);
+    if (r.checks?.length) {
+      body += `<div class="section"><h3>派生任务验收标准</h3>${r.checks.map((c) => `<div class="minirow">☐　${esc(c.text)}</div>`).join("")}</div>`;
+    }
+    const instances = records
+      .filter((x) => x.schedule_id === r.id)
+      .sort((a, b) => (b.created || "").localeCompare(a.created || ""));
+    body += panel("已派生实例", rows(instances, "尚未触发生成实例。"));
   } else if (r.id.startsWith("TODO-")) {
     const exp = experienceBar(r);
     const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
+    const parentSched = r.schedule_id
+      ? `<div class="actions">${btn("↻ 查看所属周期模板" + (r.period_key ? " · " + r.period_key : ""), "show", r.schedule_id, "chip")}</div>`
+      : "";
     body +=
+      parentSched +
       exp +
       markdownSection("待办内容", r.body) +
       (r.doc && !docInExp ? actionRow("阅读关联文档", r.doc, "guide", r.doc, "▧") : "") +
@@ -484,6 +555,87 @@ function newResource() {
     async (f) => saved(await api("resource.add", f)),
   );
 }
+function scheduleForm(existing = null) {
+  const r = existing || {};
+  const mode = r.schedule_mode || "fixed";
+  const target = r.schedule_target || "todo";
+  const miss = r.miss_policy || "catch_up_once";
+  const html =
+    field("周期任务标题", "title", "text", r.title || "") +
+    field("模板内容（每次触发复制到派生待办/任务）", "body", "area", r.body || "") +
+    `<label for="f-schedule_mode">周期模式</label><select id="f-schedule_mode" name="schedule_mode">${[
+      ["fixed", "固定日历（Cron / daily@09:00 / weekly@mon 09:00）"],
+      ["after_completion", "完成后顺延（12h / 7d / 2w / 1m）"],
+      ["flexible", "弹性周期窗口（daily / weekly / biweekly / monthly / quarterly）"],
+    ]
+      .map(([v, l]) => `<option value="${v}" ${v === mode ? "selected" : ""}>${l}</option>`)
+      .join("")}</select>` +
+    field("周期表达式（如 weekly@mon 09:00、7d、monthly）", "schedule_spec", "text", r.schedule_spec || "weekly@mon 09:00") +
+    `<label for="f-target">派生目标</label><select id="f-target" name="target">${[
+      ["todo", "个人待办（TODO）"],
+      ["task", "Agent 任务（TASK）"],
+    ]
+      .map(([v, l]) => `<option value="${v}" ${v === target ? "selected" : ""}>${l}</option>`)
+      .join("")}</select>` +
+    `<label for="f-miss_policy">固定模式错过策略</label><select id="f-miss_policy" name="miss_policy">${[
+      ["catch_up_once", "合并补发一次（推荐）"],
+      ["skip", "错过即跳过"],
+    ]
+      .map(([v, l]) => `<option value="${v}" ${v === miss ? "selected" : ""}>${l}</option>`)
+      .join("")}</select>` +
+    field("时区（IANA 时区或 Local）", "timezone", "text", r.timezone || "Local", false) +
+    priorities(r.priority || "P2") +
+    field("所属产品（可选）", "product", "text", r.product || "", false) +
+    field("目标设备标签（默认 any，可填 macbook 等）", "host_tag", "text", r.host_tag || "any", false) +
+    field("建议执行 Bot（可选，不限制领取）", "suggested_bot", "text", r.suggested_bot || "", false) +
+    field(
+      "验收标准（派生为 Agent 任务时生效，每行一项）",
+      "criteria",
+      "area",
+      (r.checks || []).map((c) => c.text).join("\n"),
+      false,
+    ) +
+    `<label><input type="checkbox" name="auto_ready" ${r.auto_ready ? "checked" : ""}>派生为 Agent 任务时自动开放领取（ready）</label>`;
+  showEditor(
+    existing ? "编辑周期任务" : "新建周期任务",
+    html,
+    async (f) => {
+      const payload = {
+        title: f.title,
+        body: f.body,
+        schedule_mode: f.schedule_mode,
+        schedule_spec: f.schedule_spec,
+        target: f.target,
+        miss_policy: f.miss_policy,
+        timezone: f.timezone || "Local",
+        priority: f.priority,
+        product: f.product,
+        host_tag: f.host_tag || "any",
+        suggested_bot: f.suggested_bot,
+        auto_ready: f.auto_ready === "on",
+        criteria: (f.criteria || "")
+          .split("\n")
+          .map((x) => x.trim())
+          .filter(Boolean),
+        actor: "human",
+      };
+      if (existing) {
+        const updated = await api("schedule.update", {
+          ...payload,
+          id: existing.id,
+          revision: existing.revision,
+        });
+        await saved(updated);
+        toast("周期任务已更新");
+      } else {
+        const created = await api("schedule.add", payload);
+        await saved(created);
+        toast("已创建周期任务");
+      }
+    },
+    existing ? "保存修改" : "创建周期任务",
+  );
+}
 async function triage(id) {
   const prompt = await api("inbox.prompt", { id });
   selection = null;
@@ -552,6 +704,10 @@ function searchResults() {
         r.suggested_model,
         r.suggested_bot,
         r.suggest_reason,
+        r.schedule_mode,
+        r.schedule_spec,
+        r.host_tag,
+        r.period_key,
         r.plan,
         r.evidence,
         r.steps,
@@ -609,6 +765,53 @@ async function dispatch(a, arg, el) {
     case "newtask":
       newTask();
       return;
+    case "newschedule":
+      scheduleForm(null);
+      return;
+    case "schedule.edit": {
+      const target = records.find((x) => x.id === arg);
+      if (!target) throw Error("周期任务不存在，请刷新");
+      scheduleForm(target);
+      return;
+    }
+    case "schedule.pause":
+    case "schedule.resume":
+    case "schedule.archive": {
+      const target = records.find((x) => x.id === arg);
+      if (!target) throw Error("周期任务不存在，请刷新");
+      const nextState =
+        a === "schedule.pause"
+          ? "paused"
+          : a === "schedule.resume"
+            ? "active"
+            : "archived";
+      await api("schedule.set", {
+        id: arg,
+        state: nextState,
+        revision: target.revision,
+        actor: "human",
+      });
+      await refresh(true);
+      toast(
+        nextState === "paused"
+          ? "已暂停周期任务"
+          : nextState === "active"
+            ? "已恢复启用周期任务"
+            : "已归档周期任务",
+      );
+      return;
+    }
+    case "schedule.tick": {
+      const res = await api("schedule.tick", { actor: "human" });
+      await refresh(true);
+      const count = res?.created?.length || 0;
+      toast(
+        count > 0
+          ? `已触发生成 ${count} 项到期实例`
+          : `已检查 ${res?.checked || 0} 项启用周期，当前无新到期项`,
+      );
+      return;
+    }
     case "newproduct":
       productForm("");
       return;

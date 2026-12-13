@@ -68,8 +68,28 @@ async function main() {
       ).status(),
       403,
     );
-    assert.equal(await page.locator("nav button").count(), 3);
+    assert.equal(await page.locator("nav button").count(), 5);
     assert.equal(await page.locator("dialog").count(), 0);
+    // Exercise the new Recurring Schedules tab end-to-end in the real browser UI.
+    await nav("schedules");
+    await page.getByRole("heading", { name: "周期任务" }).waitFor();
+    await press("newschedule");
+    await form.locator('[name="title"]').fill("每周依赖安全巡检");
+    await form.locator('[name="body"]').fill("检查依赖漏洞并记录结果");
+    await form.locator('[name="schedule_mode"]').selectOption("after_completion");
+    await form.locator('[name="schedule_spec"]').fill("7d");
+    await form.locator('[type="submit"]').click();
+    await detail.getByRole("heading", { name: "每周依赖安全巡检" }).waitFor();
+    await press("schedule.tick", detail);
+    await detail.getByRole("heading", { name: "已派生实例" }).waitFor();
+    await press("schedule.pause", detail);
+    await detail.getByText("已暂停").first().waitFor();
+    await press("schedule.resume", detail);
+    await detail.getByText("启用中").first().waitFor();
+    await press("close", detail);
+    await nav("board");
+    await page.getByRole("heading", { name: "周期性任务" }).waitFor();
+    await nav("today");
     await page.locator("#capture-kind").selectOption("todo");
     await page.locator("#capture-text").fill("检查新图标");
     await page.locator("#capture-form button").click();

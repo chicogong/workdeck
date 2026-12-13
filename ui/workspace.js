@@ -1,5 +1,5 @@
 "use strict";
-const names = { board: "大盘", today: "工作台", products: "产品", resources: "资料库" };
+const names = { board: "大盘", today: "工作台", schedules: "周期任务", products: "产品", resources: "资料库" };
 let selectedAgent = "",
   skillStates = [],
   syncState = null,
@@ -14,7 +14,10 @@ let selectedAgent = "",
   captureKind = "inbox",
   workflowStage = "todo",
   inboxKindFilter = "all",
-  suggestionStateFilter = "all";
+  suggestionStateFilter = "all",
+  scheduleStateFilter = "active",
+  scheduleModeFilter = "all",
+  daemonStatus = null;
 let sideTrail = [],
   sideView = null,
   sideEpoch = 0;
@@ -217,6 +220,7 @@ function freshBadge(r) {
 function recordKindLabel(r) {
   if (r.id.startsWith("TODO-")) return "待办";
   if (r.id.startsWith("IDEA-")) return r.kind === "suggestion" ? "建议" : "想法";
+  if (r.id.startsWith("SCHED-")) return "周期";
   if (r.id.startsWith("TASK-")) return states[r.state] || "任务";
   return "记录";
 }
@@ -241,12 +245,12 @@ function todoRow(r) {
     const { prio, tag, title } = parseBracketMeta(r);
     const doneBy = completedActor(r) ? `✓ ${completedActor(r)}` : "";
     const ownerTag = !doneBy && r.owner ? `已领: ${r.owner}` : "";
-    const meta = [tag, doneBy || ownerTag || sourceActor(r), r.doc ? "关联文档" : "", relTime(r.created)]
+    const meta = [tag, r.schedule_id ? "↻ 周期" : "", doneBy || ownerTag || sourceActor(r), r.doc ? "关联文档" : "", relTime(r.created)]
       .filter(Boolean)
       .join(" · ");
     return `<div data-todo="${esc(r.id)}" draggable="${r.state === "todo"}" class="todo-line ${r.state === "completed" ? "finished" : ""}"><button class="check" role="checkbox" aria-checked="${r.state === "completed"}" aria-label="${esc(title)}" data-act="toggle" data-arg="${esc(r.id)}">${r.state === "completed" ? "✓" : ""}</button><button type="button" class="grow todo-open" data-act="show" data-arg="${esc(r.id)}"><span>${freshBadge(r)}${esc(title)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</button>${priority(prio)}${meta ? "" : "<small>个人</small>"}</div>`;
   }
-  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${freshBadge(r)}${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, completedActor(r) ? "✓ " + completedActor(r) : r.owner || r.assignee, relTime(r.updated || r.created)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
+  return `<button class="todo-line" data-act="show" data-arg="${esc(r.id)}"><i class="task-symbol ${esc(r.state)}"></i>${freshBadge(r)}${priority(r.priority)}${kindBadge(r.kind)}<span class="grow">${esc(r.title)}<small>${esc([r.product, r.schedule_id ? "↻ 周期" : "", completedActor(r) ? "✓ " + completedActor(r) : r.owner || r.assignee, relTime(r.updated || r.created)].filter(Boolean).join(" · "))}</small></span>${decisionBadge(r)}${pill(r.state)}</button>`;
 }
 const EXAMPLE_ID_RE = /000000000000e00[1-8]$/;
 function hasExampleRecords() {
@@ -256,7 +260,7 @@ function aiOnboardingText() {
   return [
     "当前使用 WorkDeck 管理任务、待办与协作进展，请你按项目里的 INSTALL_BY_AI.md 文档协助我完成接入：",
     "1. 检查本地 workdeck CLI 是否可用；",
-    "2. 配置当前工作区的 MCP 或 Skill，让你可以直接读写待办、想法和任务；",
+    "2. 配置当前工作区的 MCP 或 Skill，让你可以直接读写待办、想法、任务和周期性任务；",
     "3. 如果我要跨机或和伙伴同步，协助配置当前工作区的 Git 远端仓库；",
     "4. 遇到需要我选择目录或是否建仓时，用白话向我确认即可，不要让我手动敲终端命令。",
   ].join("\n");
@@ -283,12 +287,12 @@ function showUserGuide() {
     modalHead("WorkDeck 使用指南", "一页纸上手") +
       `<div class="guide">` +
       `<h3>1. 只需要记住两个概念</h3>` +
-      `<p><strong>WorkDeck（工具）</strong>：装在你电脑上的控制台，用来随时记下待办、观测 AI 进度与验收交付，本身不存私人数据。</p>` +
-      `<p><strong>工作区（文件夹）</strong>：存放你所有待办、想法和任务记录的目录。一个人配 AI 或多人配 AI 都用同一套工作区；需要跨机或协作时，把它绑到一个 Git 仓库即可同步。</p>` +
+      `<p><strong>WorkDeck（工具）</strong>：装在你电脑上的控制台，用来随时记下待办、管理周期性任务、观测 AI 进度与验收交付，本身不存私人数据。</p>` +
+      `<p><strong>工作区（文件夹）</strong>：存放你所有待办、想法、任务和周期模板的目录。一个人配 AI 或多人配 AI 都用同一套工作区；需要跨机或协作时，把它绑到一个 Git 仓库即可同步。</p>` +
       `<h3>2. 日常 4 步用法</h3>` +
       `<p>① <strong>随时随地记</strong>：在「工作台」随手记，或直接指挥任意 AI（手机助手、对话机器人、终端 Agent）远程写入工作区；</p>` +
-      `<p>② <strong>AI 与定时任务领取</strong>：让指定 AI 助手（Cursor / Claude Code / Codex / Gemini / OpenCode）或定时任务自动领取、执行并回写证据；</p>` +
-      `<p>③ <strong>看大盘掌握全局</strong>：平时只看「大盘」，通过 <strong>新</strong> 标记和进度条掌握所有产品与 Agent 动态；</p>` +
+      `<p>② <strong>AI 与周期任务自动推进</strong>：在「周期任务」页定义固定日历（如 <code>weekly@mon 09:00</code>）、完成后顺延（如 <code>7d</code>）或弹性周期模板，规则随 Git 跨设备同步，任意 AI 都能查看和触发；</p>` +
+      `<p>③ <strong>看大盘掌握全局</strong>：平时只看「大盘」，通过 <strong>新</strong> 标记、周期到期提醒和进度条掌握所有产品与 Agent 动态；</p>` +
       `<p>④ <strong>人或 Agent 验收闭环</strong>：在「待确认」亲自拍板验收，或交给支持桌面操作（Computer Use）的 Agent 实机体验与打磨细节。</p>` +
       `<h3>3. 零命令行接入你的 AI</h3>` +
       `<p>不用记任何终端命令。点击下方按钮复制接入说明，粘贴到你常用的 AI 对话框里，AI 会自动帮你检查环境并接好工作区。</p>` +
@@ -401,6 +405,21 @@ function missionBoard() {
         .join("")
     : quiet("暂无活跃 Agent 记录");
 
+  const activeSchedules = schedules().filter((r) => r.state === "active");
+  const schedSummary = activeSchedules.length
+    ? `<div class="board-feed">${(schedulesDue.length ? schedulesDue : activeSchedules.slice(0, 4))
+        .slice(0, 4)
+        .map((s) => {
+          const rec = records.find((x) => x.id === s.id) || s;
+          const isOverdue = Boolean(s.overdue || schedulesDue.some((d) => d.id === rec.id));
+          return `<button type="button" class="feed-row" data-act="show" data-arg="${esc(rec.id)}">
+            <span class="feed-left">${isOverdue ? '<span class="pill sched-overdue">已到期</span>' : scheduleModeBadge(rec.schedule_mode)}<strong class="feed-title">${esc(rec.title)}</strong></span>
+            <span class="feed-meta"><span class="feed-tag">${esc(rec.schedule_spec || "")}</span><time class="feed-time">${esc(rec.next_run_at ? stamp(rec.next_run_at) : "待完成顺延")}</time></span>
+          </button>`;
+        })
+        .join("")}</div>`
+    : quiet("暂无启用中的周期任务，可在「周期任务」页新建固定或顺延计划");
+
   const exampleToggle = hasExamples
     ? btn("清空示例", "clearExamples", "", "secondary small")
     : btn("体验示例", "seedExamples", "", "secondary small");
@@ -413,11 +432,103 @@ function missionBoard() {
     exampleBanner +
     kpis +
     region("刚接入动态", freshFeed, `<small>按创建时间倒序 · 最近 ${recentItems.length} 项</small>`) +
+    region(
+      "周期性任务",
+      schedSummary,
+      `<div class="head-buttons"><small>${activeSchedules.length} 项启用 · ${schedulesDue.length} 项到期</small>${schedulesDue.length ? btn("立即触发到期", "schedule.tick", "", "primary small") : ""}${btn("管理周期 ›", "nav", "schedules", "text-btn")}</div>`,
+    ) +
     region("待我最后一步验收 / 拍板", humanQueue, `<small>${needHumanCount} 项需关注</small>`) +
     `<div class="board-grid">` +
     region("Agent 运行态", agentPulse) +
     region("各产品进度", `<div class="prod-bars">${prodBars}</div>`) +
     `</div>`
+  );
+}
+function scheduleRow(r) {
+  const isDue = schedulesDue.some((d) => d.id === r.id);
+  const targetLabel = r.schedule_target === "task" ? "任务" : "待办";
+  const nextLabel = r.next_run_at
+    ? (isDue ? "已到期 · " : "下次 ") + stamp(r.next_run_at)
+    : r.active_instance_id
+      ? "等待当前实例完成"
+      : "待触发";
+  const meta = [
+    r.schedule_spec,
+    `派生:${targetLabel}`,
+    r.product,
+    r.host_tag && r.host_tag !== "any" ? `设备:${r.host_tag}` : "",
+    nextLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<button type="button" class="entry" data-act="show" data-arg="${esc(r.id)}"><span class="entry-mark">↻</span>${isDue ? '<span class="pill sched-overdue">已到期</span>' : ""}${scheduleModeBadge(r.schedule_mode)}<span class="grow"><strong>${esc(r.title)}</strong><small>${esc(meta)}</small></span>${priority(r.priority)}${pill(r.state)}<span class="arrow">›</span></button>`;
+}
+function schedulesPage() {
+  const all = schedules();
+  const stateTabs = [
+    ["active", "启用中"],
+    ["all", "全部"],
+    ["paused", "已暂停"],
+    ["archived", "已归档"],
+  ]
+    .map(
+      ([v, label]) =>
+        `<button type="button" class="subfilter-chip ${scheduleStateFilter === v ? "active" : ""}" data-act="schedstate" data-arg="${v}">${label}</button>`,
+    )
+    .join("");
+  const modeTabs = [
+    ["all", "全部模式"],
+    ["fixed", "固定日历"],
+    ["after_completion", "完成后顺延"],
+    ["flexible", "弹性周期"],
+  ]
+    .map(
+      ([v, label]) =>
+        `<button type="button" class="subfilter-chip ${scheduleModeFilter === v ? "active" : ""}" data-act="schedmode" data-arg="${v}">${label}</button>`,
+    )
+    .join("");
+  let list = all;
+  if (scheduleStateFilter !== "all") {
+    list = list.filter((r) => r.state === scheduleStateFilter);
+  }
+  if (scheduleModeFilter !== "all") {
+    list = list.filter((r) => r.schedule_mode === scheduleModeFilter);
+  }
+  list = list.slice().sort((a, b) => {
+    const aDue = schedulesDue.some((d) => d.id === a.id) ? 0 : 1;
+    const bDue = schedulesDue.some((d) => d.id === b.id) ? 0 : 1;
+    if (aDue !== bDue) return aDue - bDue;
+    return (a.next_run_at || "9999").localeCompare(b.next_run_at || "9999") || a.id.localeCompare(b.id);
+  });
+  const daemonOk = Boolean(daemonStatus?.loaded);
+  const daemonText = daemonStatus
+    ? daemonOk
+      ? `本机单心跳已运行（${daemonStatus.label || "com.aimake.workdeck.tick"}）`
+      : daemonStatus.installed
+        ? "LaunchAgent 已写入但尚未加载"
+        : "尚未启用本机后台心跳（任意 AI 与手动触发仍可随时使用）"
+    : "本机 macOS 单心跳状态（com.aimake.workdeck.tick）";
+  const daemonCard = `<div class="daemon-bar ${daemonOk ? "is-ok" : ""}"><div class="grow"><strong>${esc(daemonText)}</strong><small>所有周期模板存于 .workdeck/schedules/ 随 Git 跨电脑同步；换电脑只需运行一次 <code>workdeck schedule install-daemon</code>。</small></div><div class="head-buttons">${btn("复制启用命令", "schedule.daemon.copy", "", "secondary small")}${btn("刷新状态", "schedule.daemon.refresh", "", "text-btn")}</div></div>`;
+  const filterBar = `<div class="subfilter-bar">${stateTabs}<span class="subfilter-sep">|</span>${modeTabs}</div>`;
+  const rowsHtml = list.length
+    ? list.map(scheduleRow).join("")
+    : quiet(
+        all.length
+          ? "当前筛选条件下没有周期任务"
+          : "还没有周期任务，点击右上角「＋ 新建周期」创建固定日历、完成后顺延或弹性周期模板",
+      );
+  return (
+    heading(
+      "周期任务",
+      `<div class="head-buttons">${btn("检查到期 (Tick)", "schedule.tick", "", "secondary small")}${btn("＋ 新建周期", "newschedule", "", "primary small")}</div>`,
+      "Git 同步的跨设备周期模板 · 任意 AI 可通过 CLI / MCP 查看与触发",
+    ) +
+    daemonCard +
+    region(
+      "周期模板",
+      filterBar + rowsHtml,
+      `<small>${list.length} 项 · ${schedulesDue.length} 项已到期</small>`,
+    )
   );
 }
 function deliveryWeek() {
@@ -711,11 +822,13 @@ function render() {
       ? agentPage(selectedAgent)
       : page === "board"
         ? missionBoard()
-        : page === "today"
-          ? dashboard()
-          : page === "products"
-            ? productPage()
-            : library();
+        : page === "schedules"
+          ? schedulesPage()
+          : page === "today"
+            ? dashboard()
+            : page === "products"
+              ? productPage()
+              : library();
   if (capture && page === "today") $("#capture-form").replaceWith(capture);
   if (page === "products") renderCatalog();
   if (page === "today") {
@@ -804,6 +917,24 @@ async function deskAction(a, arg) {
     case "sugstate":
       suggestionStateFilter = arg || "all";
       render();
+      return true;
+    case "schedstate":
+      scheduleStateFilter = arg || "active";
+      render();
+      return true;
+    case "schedmode":
+      scheduleModeFilter = arg || "all";
+      render();
+      return true;
+    case "schedule.daemon.refresh":
+      await checkDaemonStatus();
+      toast("已刷新本机心跳状态");
+      return true;
+    case "schedule.daemon.copy":
+      await copyText(
+        "workdeck schedule install-daemon",
+        "已复制启动命令：workdeck schedule install-daemon",
+      );
       return true;
     case "product":
       showProduct(arg);
@@ -1070,6 +1201,14 @@ async function checkSyncStatus() {
   }
   renderOverview();
 }
+async function checkDaemonStatus() {
+  try {
+    daemonStatus = await api("schedule.daemon-status");
+  } catch {
+    daemonStatus = null;
+  }
+  if (page === "schedules") render();
+}
 function initRailResizer() {
   const handle = $("#rail-resizer");
   if (!handle) return;
@@ -1123,6 +1262,7 @@ async function boot() {
       [catalog, skillStates] = await Promise.all([api("catalog"), api("skills.status")]);
       await refresh(true);
       checkSyncStatus();
+      checkDaemonStatus();
       return;
     }
     const args = new URLSearchParams(location.search), action = args.get("panel"), id = args.get("arg") || "";

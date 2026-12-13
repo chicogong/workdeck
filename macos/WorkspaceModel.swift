@@ -42,6 +42,9 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     assignee, plan, report, evidence, steps, issues, planBy, reportBy: String?
   let suggestionState, decisionReason, suggestedHarness, suggestedModel, suggestedBot,
     suggestReason: String?
+  let scheduleMode, scheduleSpec, timezone, missPolicy, scheduleTarget, dispatchMode, hostTag,
+    nextRunAt, lastRunAt, lastPeriodKey, activeInstanceID, scheduleID, periodKey: String?
+  let autoReady: Bool?
   let needDecision: Bool?
   let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
@@ -53,6 +56,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case product, priority, kind, doc, reporter, reviewer, verifier, owner, assignee, plan, report,
       evidence, steps, issues, planBy, reportBy
     case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history
+    case timezone
     case sourceChannel = "source_channel"
     case issueURL = "issue_url"
     case needDecision = "need_decision"
@@ -64,10 +68,24 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case suggestedModel = "suggested_model"
     case suggestedBot = "suggested_bot"
     case suggestReason = "suggest_reason"
+    case scheduleMode = "schedule_mode"
+    case scheduleSpec = "schedule_spec"
+    case missPolicy = "miss_policy"
+    case scheduleTarget = "schedule_target"
+    case dispatchMode = "dispatch_mode"
+    case hostTag = "host_tag"
+    case autoReady = "auto_ready"
+    case nextRunAt = "next_run_at"
+    case lastRunAt = "last_run_at"
+    case lastPeriodKey = "last_period_key"
+    case activeInstanceID = "active_instance_id"
+    case scheduleID = "schedule_id"
+    case periodKey = "period_key"
   }
   var isIdea: Bool { id.hasPrefix("IDEA-") }
   var isTodo: Bool { id.hasPrefix("TODO-") }
   var isTask: Bool { id.hasPrefix("TASK-") }
+  var isSchedule: Bool { id.hasPrefix("SCHED-") }
   var isSuggestion: Bool { isIdea && kind == "suggestion" }
   var isUrgentDecision: Bool { isTask && (state == "blocked" || needDecision == true) }
   var kindLabel: String? {
@@ -145,6 +163,7 @@ let stateNames = [
   "review": "待审方案", "verify": "待验收", "backlog": "待安排", "ready": "待领取", "doing": "执行中",
   "blocked": "受阻", "done": "已验收", "todo": "个人待办", "completed": "已完成", "canceled": "已取消",
   "inbox": "待整理", "organized": "已整理", "resource": "资源",
+  "active": "启用中", "paused": "已暂停", "archived": "已归档",
 ]
 let eventNames = [
   "progress": "更新进度", "claim": "领取", "report": "提交交付", "plan": "提交方案", "approve": "批准方案",

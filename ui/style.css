@@ -2103,6 +2103,93 @@ summary {
   .board-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .board-grid { grid-template-columns: 1fr; }
 }
+/* Recurring Schedules (SCHED-*) */
+.sched-mode-fixed {
+  background: #e4f3ef;
+  color: #19654e;
+}
+.sched-mode-after_completion {
+  background: #efeafc;
+  color: #5d459e;
+}
+.sched-mode-flexible {
+  background: #e8f0fe;
+  color: #265999;
+}
+.pill.active {
+  background: #e6f1e8;
+  color: #2f6d4c;
+}
+.pill.paused {
+  background: #fbefda;
+  color: #916c31;
+}
+.pill.archived {
+  background: #ededf1;
+  color: #666873;
+}
+.pill.sched-overdue {
+  background: #fdeaea;
+  color: #b53232;
+  font-weight: 600;
+}
+.daemon-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  margin: 0 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.daemon-bar strong {
+  display: block;
+  font-size: 13px;
+}
+.daemon-bar small {
+  display: block;
+  margin-top: 2px;
+}
+.daemon-bar.is-ok {
+  border-color: #c8ddd4;
+  background: #f3faf6;
+}
+@media (prefers-color-scheme: dark) {
+  .sched-mode-fixed {
+    background: #1e332c;
+    color: #7cd4b0;
+  }
+  .sched-mode-after_completion {
+    background: #2d2642;
+    color: #c5b6f5;
+  }
+  .sched-mode-flexible {
+    background: #1f2e42;
+    color: #8cb9f5;
+  }
+  .pill.active {
+    background: #1f3327;
+    color: #8ad6a9;
+  }
+  .pill.paused {
+    background: #3e311d;
+    color: #f0c97e;
+  }
+  .pill.archived {
+    background: #2c2f34;
+    color: var(--soft);
+  }
+  .pill.sched-overdue {
+    background: #3d2224;
+    color: #f29b9b;
+  }
+  .daemon-bar.is-ok {
+    background: #1d2d26;
+    border-color: #324c40;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
