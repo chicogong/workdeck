@@ -24,7 +24,7 @@
 
 1. 检查是否已安装：
    ```bash
-   command -v workdeck && workdeck --version
+   command -v workdeck && workdeck version
    ```
 2. 若未安装，优先通过 npm 全局安装（先检查 `node`/`npm`）：
    ```bash
