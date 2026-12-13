@@ -45,7 +45,7 @@ function agentActivity() {
   for (const r of tasks()) {
     for (const event of r.history || []) {
       const name = event.actor;
-      if (!name || ["human", "workdeck"].includes(name)) continue;
+      if (!name || ["human", "workdeck", "scheduler"].includes(name)) continue;
       const a = agents.get(name) || { name, ongoing: [], events: [] };
       a.events.push({ ...event, task: r });
       agents.set(name, a);
