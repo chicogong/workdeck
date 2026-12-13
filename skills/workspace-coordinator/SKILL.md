@@ -19,4 +19,8 @@ description: Initialize a WorkDeck workspace and its document catalog, or organi
 
 使用 `workdeck inbox preview IDEA编号 --file pack.json` 核对结果。按用户的整理授权执行 `workdeck inbox apply IDEA编号 --file pack.json --actor coordinator`。应用面向同一想法可重试。新增任务进入 `backlog`，只对明确授权开工的事项执行 `workdeck ready 任务编号 --actor coordinator`。用 `update --priority P1 --assignee NAME` 调整安排；配置了远端工作区仓库时可用 `workdeck sync auto` 一键同步。
 
-远程 AI 不能调用本机 CLI 时，返回带同一 idea 编号的 JSON 供用户在收件箱预览；本地支持 MCP 的客户端也可直接通过 `workdeck mcp`（`workdeck_add_task` 等工具）读写任务。日常汇报聚焦等待决策的方案、急需拍板（`need_decision` / `blocked`）、可体验的交付和阻塞原因，给出原记录编号。验收独立交付时按实际体验决定 `accept` 或 `reopen --note 原因`。
+远程 AI 不能调用本机 CLI 时，返回带同一 idea 编号的 JSON 供用户在收件箱预览；本地支持 MCP 的客户端也可直接通过 `workdeck mcp`（`workdeck_add_task`、`workdeck_list_schedules`、`workdeck_add_schedule`、`workdeck_tick_schedules` 等工具）读写任务与周期计划。日常汇报聚焦等待决策的方案、急需拍板（`need_decision` / `blocked`）、到期周期任务（`brief.schedules_due`）、可体验的交付和阻塞原因，给出原记录编号。验收独立交付时按实际体验决定 `accept` 或 `reopen --note 原因`。
+
+## 周期性任务（`SCHED-*`）
+
+用 `workdeck schedule list` 或 `workdeck schedule list --due` 查看跨设备同步的周期性任务模板。按任务性质选择模式：固定时间巡检/汇报用 `--mode fixed`（支持 5 段 Cron 或 `daily@09:00` / `weekly@mon 09:00` / `monthly@1 09:00`），完成后顺延的维护任务用 `--mode after_completion`（如 `7d`、`2w`、`1m`），弹性窗口任务用 `--mode flexible`（`weekly`/`monthly`/`quarterly`）。需要落地本期实例时执行 `workdeck schedule tick`（可先 `--dry-run` 预览）；本机 macOS 后台心跳用 `workdeck schedule install-daemon` 一键启用。

@@ -104,6 +104,23 @@ workdeck report TASK编号 --actor codex --note '实际结果' --evidence '验�
 
 将占位编号替换为命令返回的实际 ID。返回值默认是 JSON，`inbox prompt` 默认输出文本。完整参数见 `workdeck help`。P0 至 P3 按优先级进入常规查询，`next --idle` 同时纳入已开放的 P4。执行中可以用 `progress`、`block` 或 `release`。执行者异常退出时，核对其已停止，可在客户端「收回领取」；CLI 等价操作为 `reclaim TASK编号 --actor human --revision 当前修订 --note 原因`。
 
+### 周期性任务（`SCHED-*` · 跨设备 / 多 AI）
+
+所有周期规则作为纯 Markdown 模板保存在 `.workdeck/schedules/SCHED-*.md`，随 Git 同步到任意电脑，任何接入 CLI 或 MCP 的 AI 都可读取 `workdeck brief`（`schedules_due`）与 `workdeck schedule list`：
+
+- **固定日历型（`fixed`）**：支持标准 5 段 Cron 与可读简写（`daily@09:00`、`weekdays@09:00`、`weekly@mon 09:00`、`monthly@1 09:00`、`hourly`），支持 `miss_policy`（`catch_up_once` / `skip`）。
+- **完成后顺延型（`after_completion`）**：支持 `12h`、`7d`、`2w`、`1m`，在对应 `TODO-*` / `TASK-*` 关闭后自动按实际完成时间顺延下一次到期。
+- **弹性周期窗口型（`flexible`）**：支持 `daily`、`weekly`、`biweekly`、`monthly`、`quarterly`，在窗口内灵活完成即可。
+
+```sh
+workdeck schedule add --title '每周依赖安全巡检' --body '检查依赖漏洞与构建' --mode fixed --spec 'weekly@mon 09:00' --target todo
+workdeck schedule add --title '清理临时构建产物' --body '完成后 14 天再提醒' --mode after_completion --spec 14d --target todo
+workdeck schedule tick --dry-run
+workdeck schedule install-daemon   # macOS 单心跳 launchd（com.aimake.workdeck.tick），换电脑只需运行一次
+```
+
+完整架构与跨设备防重复设计见 [`docs/recurring-schedules-rfc.md`](docs/recurring-schedules-rfc.md)。
+
 ### 工作区来源
 
 目录与 App 共用当前根目录，可用 `WORKDECK_CATALOG` 或 `--catalog-root` 覆盖。首次初始化从工作区发现仓库与 Markdown，索引写在数据目录的 `catalog-index.json`。设置中的「重新扫描工作区」和 `workdeck catalog.scan` 都能刷新。手工指定的来源单独保存在 `.workdeck/catalog.json`。示例见[目录来源配置](docs/catalog.md)。查看远端 PR 和 Issue 需要已登录的 `gh`，各返回最多 20 条。云盘、部署和其他资源可登记为 HTTPS 指针。

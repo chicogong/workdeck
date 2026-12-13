@@ -10,3 +10,4 @@ description: Claim authorized WorkDeck tasks, submit plans and progress, and del
 3. `review` 为真且 `approved` 为假时，使用 `plan 任务编号 --actor NAME --file plan.md` 提交方案并停止该任务。批准后在新的领取轮次继续。用 `progress --note 进展` 报告里程碑；遇到技术阻塞用 `block --note 原因`，需要人拍板决策时加 `--need-decision` 置顶提醒；无法继续时用 `release` 交还任务。这些命令都带任务编号和 `--actor NAME`。
 4. 逐项核验后运行 `check 任务编号 --index 1 --actor NAME`（序号从 1 开始）。用 `report 任务编号 --actor NAME --note 结果 --evidence 实测证据 --steps 体验步骤 --issues 遗留问题` 提交。步骤中给出真实入口（URL、端口、PR 或相对文档路径）、操作与预期现象，客户端会自动提取为「一键体验入口」。提交后任务进入 `verify`。
 5. 独立验收任务带 `target` 及该次交付的内容与体验步骤。亲自验证后报告观察结果，由授权验收人决定原任务。操作人名称用于协作归属；沿用现有工作区的授权边界。
+6. 若工作区包含周期性任务模板（`schedules/SCHED-*.md`），可先运行 `workdeck schedule list --due` 或 `workdeck schedule tick`（或调用 MCP `workdeck_list_schedules` / `workdeck_tick_schedules`）确保到期周期任务已实例化为 `TODO-*` / `TASK-*`；完成后按常规 `todo set --state completed` 或 `report`/`accept` 闭环，`after_completion` 类型的下次周期会自动顺延。

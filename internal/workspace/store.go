@@ -83,6 +83,20 @@ type Record struct {
 	Evidence         string            `json:"evidence,omitempty"`
 	Steps            string            `json:"steps,omitempty"`
 	Issues           string            `json:"issues,omitempty"`
+	ScheduleMode     string            `json:"schedule_mode,omitempty"`
+	ScheduleSpec     string            `json:"schedule_spec,omitempty"`
+	Timezone         string            `json:"timezone,omitempty"`
+	MissPolicy       string            `json:"miss_policy,omitempty"`
+	ScheduleTarget   string            `json:"schedule_target,omitempty"`
+	DispatchMode     string            `json:"dispatch_mode,omitempty"`
+	HostTag          string            `json:"host_tag,omitempty"`
+	AutoReady        bool              `json:"auto_ready,omitempty"`
+	ActiveInstanceID string            `json:"active_instance_id,omitempty"`
+	LastRunAt        string            `json:"last_run_at,omitempty"`
+	LastPeriodKey    string            `json:"last_period_key,omitempty"`
+	NextRunAt        string            `json:"next_run_at,omitempty"`
+	ScheduleID       string            `json:"schedule_id,omitempty"`
+	PeriodKey        string            `json:"period_key,omitempty"`
 }
 
 type UpstreamSummary struct {
@@ -97,7 +111,7 @@ type UpstreamSummary struct {
 	Steps    string `json:"steps,omitempty"`
 }
 
-var idPattern = regexp.MustCompile("^(IDEA|TASK|CARD|LINK|TODO|AGENT)-[0-9a-f]{16}$")
+var idPattern = regexp.MustCompile("^(IDEA|TASK|CARD|LINK|TODO|AGENT|SCHED)-[0-9a-f]{16}$")
 
 func id(prefix string) string {
 	var b [8]byte
@@ -110,6 +124,9 @@ func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 func folder(id string) string {
 	if strings.HasPrefix(id, "TODO-") {
 		return "todos"
+	}
+	if strings.HasPrefix(id, "SCHED-") {
+		return "schedules"
 	}
 	if strings.HasPrefix(id, "AGENT-") || strings.HasPrefix(id, "CARD-") || strings.HasPrefix(id, "LINK-") {
 		return "catalog"
@@ -251,6 +268,13 @@ func decode(data []byte) (Record, error) {
 	case "inbox":
 		if r.State != "inbox" && r.State != "organized" {
 			return r, errors.New("想法状态无效")
+		}
+	case "schedules":
+		if !slices.Contains([]string{"active", "paused", "archived"}, r.State) {
+			return r, errors.New("周期任务状态无效")
+		}
+		if !slices.Contains([]string{"fixed", "after_completion", "flexible"}, r.ScheduleMode) || strings.TrimSpace(r.ScheduleSpec) == "" {
+			return r, errors.New("周期任务模式或表达式无效")
 		}
 	case "catalog":
 		if strings.HasPrefix(r.ID, "AGENT-") && (r.State != "agent" || (r.URL != "" && !allowedConversation(r.URL))) {
@@ -467,7 +491,7 @@ func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f
 	}
 	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
 	s := &Store{dir, map[string]Record{}}
-	subdirs := []string{"inbox", "tasks", "catalog", "todos"}
+	subdirs := []string{"inbox", "tasks", "catalog", "todos", "schedules"}
 	needsWrite := exclusive
 	if !needsWrite {
 		// Upgrade to LOCK_EX if any managed subdir is missing or a crash journal exists.

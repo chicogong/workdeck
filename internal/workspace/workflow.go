@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	workdeck "workdeck.local/workdeck"
@@ -75,6 +76,18 @@ type Input struct {
 	SourceURL       string `json:"source_url,omitempty"`
 	SuggestionState string `json:"suggestion_state,omitempty"`
 	Target          string `json:"target,omitempty"`
+	ScheduleMode    string `json:"schedule_mode,omitempty"`
+	ScheduleSpec    string `json:"schedule_spec,omitempty"`
+	Timezone        string `json:"timezone,omitempty"`
+	MissPolicy      string `json:"miss_policy,omitempty"`
+	DispatchMode    string `json:"dispatch_mode,omitempty"`
+	HostTag         string `json:"host_tag,omitempty"`
+	AutoReady       bool   `json:"auto_ready,omitempty"`
+	AutoReadySet    bool   `json:"-"`
+	DueOnly         bool   `json:"due,omitempty"`
+	DryRun          bool   `json:"dry_run,omitempty"`
+	Now             string `json:"now,omitempty"`
+	Interval        int    `json:"interval,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
@@ -667,6 +680,12 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		r.log(who(in.Actor), "capture", "")
 		return r, s.save(r)
+	case "schedule.add":
+		return s.scheduleAdd(in)
+	case "schedule.list":
+		return s.scheduleList(in)
+	case "schedule.tick":
+		return s.scheduleTick(in)
 	case "add":
 		p, e := normalize(in.Proposal)
 		if e != nil {
@@ -807,7 +826,22 @@ func (s *Store) run(in Input) (any, error) {
 			note = in.State + " · " + in.Note
 		}
 		r.log(who(in.Actor), "todo.set", note)
+		if r.State == "completed" || r.State == "canceled" {
+			if sched, ok := s.onInstanceClosed(r, time.Now(), in.Actor); ok {
+				return r, s.save(r, sched)
+			}
+		}
 		return r, s.save(r)
+	}
+	if folder(r.ID) == "schedules" {
+		switch in.Action {
+		case "schedule.set", "schedule.pause", "schedule.resume", "schedule.archive":
+			return s.scheduleSet(in, r)
+		case "schedule.update":
+			return s.scheduleUpdate(in, r)
+		default:
+			return nil, errors.New("周期任务仅支持 schedule.update / pause / resume / archive / set")
+		}
 	}
 	if folder(r.ID) == "catalog" {
 		return nil, errors.New("此操作需要任务编号")
@@ -1318,6 +1352,11 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		r.State = "done"
 		r.NeedDecision = false
+		r.log(in.Actor, in.Action, in.Note)
+		if sched, ok := s.onInstanceClosed(r, time.Now(), in.Actor); ok {
+			return r, s.save(r, sched)
+		}
+		return r, s.save(r)
 	case "reopen":
 		if e = need("review", "verify", "done"); e != nil {
 			return nil, e
@@ -1422,10 +1461,11 @@ func (s *Store) brief() map[string]any {
 		counts[r.State]++
 	}
 	return map[string]any{
-		"counts":       counts,
-		"records":      records,
-		"workspace":    s.Dir,
-		"version":      strings.TrimSpace(workdeck.Version),
-		"catalogStamp": catalogStamp(s.Dir),
+		"counts":        counts,
+		"records":       records,
+		"schedules_due": s.dueSchedules(time.Now()),
+		"workspace":     s.Dir,
+		"version":       strings.TrimSpace(workdeck.Version),
+		"catalogStamp":  catalogStamp(s.Dir),
 	}
 }

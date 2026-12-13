@@ -368,6 +368,72 @@ func mcpTools() []mcpTool {
 				},
 			},
 		},
+		{
+			Name:        "workdeck_list_schedules",
+			Description: "List recurring schedule templates (SCHED-*) in WorkDeck so any AI can inspect fixed, after_completion, or flexible schedules and see what is due across devices.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"state":         map[string]any{"type": "string", "enum": []string{"active", "paused", "archived"}, "description": "Filter by schedule state."},
+					"schedule_mode": map[string]any{"type": "string", "enum": []string{"fixed", "after_completion", "flexible"}, "description": "Filter by recurrence mode."},
+					"product":       map[string]any{"type": "string", "description": "Filter by product name."},
+					"host_tag":      map[string]any{"type": "string", "description": "Filter by host tag."},
+					"due":           map[string]any{"type": "boolean", "description": "Only return active schedules currently due/overdue."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_add_schedule",
+			Description: "Create a portable Git-synced recurring schedule (fixed calendar cron/shorthand, after_completion rolling interval, or flexible period bucket) that materializes TODO or TASK instances.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"title", "body", "schedule_spec"},
+				"properties": map[string]any{
+					"title":         map[string]any{"type": "string", "description": "Recurring schedule title."},
+					"body":          map[string]any{"type": "string", "description": "Template body copied into each materialized instance."},
+					"schedule_mode": map[string]any{"type": "string", "enum": []string{"fixed", "after_completion", "flexible"}, "description": "Recurrence mode (defaults to fixed)."},
+					"schedule_spec": map[string]any{"type": "string", "description": "Cron or shorthand (daily@09:00, weekly@mon 09:00, 0 9 * * 1) for fixed; 12h/7d/2w/1m for after_completion; daily/weekly/monthly/quarterly for flexible."},
+					"timezone":      map[string]any{"type": "string", "description": "IANA timezone (e.g. Asia/Shanghai) or Local."},
+					"miss_policy":   map[string]any{"type": "string", "enum": []string{"catch_up_once", "skip"}, "description": "Policy for missed fixed slots (defaults to catch_up_once)."},
+					"target":        map[string]any{"type": "string", "enum": []string{"todo", "task"}, "description": "Materialize as todo (default) or task."},
+					"auto_ready":    map[string]any{"type": "boolean", "description": "When target=task, place materialized tasks directly in ready instead of backlog."},
+					"host_tag":      map[string]any{"type": "string", "description": "Target host tag (default any)."},
+					"product":       map[string]any{"type": "string", "description": "Related product name."},
+					"priority":      prioritySchema,
+					"criteria":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Acceptance criteria template when target=task."},
+					"suggested_bot": map[string]any{"type": "string", "description": "Advisory suggested agent/bot."},
+					"actor":         map[string]any{"type": "string", "description": "Creator actor identifier."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_set_schedule",
+			Description: "Pause, resume (active), or archive an existing recurring schedule (SCHED-*).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "state"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Schedule ID (SCHED-*)."},
+					"state":    map[string]any{"type": "string", "enum": []string{"active", "paused", "archived"}, "description": "Target schedule state."},
+					"note":     map[string]any{"type": "string", "description": "Optional changelog note."},
+					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_tick_schedules",
+			Description: "Evaluate all active recurring schedules and materialize due TODO/TASK instances idempotently (or preview with dry_run=true).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"host_tag": map[string]any{"type": "string", "description": "Optional host tag filter for this machine."},
+					"dry_run":  map[string]any{"type": "boolean", "description": "Preview due schedules without writing records."},
+					"now":      map[string]any{"type": "string", "description": "Optional RFC3339 reference timestamp."},
+					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+				},
+			},
+		},
 	}
 }
 
@@ -483,6 +549,16 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Idle             bool     `json:"idle"`
 		Index            int      `json:"index"`
 		Revision         int      `json:"revision"`
+		ScheduleMode     string   `json:"schedule_mode"`
+		ScheduleSpec     string   `json:"schedule_spec"`
+		Timezone         string   `json:"timezone"`
+		MissPolicy       string   `json:"miss_policy"`
+		DispatchMode     string   `json:"dispatch_mode"`
+		HostTag          string   `json:"host_tag"`
+		AutoReady        bool     `json:"auto_ready"`
+		Due              bool     `json:"due"`
+		DryRun           bool     `json:"dry_run"`
+		Now              string   `json:"now"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -504,6 +580,16 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		SourceURL:       args.SourceURL,
 		SuggestionState: args.SuggestionState,
 		Target:          args.Target,
+		ScheduleMode:    args.ScheduleMode,
+		ScheduleSpec:    args.ScheduleSpec,
+		Timezone:        args.Timezone,
+		MissPolicy:      args.MissPolicy,
+		DispatchMode:    args.DispatchMode,
+		HostTag:         args.HostTag,
+		AutoReady:       args.AutoReady,
+		DueOnly:         args.Due,
+		DryRun:          args.DryRun,
+		Now:             args.Now,
 		Proposal: workspace.Proposal{
 			Title:            args.Title,
 			Body:             args.Body,
@@ -564,6 +650,14 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "report"
 	case "workdeck_block":
 		in.Action = "block"
+	case "workdeck_list_schedules":
+		in.Action = "schedule.list"
+	case "workdeck_add_schedule":
+		in.Action = "schedule.add"
+	case "workdeck_set_schedule":
+		in.Action = "schedule.set"
+	case "workdeck_tick_schedules":
+		in.Action = "schedule.tick"
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}

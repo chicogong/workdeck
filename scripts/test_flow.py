@@ -312,6 +312,86 @@ class Flow(unittest.TestCase):
         self.cli("sync", "pull")
         self.assertEqual(1, len(self.cli("inbox", "list")))
 
+    def test_recurring_schedules_cli_and_sync(self):
+        fixed = self.cli(
+            "schedule",
+            "add",
+            "--title",
+            "每日站点健康检查",
+            "--body",
+            "核对线上站点与工作流状态",
+            "--mode",
+            "fixed",
+            "--spec",
+            "daily@09:00",
+            "--tz",
+            "UTC",
+            "--target",
+            "todo",
+            "--priority",
+            "P1",
+            "--product",
+            "workdeck",
+            "--actor",
+            "human",
+        )
+        self.assertTrue(fixed["id"].startswith("SCHED-"))
+        self.assertEqual("active", fixed["state"])
+
+        rolling = self.cli(
+            "schedule",
+            "add",
+            "--title",
+            "依赖清理与升级",
+            "--body",
+            "完成后 7 天再提醒",
+            "--mode",
+            "after_completion",
+            "--spec",
+            "7d",
+            "--tz",
+            "UTC",
+            "--target",
+            "todo",
+            "--actor",
+            "human",
+        )
+        self.assertEqual("after_completion", rolling["schedule_mode"])
+
+        # Dry-run tick in the future previews due schedules without writing.
+        preview = self.cli("schedule", "tick", "--now", "2099-01-10T10:00:00Z", "--dry-run")
+        self.assertEqual(2, len(preview["due"]))
+        self.assertEqual(0, len(preview.get("created") or []))
+
+        # Real tick materializes both instances once; second tick is idempotent.
+        first = self.cli("schedule", "tick", "--now", "2099-01-10T10:00:00Z")
+        self.assertEqual(2, len(first["created"]))
+        second = self.cli("schedule", "tick", "--now", "2099-01-10T10:05:00Z")
+        self.assertEqual(0, len(second.get("created") or []))
+
+        # Completing the after_completion TODO rolls next_run_at forward automatically.
+        rolling_todo = next(
+            r for r in first["created"] if r.get("schedule_id") == rolling["id"]
+        )
+        self.cli("todo", "set", rolling_todo["id"], "--state", "completed", "--actor", "human")
+        updated_rolling = self.cli("show", rolling["id"])
+        self.assertEqual("", updated_rolling.get("active_instance_id", ""))
+        self.assertTrue(updated_rolling.get("next_run_at"))
+
+        # LaunchAgent dry-run renders valid plist without touching ~/Library/LaunchAgents.
+        daemon = self.cli("schedule", "install-daemon", "--interval", "600", "--dry-run")
+        self.assertIn("com.aimake.workdeck.tick", daemon["plist_xml"])
+        self.assertEqual(600, daemon["interval"])
+
+        # Export & import preserves SCHED-* records cleanly.
+        archive = self.base / "schedules-backup.zip"
+        self.cli("export", "--path", archive)
+        dest = self.base / "schedules-restored"
+        self.cli("init", dest=dest)
+        self.cli("import", "--path", archive, dest=dest)
+        restored_schedules = self.cli("schedule", "list", dest=dest)
+        self.assertEqual(2, len(restored_schedules))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

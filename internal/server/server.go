@@ -175,7 +175,7 @@ func Serve(dir, root string, parent, openBrowser bool) error {
 			http.Error(w, "请求格式无效", 400)
 			return
 		}
-		if in.Action == "update" || in.Action == "block" || in.Action == "inbox.update" || in.Action == "inbox.adopt" {
+		if in.Action == "update" || in.Action == "block" || in.Action == "inbox.update" || in.Action == "inbox.adopt" || in.Action == "schedule.update" {
 			var fields map[string]json.RawMessage
 			_ = json.Unmarshal(b, &fields)
 			_, in.AssignSet = fields["assignee"]
@@ -187,6 +187,7 @@ func Serve(dir, root string, parent, openBrowser bool) error {
 			_, in.SuggestedBotSet = fields["suggested_bot"]
 			_, in.SuggestReasonSet = fields["suggest_reason"]
 			_, in.SourceURLSet = fields["source_url"]
+			_, in.AutoReadySet = fields["auto_ready"]
 		}
 		var out any
 		if in.Action == "brief" {

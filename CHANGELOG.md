@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
+### Added
+- **可移植多设备周期性任务引擎（`SCHED-*`）**：
+  - 支持三大周期模式：**固定日历型（`fixed`）**（标准 5 段 Cron + 可读简写 `daily@09:00` / `weekdays@09:00` / `weekly@mon 09:00` / `monthly@1 09:00` / `hourly`，可选 `miss_policy`: `catch_up_once` | `skip`）、**完成后顺延型（`after_completion`）**（`12h` / `7d` / `2w` / `1m`，在对应实例关闭时自动按实际完成时间重算下次到期）、以及**弹性周期窗口型（`flexible`）**（`daily` / `weekly` / `biweekly` / `monthly` / `quarterly`）。
+  - 模板（`schedules/SCHED-*.md`）与执行实例（`TODO-*` / `TASK-*`）彻底分离，借助 `schedule_id` + `period_key` 实现跨设备、跨 AI 的幂等实例化；`todo.set completed/canceled` 与 `accept` 自动推进顺延型模板的 `next_run_at`。
+  - 新增完整 CLI 子命令：`workdeck schedule add|list|update|pause|resume|archive|tick|install-daemon|uninstall-daemon|daemon-status`，以及 4 个 MCP 工具（`workdeck_list_schedules`、`workdeck_add_schedule`、`workdeck_set_schedule`、`workdeck_tick_schedules`），使任意 AI 均可在 `brief`（`schedules_due`）或 MCP 中查看与调度周期任务。
+  - 内置单心跳 macOS `launchd` LaunchAgent 管理（`com.aimake.workdeck.tick`），只托管一个轻量级心跳（默认 15 分钟调用 `workdeck schedule tick`），零漂移、换电脑仅需 `git clone` 后执行一次 `workdeck schedule install-daemon`。
+  - 完整接入 `workdeck sync auto` 协议路径暂存与 `export`/`import` 备份恢复，并附架构设计文档 `docs/recurring-schedules-rfc.md`。
+
 ## [1.1.0] - 2026-12-12
 
 ### Added

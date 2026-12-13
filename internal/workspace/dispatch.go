@@ -59,7 +59,13 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.extensionsSnapshot().Views, nil })
 	case "views.show":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.showView(in.ID) })
-	case "brief", "list", "inbox.list", "todo.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
+	case "schedule.install-daemon":
+		return scheduleInstallDaemon(dir, in)
+	case "schedule.uninstall-daemon":
+		return scheduleUninstallDaemon(in)
+	case "schedule.daemon-status":
+		return scheduleDaemonStatus(in)
+	case "brief", "list", "inbox.list", "todo.list", "schedule.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.run(in) })
 	}
 	return withStore(dir, func(s *Store) (any, error) { return s.run(in) })

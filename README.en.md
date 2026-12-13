@@ -85,9 +85,26 @@ workdeck report TASK_ID --actor finch --note 'Saved route opens offline' --evide
 
 Substitute the IDs WorkDeck returns. P0–P3 are eligible for normal polling. Add `--idle` to include open P4 work. Use `progress`, `block` or `release` as needed. After confirming a stopped worker, use `reclaim` with the current revision and a reason. See `workdeck help` for all commands.
 
+## Recurring schedules (`SCHED-*` · Multi-device & Multi-AI)
+
+Recurring rules live as Git-synced Markdown templates in `.workdeck/schedules/SCHED-*.md` so any AI client (CLI or MCP) on any machine can inspect due schedules via `workdeck brief` (`schedules_due`) or `workdeck schedule list`:
+
+- **Fixed calendar (`fixed`)**: 5-field cron or readable shorthands (`daily@09:00`, `weekdays@09:00`, `weekly@mon 09:00`, `monthly@1 09:00`, `hourly`) with `miss_policy` (`catch_up_once` | `skip`).
+- **After completion (`after_completion`)**: rolling intervals (`12h`, `7d`, `2w`, `1m`) that automatically roll `next_run_at` forward when the materialized `TODO-*` or `TASK-*` is closed.
+- **Flexible period (`flexible`)**: period buckets (`daily`, `weekly`, `biweekly`, `monthly`, `quarterly`).
+
+```sh
+workdeck schedule add --title 'Weekly dependency audit' --body 'Run security & build checks' --mode fixed --spec 'weekly@mon 09:00' --target todo
+workdeck schedule add --title 'Clean build caches' --body 'Repeat 14 days after completion' --mode after_completion --spec 14d --target todo
+workdeck schedule tick --dry-run
+workdeck schedule install-daemon   # Single macOS launchd heartbeat (com.aimake.workdeck.tick)
+```
+
+See [`docs/recurring-schedules-rfc.md`](docs/recurring-schedules-rfc.md) for the full design.
+
 ## Storage, backup and sync
 
-`inbox/`, `todos/`, `tasks/` and `catalog/` hold one Markdown file per record. Front matter stores identity, revision, owner and events. The body holds the idea, plan, checklist and delivery. WorkDeck replays interrupted write batches under the shared directory lock. Preserve section markers when editing Markdown by hand.
+`inbox/`, `todos/`, `tasks/`, `schedules/` and `catalog/` hold one Markdown file per record. Front matter stores identity, revision, owner and events. The body holds the idea, plan, checklist and delivery. WorkDeck replays interrupted write batches under the shared directory lock. Preserve section markers when editing Markdown by hand.
 
 Use `workdeck export --path backup.zip`, initialize a new empty store, then run `workdeck --dir /path/to/new-store import --path backup.zip`. The archive contains protocol records. Product code, referenced files and Git history stay in their own locations. Active tasks are restored as blocked so ownership can be checked.
 

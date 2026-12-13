@@ -49,6 +49,13 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题]
   workdeck verify TASK --actor human [--assignee NAME]            (发起独立验收任务，兼容旧命令: delegate)
 
+[周期性任务]
+  workdeck schedule list [--state active|paused|archived] [--mode fixed|after_completion|flexible] [--due]
+  workdeck schedule add --title 标题 --body 说明 --mode fixed|after_completion|flexible --spec 规则 [--target todo|task] [--tz Asia/Shanghai] [--host any] [--auto-ready]
+  workdeck schedule update|pause|resume|archive SCHED [--actor NAME]
+  workdeck schedule tick [--now RFC3339] [--host TAG] [--dry-run] [--actor NAME]
+  workdeck schedule install-daemon [--interval 900] [--host TAG] [--dry-run] | uninstall-daemon | daemon-status
+
 [扩展与视图]
   workdeck extensions list | extensions init [--title annual-review]
   workdeck views list | views show VIEW_ID | taxonomy
@@ -101,6 +108,16 @@ func Run(args []string) error {
 			continue
 		case "--idle":
 			in.Idle = true
+			continue
+		case "--due":
+			in.DueOnly = true
+			continue
+		case "--dry-run":
+			in.DryRun = true
+			continue
+		case "--auto-ready", "--no-auto-ready":
+			in.AutoReadySet = true
+			in.AutoReady = k == "--auto-ready"
 			continue
 		case "--parent":
 			parent = true
@@ -191,6 +208,26 @@ func Run(args []string) error {
 			in.Path = v
 		case "--before":
 			in.Before = v
+		case "--mode":
+			in.ScheduleMode = v
+		case "--spec":
+			in.ScheduleSpec = v
+		case "--tz", "--timezone":
+			in.Timezone = v
+		case "--miss-policy":
+			in.MissPolicy = v
+		case "--dispatch":
+			in.DispatchMode = v
+		case "--host":
+			in.HostTag = v
+		case "--now":
+			in.Now = v
+		case "--interval":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 1 {
+				return fmt.Errorf("%s 需要正整数", k)
+			}
+			in.Interval = x
 		case "--http":
 			mcpHTTP = v
 		case "--token":
@@ -233,6 +270,13 @@ func Run(args []string) error {
 		if len(pos) > 0 {
 			in.Action = "todo." + pos[0]
 			pos = pos[1:]
+		}
+	case "schedule", "schedules":
+		if len(pos) > 0 {
+			in.Action = "schedule." + pos[0]
+			pos = pos[1:]
+		} else {
+			in.Action = "schedule.list"
 		}
 	case "extensions":
 		if len(pos) > 0 {

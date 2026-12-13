@@ -40,8 +40,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 18 {
-		t.Fatalf("unexpected tools/list response (want 18 tools): %s", lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 22 {
+		t.Fatalf("unexpected tools/list response (want 22 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
 	}
 
 	var addResp struct {
@@ -330,5 +330,83 @@ func TestMCPUpdateAndCancelTodo(t *testing.T) {
 	last := canceled.History[len(canceled.History)-1]
 	if last.Actor != "human" || last.Action != "todo.set" || last.Note != "canceled · 已被新提交覆盖" {
 		t.Fatalf("unexpected cancel history: %+v", last)
+	}
+}
+
+func TestMCPScheduleTools(t *testing.T) {
+	dir := t.TempDir()
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	m := &mcpServer{dir: dir, root: dir}
+	call := func(name string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return m.callTool(name, raw)
+	}
+
+	addedAny, err := call("workdeck_add_schedule", map[string]any{
+		"title":         "每周依赖安全巡检",
+		"body":          "运行 go vet 与漏洞检查",
+		"schedule_mode": "fixed",
+		"schedule_spec": "weekly@mon 09:00",
+		"timezone":      "UTC",
+		"target":        "todo",
+		"priority":      "P1",
+		"product":       "workdeck",
+		"actor":         "gemini",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched := addedAny.(workspace.Record)
+	if !strings.HasPrefix(sched.ID, "SCHED-") || sched.ScheduleMode != "fixed" || sched.State != "active" {
+		t.Fatalf("unexpected schedule: %+v", sched)
+	}
+
+	listedAny, err := call("workdeck_list_schedules", map[string]any{"product": "workdeck"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := listedAny.([]workspace.Record)
+	if len(listed) != 1 || listed[0].ID != sched.ID {
+		t.Fatalf("unexpected listed schedules: %+v", listed)
+	}
+
+	dryAny, err := call("workdeck_tick_schedules", map[string]any{
+		"dry_run": true,
+		"now":     "2099-01-05T10:00:00Z",
+		"actor":   "gemini",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dryRes := dryAny.(workspace.TickReport)
+	if len(dryRes.Due) != 1 || len(dryRes.Created) != 0 {
+		t.Fatalf("expected 1 due and 0 created on dry_run: %+v", dryRes)
+	}
+
+	tickAny, err := call("workdeck_tick_schedules", map[string]any{
+		"now":   "2099-01-05T10:00:00Z",
+		"actor": "gemini",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickRes := tickAny.(workspace.TickReport)
+	if len(tickRes.Created) != 1 || !strings.HasPrefix(tickRes.Created[0].ID, "TODO-") {
+		t.Fatalf("expected 1 materialized TODO: %+v", tickRes)
+	}
+
+	pausedAny, err := call("workdeck_set_schedule", map[string]any{
+		"id":    sched.ID,
+		"state": "paused",
+		"note":  "假期暂停",
+		"actor": "human",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pausedAny.(workspace.Record).State != "paused" {
+		t.Fatalf("expected paused schedule, got %+v", pausedAny)
 	}
 }
