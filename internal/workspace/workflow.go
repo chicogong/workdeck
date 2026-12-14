@@ -88,6 +88,9 @@ type Input struct {
 	DryRun          bool   `json:"dry_run,omitempty"`
 	Now             string `json:"now,omitempty"`
 	Interval        int    `json:"interval,omitempty"`
+	OlderThan       string `json:"older_than,omitempty"`
+	Quarter         string `json:"quarter,omitempty"`
+	IncludeArchived bool   `json:"include_archived,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
@@ -321,7 +324,17 @@ func (s *Store) validateDependencies(selfID string, deps []string) error {
 func (s *Store) depsSatisfied(r Record) bool {
 	for _, dep := range r.DependsOn {
 		pre, ok := s.Records[dep]
-		if !ok || pre.State != "done" {
+		if !ok && strings.HasPrefix(dep, "TODO-") {
+			pre, ok = s.findArchivedTodo(dep)
+		}
+		if !ok {
+			return false
+		}
+		if strings.HasPrefix(dep, "TODO-") {
+			if pre.State != "completed" {
+				return false
+			}
+		} else if pre.State != "done" {
 			return false
 		}
 	}
@@ -480,6 +493,12 @@ func (s *Store) run(in Input) (any, error) {
 			return nil, errors.New("查询领取队列需要 --actor")
 		}
 		return s.queue(in), nil
+	case "ready":
+		if in.ID == "" {
+			return s.readyQueue(in), nil
+		}
+	case "todo.archive":
+		return s.archiveTodos(in)
 	case "brief":
 		return s.brief(), nil
 	case "list", "inbox.list", "todo.list", "search":
@@ -488,8 +507,16 @@ func (s *Store) run(in Input) (any, error) {
 		harnessFilter := strings.TrimSpace(in.SuggestedHarness)
 		modelFilter := strings.TrimSpace(in.SuggestedModel)
 		botFilter := strings.TrimSpace(in.SuggestedBot)
+		pool := s.list()
+		if in.IncludeArchived && (in.Action == "todo.list" || in.Action == "search") {
+			archived, err := loadArchivedTodos(s.Dir)
+			if err != nil {
+				return nil, err
+			}
+			pool = append(pool, archived...)
+		}
 		out := []Record{}
-		for _, r := range s.list() {
+		for _, r := range pool {
 			if in.Action == "inbox.list" && folder(r.ID) != "inbox" {
 				continue
 			}
@@ -592,11 +619,18 @@ func (s *Store) run(in Input) (any, error) {
 			rs := []rune(singleLine(strings.Split(body, "\n")[0]))
 			title = string(rs[:min(64, len(rs))])
 		}
+		parsedPrio, parsedProd := parseTitleTags(title)
 		priority := strings.ToUpper(strings.TrimSpace(in.Priority))
+		if priority == "" {
+			priority = parsedPrio
+		}
 		if priority != "" && !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, priority) {
 			return nil, errors.New("优先级须为 P0–P4")
 		}
 		product := strings.TrimSpace(in.Product)
+		if product == "" {
+			product = parsedProd
+		}
 		var kind string
 		var err error
 		if in.Action == "inbox.add" {
@@ -677,6 +711,14 @@ func (s *Store) run(in Input) (any, error) {
 			r.ID = id("TODO")
 			r.State = "todo"
 			r.SuggestionState = ""
+			deps, depErr := cleanTodoDependsOn(in.DependsOn)
+			if depErr != nil {
+				return nil, depErr
+			}
+			if depErr = s.validateDependencies(r.ID, deps); depErr != nil {
+				return nil, depErr
+			}
+			r.DependsOn = deps
 		}
 		r.log(who(in.Actor), "capture", "")
 		return r, s.save(r)
@@ -698,6 +740,9 @@ func (s *Store) run(in Input) (any, error) {
 		return r, s.save(r)
 	}
 	r, ok := s.Records[in.ID]
+	if !ok && in.Action == "show" && strings.HasPrefix(in.ID, "TODO-") {
+		r, ok = s.findArchivedTodo(in.ID)
+	}
 	if !ok {
 		return nil, fmt.Errorf("找不到记录 %s", in.ID)
 	}

@@ -22,7 +22,8 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck task list [--state ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] (兼容: list)
   workdeck idea list [--kind idea|suggestion] [--suggestion-state pending|adopted|declined]            (兼容: inbox list)
   workdeck suggestion list [--suggestion-state pending|adopted|declined] [--product 产品]
-  workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品]
+  workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品] [--include-archived]
+  workdeck ready [--product 产品] [--priority P1] [--actor NAME]  (无 ID 时返回未阻塞的活跃待办与任务队列)
   workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
 
 [记录与编辑]
@@ -32,10 +33,11 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck idea update IDEA --body 正文 [--title 标题] [--priority P1] [--product 产品]
   workdeck idea append IDEA --body 追加内容      (往已有灵感正文末尾追加)
   workdeck idea todo IDEA | idea prompt IDEA | idea preview|apply IDEA --file pack.json
-  workdeck todo add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--doc 文档路径] [--actor 来源]
+  workdeck todo add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--depends-on ID] [--doc 文档路径] [--actor 来源]
   workdeck todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--note 说明]
   workdeck todo append TODO --body 追加内容
   workdeck todo set TODO --state completed|todo|canceled [--note 说明] | todo move TODO [--before TODO]
+  workdeck todo archive [--older-than 30d] [--quarter YYYY-QN] [--dry-run]
   workdeck todo claim TODO --actor NAME [--note 说明] | todo release TODO [--actor NAME]
   workdeck task add --title 标题 --body 要求 --criterion 验收项 [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
   workdeck task update TASK [--priority P1] [--assignee NAME] [--suggested-harness H] --actor human
@@ -114,6 +116,9 @@ func Run(args []string) error {
 			continue
 		case "--dry-run":
 			in.DryRun = true
+			continue
+		case "--include-archived":
+			in.IncludeArchived = true
 			continue
 		case "--auto-ready", "--no-auto-ready":
 			in.AutoReadySet = true
@@ -222,6 +227,10 @@ func Run(args []string) error {
 			in.HostTag = v
 		case "--now":
 			in.Now = v
+		case "--older-than":
+			in.OlderThan = v
+		case "--quarter":
+			in.Quarter = v
 		case "--interval":
 			x, e := strconv.Atoi(v)
 			if e != nil || x < 1 {

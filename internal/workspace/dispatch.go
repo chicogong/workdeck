@@ -67,6 +67,10 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return scheduleDaemonStatus(in)
 	case "brief", "list", "inbox.list", "todo.list", "schedule.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.run(in) })
+	case "ready":
+		if in.ID == "" {
+			return readOnlyStore(dir, func(s *Store) (any, error) { return s.run(in) })
+		}
 	}
 	return withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 }
