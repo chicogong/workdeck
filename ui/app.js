@@ -589,11 +589,13 @@ const priorities = (p) =>
   `<label for="priority">优先级</label><select id="priority" name="priority">${["P0", "P1", "P2", "P3", "P4"].map((x) => `<option ${x === p ? "selected" : ""}>${x}</option>`).join("")}</select>`;
 async function saved(r) {
   if (nativePanel) return;
-  sideVisibility(sideView ? "detail" : "");
   await refresh(true);
   if (r?.id) {
+    if (!records.some((x) => x.id === r.id)) records = [r, ...records];
     sideView = { a: "show", arg: r.id };
     recordDetail(r.id);
+  } else {
+    sideVisibility(sideView ? "detail" : "");
   }
 }
 const kindSelect = (k = "") =>

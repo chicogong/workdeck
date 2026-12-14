@@ -1312,7 +1312,7 @@ async function checkDaemonStatus() {
   } catch {
     daemonStatus = null;
   }
-  if (page === "schedules") render();
+  if (page === "schedules" && editor.hidden) render();
 }
 function initRailResizer() {
   const handle = $("#rail-resizer");
