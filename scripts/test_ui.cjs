@@ -72,7 +72,7 @@ async function main() {
     assert.equal(await page.locator("dialog").count(), 0);
     // Exercise the new Recurring Schedules tab end-to-end in the real browser UI.
     await nav("schedules");
-    await page.getByRole("heading", { name: "周期任务" }).waitFor();
+    await page.getByRole("heading", { name: "周期任务", exact: true }).waitFor();
     await press("newschedule");
     await form.locator('[name="title"]').fill("每周依赖安全巡检");
     await form.locator('[name="body"]').fill("检查依赖漏洞并记录结果");
@@ -91,9 +91,9 @@ async function main() {
     await press("close", detail);
     await page.locator("#settings-button").click();
     await detail.getByRole("button", { name: "English" }).click();
-    await page.getByRole("heading", { name: "Schedules" }).waitFor();
+    await page.getByRole("heading", { name: "Schedules", exact: true }).waitFor();
     await detail.getByRole("button", { name: "简体中文" }).click();
-    await page.getByRole("heading", { name: "周期任务" }).waitFor();
+    await page.getByRole("heading", { name: "周期任务", exact: true }).waitFor();
     await press("close", detail);
     await nav("board");
     await page.getByRole("heading", { name: "周期性任务" }).waitFor();
