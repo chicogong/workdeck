@@ -175,7 +175,7 @@ func Run(args []string) error {
 			in.SourceURLSet = true
 		case "--suggestion-state":
 			in.SuggestionState = v
-		case "--target":
+		case "--target", "--domain":
 			in.Target = v
 		case "--suggested-harness":
 			in.SuggestedHarness = v

@@ -102,3 +102,78 @@ func TestServeAttachmentSecurityAndImage(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryPreviewConcurrentAndEmbeddedAssets(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".workdeck")
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	longDoc := filepath.Join(root, "long-note.md")
+	shortDoc := filepath.Join(root, "short-note.md")
+	if err := os.WriteFile(longDoc, []byte("# Long Note\n"+string(make([]byte, 400))+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shortDoc, []byte("# Short Note\nHello preview\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, add := range []workspace.Input{
+		{Action: "memory.add", Proposal: workspace.Proposal{Title: "Long Doc"}, Path: longDoc, Target: "global"},
+		{Action: "memory.add", Proposal: workspace.Proposal{Title: "Short Doc"}, Path: shortDoc, Target: "global"},
+	} {
+		if _, err := workspace.Dispatch(dir, root, add); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	errCh := make(chan error, 18)
+	for i := 0; i < 6; i++ {
+		for _, act := range []workspace.Input{
+			{Action: "memory.show", ID: "long-doc"},
+			{Action: "memory.show", ID: "short-doc"},
+			{Action: "memory.inbox"},
+		} {
+			act := act
+			go func() {
+				_, err := workspace.Dispatch(dir, root, act)
+				errCh <- err
+			}()
+		}
+	}
+	for i := 0; i < 18; i++ {
+		if err := <-errCh; err != nil {
+			t.Fatalf("concurrent memory preview failed: %v", err)
+		}
+	}
+
+	styleBytes, err := os.ReadFile(filepath.Join("..", "..", "ui", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsBytes, err := os.ReadFile(filepath.Join("..", "..", "ui", "workspace.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsAll(string(styleBytes), ".memory-preview-body", ".memory-check-label") {
+		t.Fatal("ui/style.css missing CSP-safe memory preview classes")
+	}
+	if !containsAll(string(jsBytes), "memoryPreviewEpoch", "updateMemoryPreview", "mempreviewclose") {
+		t.Fatal("ui/workspace.js missing in-place memory preview state/guard")
+	}
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		found := false
+		for i := 0; i+len(sub) <= len(s); i++ {
+			if s[i:i+len(sub)] == sub {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}

@@ -2342,3 +2342,48 @@ details[open] > summary + * {
     transition-duration: 0.01ms !important;
   }
 }
+/* Memory Workbench (CSP-safe, no inline styles) */
+.memory-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  cursor: pointer;
+  min-width: 0;
+}
+.memory-preview {
+  margin: 12px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+}
+.memory-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.memory-preview-head h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.memory-preview-body {
+  margin: 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: #f0f0f4;
+  font: 12px/1.55 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-height: 320px;
+  overflow: auto;
+}
+@media (prefers-color-scheme: dark) {
+  .memory-preview-body {
+    background: #272a2d;
+    color: var(--ink);
+  }
+}

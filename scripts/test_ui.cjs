@@ -47,7 +47,13 @@ async function main() {
       viewport: { width: 1170, height: 780 },
     });
     const errors = [];
+    const cspErrors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && /Content Security Policy|CSP/i.test(msg.text())) {
+        cspErrors.push(msg.text());
+      }
+    });
     page.setDefaultTimeout(6500);
     const press = (act, scope = page) =>
       scope
@@ -218,7 +224,48 @@ async function main() {
     await press("skills");
     await detail.getByText("未安装", { exact: true }).first().waitFor();
     await press("install", detail);
-    await detail.getByText("已安装 · 当前工作区", { exact: true }).waitFor();
+    await detail.getByText("已安装 · 数据目录", { exact: true }).first().waitFor();
+    await press("uninstallskill", detail);
+    await detail.getByText("未安装", { exact: true }).first().waitFor();
+    await press("close", detail);
+    // Memory Workbench: add 2 links, rapidly click Preview multiple times + inbox + close, assert no CSP or horizontal overflow.
+    fs.writeFileSync(
+      path.join(tmp, "MEM_LONG.md"),
+      "# Long Line Memory\n\n" + "A".repeat(400) + "\n" + Array.from({ length: 40 }, (_, i) => `line-${i + 1}: pointer memory content`).join("\n"),
+    );
+    fs.writeFileSync(path.join(tmp, "MEM_SHORT.md"), "# Short Memory\n\nSecond file body.");
+    run("memory", "add", "--title", "长行记忆", "--domain", "global", "--path", "$WORKSPACE_ROOT/MEM_LONG.md");
+    run("memory", "add", "--title", "短记忆", "--domain", "open-source", "--path", "$WORKSPACE_ROOT/MEM_SHORT.md");
+    run("memory", "propose", "--title", "测试候选", "--note", "这是一条暂存箱测试记录");
+    await press("memories");
+    await detail.getByText("长行记忆").waitFor();
+    const previewBtns = detail.locator('[data-act="memshow"]');
+    for (let round = 0; round < 3; round++) {
+      await previewBtns.nth(0).click();
+      await detail.locator(".memory-preview-body").filter({ hasText: "Long Line Memory" }).waitFor();
+      await previewBtns.nth(1).click();
+      await detail.locator(".memory-preview-body").filter({ hasText: "Second file body." }).waitFor();
+      await press("meminbox", detail);
+      await detail.locator(".memory-preview-body").filter({ hasText: "这是一条暂存箱测试记录" }).waitFor();
+    }
+    await previewBtns.nth(0).click();
+    await detail.locator(".memory-preview-body").filter({ hasText: "Long Line Memory" }).waitFor();
+    const previewMetrics = await page.evaluate(() => {
+      const pre = document.querySelector(".memory-preview-body");
+      const rail = document.querySelector("#rail");
+      const cs = getComputedStyle(pre);
+      return {
+        whiteSpace: cs.whiteSpace,
+        overflowY: cs.overflowY,
+        railOverflow: rail.scrollWidth - rail.clientWidth,
+      };
+    });
+    assert.equal(previewMetrics.whiteSpace, "pre-wrap");
+    assert.equal(previewMetrics.overflowY, "auto");
+    assert(previewMetrics.railOverflow <= 2, `unexpected horizontal overflow in #rail: ${previewMetrics.railOverflow}`);
+    await page.screenshot({ path: path.join(root, "build/ui-memories.png") });
+    await press("mempreviewclose", detail);
+    assert.equal(await detail.locator(".memory-preview").count(), 0);
     await press("close", detail);
     await nav("products");
     await press("agent");
@@ -244,6 +291,7 @@ async function main() {
     await nav("today");
     await page.screenshot({ path: path.join(root, "build/ui-smoke.png") });
     assert.deepEqual(errors, []);
+    assert.deepEqual(cspErrors, []);
     console.log(
       "PASS · UI capture, pack preview, publication, plan approval, independent verification, acceptance, catalog, dashboard table, search, API access check.",
     );

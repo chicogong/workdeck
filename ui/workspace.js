@@ -106,7 +106,9 @@ function agentRows() {
 }
 let memoryLinks = [],
   memoryDomainFilter = "all",
-  memorySelected = new Set();
+  memorySelected = new Set(),
+  memoryPreview = { title: "", body: "", loading: false, error: "" },
+  memoryPreviewEpoch = 0;
 function skillLabel(name) {
   if (name === "workspace-coordinator") return t("协调员", "Coordinator");
   if (name === "workspace-worker") return t("执行者", "Worker");
@@ -1002,7 +1004,24 @@ function showSkills() {
         .join(""),
   );
 }
-function showMemories(previewTitle = "", previewText = "") {
+function memoryPreviewHtml() {
+  if (!memoryPreview.loading && !memoryPreview.body && !memoryPreview.error) return "";
+  const bodyHtml = memoryPreview.error
+    ? `<p class="error" role="alert">${esc(memoryPreview.error)}</p>`
+    : `<pre class="memory-preview-body">${esc(memoryPreview.loading && !memoryPreview.body ? t("正在读取…", "Loading…") : memoryPreview.body)}</pre>`;
+  return `<div class="memory-preview"><div class="memory-preview-head"><h3>${esc(memoryPreview.title || t("内容预览", "Preview"))}</h3>${btn(t("收起预览", "Close Preview"), "mempreviewclose", "", "text-btn")}</div>${bodyHtml}</div>`;
+}
+function updateMemoryPreview() {
+  const slot = $("#memory-preview");
+  if (!slot) {
+    showMemories();
+    return;
+  }
+  slot.innerHTML = memoryPreviewHtml();
+  const pre = slot.querySelector(".memory-preview-body");
+  if (pre) pre.scrollTop = 0;
+}
+function showMemories() {
   current = "";
   const domains = [
     ["all", t("全部域", "All")],
@@ -1028,18 +1047,15 @@ function showMemories(previewTitle = "", previewText = "") {
             .join("")}</select>`;
           const warn = m.exists === false ? ` <span class="pill">${esc(t("文件缺失", "Missing"))}</span>` : "";
           const targetLoc = m.path || m.url || m.source_type || "";
-          return `<div class="skill-item"><div class="section-head"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-mem-check="${esc(m.id)}" ${checked}><strong>${esc(m.title || m.id)}</strong><small>${esc(m.domain || "global")}</small>${warn}</label>${selectHtml}</div><small>${esc(targetLoc)}</small>${m.summary ? `<p class="sub">${esc(m.summary)}</p>` : ""}<div class="actions">${btn(t("预览内容", "Preview"), "memshow", m.id, "secondary small")}${btn(t("移除", "Remove"), "memremove", m.id, "text-btn")}</div></div>`;
+          return `<div class="skill-item"><div class="section-head"><label class="memory-check-label"><input type="checkbox" data-mem-check="${esc(m.id)}" ${checked}><strong>${esc(m.title || m.id)}</strong><small>${esc(m.domain || "global")}</small>${warn}</label>${selectHtml}</div><small>${esc(targetLoc)}</small>${m.summary ? `<p class="sub">${esc(m.summary)}</p>` : ""}<div class="actions">${btn(t("预览内容", "Preview"), "memshow", m.id, "secondary small")}${btn(t("移除", "Remove"), "memremove", m.id, "text-btn")}</div></div>`;
         })
         .join("")
     : quiet(t("当前域下暂无记忆链接，点击「＋ 添加链接」登记", "No memory links in this domain"));
-  const previewBlock = previewText
-    ? `<div class="section"><h3>${esc(previewTitle || t("内容预览", "Preview"))}</h3><pre style="white-space:pre-wrap;font-size:12px;max-height:320px;overflow:auto">${esc(previewText)}</pre></div>`
-    : "";
   openDetail(
     modalHead(t("记忆工作台", "Memory Workbench"), t("指针式上下文管理 · 原文件只读", "Pointer-first Context · Read-only Originals")) +
       `<div class="actions">${btn(t("＋ 添加链接", "+ Add Link"), "memadd", "", "primary small")}${btn(t("复制选中上下文", "Copy Selected"), "memcopy", "", "secondary small")}${btn(t("查看暂存箱 (_inbox.md)", "View Inbox"), "meminbox", "", "secondary small")}${btn(t("刷新", "Refresh"), "memories", "", "text-btn")}</div>` +
       filterBar +
-      previewBlock +
+      `<div id="memory-preview">${memoryPreviewHtml()}</div>` +
       rowsHtml,
   );
 }
@@ -1216,15 +1232,71 @@ async function deskAction(a, arg) {
       memoryDomainFilter = arg || "all";
       showMemories();
       return true;
+    case "mempreviewclose":
+      memoryPreviewEpoch++;
+      memoryPreview = { title: "", body: "", loading: false, error: "" };
+      updateMemoryPreview();
+      return true;
     case "memshow": {
-      const item = await api("memory.show", { id: arg });
-      const meta = item?.link || {};
-      showMemories(`${meta.title || arg} (${meta.path || meta.url || ""})`, item?.body || "");
+      const epoch = ++memoryPreviewEpoch;
+      const existing = memoryLinks.find((m) => m.id === arg);
+      memoryPreview = {
+        title: existing ? `${existing.title || arg} (${existing.path || existing.url || ""})` : arg,
+        body: "",
+        loading: true,
+        error: "",
+      };
+      updateMemoryPreview();
+      try {
+        const item = await api("memory.show", { id: arg });
+        if (epoch !== memoryPreviewEpoch) return true;
+        const meta = item?.link || {};
+        memoryPreview = {
+          title: `${meta.title || arg} (${meta.path || meta.url || ""})`,
+          body: item?.body || t("（无内容或文件为空）", "(Empty)"),
+          loading: false,
+          error: "",
+        };
+      } catch (err) {
+        if (epoch !== memoryPreviewEpoch) return true;
+        memoryPreview = {
+          title: existing?.title || arg,
+          body: "",
+          loading: false,
+          error: err?.message || t("读取失败", "Failed to load"),
+        };
+      }
+      updateMemoryPreview();
       return true;
     }
     case "meminbox": {
-      const res = await api("memory.inbox");
-      showMemories(t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"), res?.body || t("暂存箱为空", "Inbox is empty"));
+      const epoch = ++memoryPreviewEpoch;
+      memoryPreview = {
+        title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
+        body: "",
+        loading: true,
+        error: "",
+      };
+      updateMemoryPreview();
+      try {
+        const res = await api("memory.inbox");
+        if (epoch !== memoryPreviewEpoch) return true;
+        memoryPreview = {
+          title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
+          body: res?.body || t("暂存箱为空", "Inbox is empty"),
+          loading: false,
+          error: "",
+        };
+      } catch (err) {
+        if (epoch !== memoryPreviewEpoch) return true;
+        memoryPreview = {
+          title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
+          body: "",
+          loading: false,
+          error: err?.message || t("读取失败", "Failed to load"),
+        };
+      }
+      updateMemoryPreview();
       return true;
     }
     case "memcopy": {

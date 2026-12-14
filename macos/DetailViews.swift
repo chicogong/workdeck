@@ -938,6 +938,38 @@ struct SkillDetail: View {
   }
 }
 
+private struct MemoryPreviewTextView: NSViewRepresentable {
+  let text: String
+  func makeNSView(context: Context) -> NSScrollView {
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.hasHorizontalScroller = false
+    scroll.autohidesScrollers = true
+    scroll.drawsBackground = false
+    let tv = NSTextView()
+    tv.isEditable = false
+    tv.isSelectable = true
+    tv.drawsBackground = false
+    tv.font = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+    tv.textColor = .labelColor
+    tv.textContainerInset = NSSize(width: 6, height: 6)
+    tv.isHorizontallyResizable = false
+    tv.isVerticallyResizable = true
+    tv.autoresizingMask = [.width]
+    tv.textContainer?.widthTracksTextView = true
+    tv.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+    scroll.documentView = tv
+    return scroll
+  }
+  func updateNSView(_ scroll: NSScrollView, context: Context) {
+    guard let tv = scroll.documentView as? NSTextView else { return }
+    if tv.string != text {
+      tv.string = text
+      tv.scrollToBeginningOfDocument(nil)
+    }
+  }
+}
+
 struct MemoryDetail: View {
   @ObservedObject var model: WorkspaceModel
   @State private var links: [MemoryLinkInfo] = []
@@ -946,6 +978,10 @@ struct MemoryDetail: View {
   @State private var selectedIDs: Set<String> = []
   @State private var previewTitle = ""
   @State private var previewBody = ""
+  @State private var previewPath = ""
+  @State private var previewLoading = false
+  @State private var previewSerial = 0
+  @State private var previewTask: Task<Void, Never>?
   @State private var showAddForm = false
   @State private var newTitle = ""
   @State private var newDomain = "global"
@@ -968,6 +1004,36 @@ struct MemoryDetail: View {
       inboxCount = res.inboxCount
     } catch {
       model.notify(error.localizedDescription)
+    }
+  }
+
+  private func loadPreview(title: String, action: String, fields: [String: Any] = [:]) {
+    previewTask?.cancel()
+    previewSerial += 1
+    let serial = previewSerial
+    previewTitle = title
+    previewLoading = true
+    previewPath = ""
+    previewTask = Task {
+      do {
+        if action == "memory.inbox" {
+          let res = try await model.api.get(MemoryInboxResponse.self, action, fields)
+          guard !Task.isCancelled, serial == previewSerial else { return }
+          previewBody = res.body.isEmpty ? "暂存箱为空" : res.body
+          previewLoading = false
+        } else {
+          let res = try await model.api.get(MemoryShowResponse.self, action, fields)
+          guard !Task.isCancelled, serial == previewSerial else { return }
+          previewPath = res.link.resolvedPath ?? ""
+          previewBody = res.body.isEmpty ? "（无内容）" : res.body
+          previewLoading = false
+        }
+      } catch {
+        guard !Task.isCancelled, serial == previewSerial else { return }
+        previewLoading = false
+        previewBody = "读取失败：\(error.localizedDescription)"
+        model.notify(error.localizedDescription)
+      }
     }
   }
 
@@ -995,13 +1061,7 @@ struct MemoryDetail: View {
           }
         }.buttonStyle(.bordered)
         Button("查看暂存箱 (\(inboxCount))") {
-          Task {
-            do {
-              let res = try await model.api.get(MemoryInboxResponse.self, "memory.inbox")
-              previewTitle = "候选记忆暂存箱 (_inbox.md)"
-              previewBody = res.body.isEmpty ? "暂存箱为空" : res.body
-            } catch { model.notify(error.localizedDescription) }
-          }
+          loadPreview(title: "候选记忆暂存箱 (_inbox.md)", action: "memory.inbox")
         }.buttonStyle(.bordered)
         Button("刷新") { Task { await reload() } }.buttonStyle(.borderless)
       }
@@ -1059,22 +1119,32 @@ struct MemoryDetail: View {
         }
       }.pickerStyle(.segmented).labelsHidden()
 
-      if !previewBody.isEmpty {
+      if previewLoading || !previewBody.isEmpty {
         VStack(alignment: .leading, spacing: 6) {
-          HStack {
-            Text(previewTitle).font(.headline)
+          HStack(spacing: 8) {
+            Text(previewTitle.isEmpty ? "内容预览" : previewTitle).font(.headline)
+            if previewLoading {
+              ProgressView().controlSize(.small)
+            }
             Spacer()
-            Button("收起预览") { previewBody = "" }.buttonStyle(.borderless)
+            if !previewPath.isEmpty {
+              Button("在 Finder 显示") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: previewPath)])
+              }.buttonStyle(.borderless).controlSize(.small)
+            }
+            Button("收起预览") {
+              previewTask?.cancel()
+              previewSerial += 1
+              previewLoading = false
+              previewTitle = ""
+              previewBody = ""
+              previewPath = ""
+            }.buttonStyle(.borderless).controlSize(.small)
           }
-          ScrollView {
-            Text(previewBody)
-              .font(.caption.monospaced())
-              .textSelection(.enabled)
-              .frame(maxWidth: .infinity, alignment: .leading)
-          }
-          .frame(maxHeight: 240)
-          .padding(10)
-          .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+          MemoryPreviewTextView(text: previewLoading && previewBody.isEmpty ? "正在读取…" : previewBody)
+            .frame(height: 260)
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
         }
       }
 
@@ -1128,13 +1198,7 @@ struct MemoryDetail: View {
             }
             HStack(spacing: 8) {
               Button("预览内容") {
-                Task {
-                  do {
-                    let res = try await model.api.get(MemoryShowResponse.self, "memory.show", ["id": item.id])
-                    previewTitle = "\(item.title) (\(item.domain))"
-                    previewBody = res.body.isEmpty ? "（无内容）" : res.body
-                  } catch { model.notify(error.localizedDescription) }
-                }
+                loadPreview(title: "\(item.title) (\(item.domain))", action: "memory.show", fields: ["id": item.id])
               }.buttonStyle(.bordered).controlSize(.small)
               Button("移除", role: .destructive) {
                 Task {
@@ -1153,6 +1217,8 @@ struct MemoryDetail: View {
       }
     }.task {
       await reload()
+    }.onDisappear {
+      previewTask?.cancel()
     }
   }
 }
