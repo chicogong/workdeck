@@ -26,9 +26,43 @@ func Dispatch(dir, root string, in Input) (any, error) {
 	case "agent.pollPrompt":
 		return pollPrompt(dir, root, in.Actor)
 	case "skills.status":
-		return skillStatus(dir), nil
+		return skillStatusWithRoot(dir, root), nil
 	case "skills.install":
-		return installSkill(dir, in.Title)
+		scope := in.Target
+		force := false
+		switch in.State {
+		case "root":
+			scope = "root"
+		case "data":
+			scope = "data"
+		case "update":
+			force = true
+		case "root:update":
+			scope = "root"
+			force = true
+		case "data:update":
+			scope = "data"
+			force = true
+		}
+		return installSkillWithOptions(dir, root, in.Title, scope, force)
+	case "skills.uninstall":
+		return uninstallSkill(dir, root, in.Title)
+	case "memory.list":
+		return memoryList(dir, root, in.Target)
+	case "memory.show":
+		return memoryShow(dir, root, in.ID)
+	case "memory.set":
+		mode := in.State
+		if mode == "" {
+			mode = in.ScheduleMode
+		}
+		return memorySet(dir, root, in.ID, mode)
+	case "memory.propose":
+		return memoryPropose(dir, in)
+	case "memory.assemble":
+		return memoryAssemble(dir, root, in.Target, in.Query)
+	case "memory.inbox":
+		return memoryInbox(dir), nil
 	case "agent.draft", "agent.open":
 		return openHandoff(dir, root, in)
 	case "models", "suggest":

@@ -66,7 +66,9 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck init | catalog.scan | export|import --path workspace.zip | sync [init|status|pull|push|auto]
   workdeck examples.seed | examples.clear                        (载入或一键清空演示示例数据)
   workdeck workspace.paths | workspace.use --path 工作区根目录
-  workdeck workflow | skills.status | skills.show|skills.install --title workspace-coordinator
+  workdeck workflow | skills.status | skills.show|skills.install|skills.uninstall --title workspace-coordinator [--state root|data|update]
+  workdeck memory list [--target DOMAIN] | show ID | set ID --mode always|on_demand|manual|off
+  workdeck memory propose --title 标题 --body 候选记忆 [--target DOMAIN] [--actor NAME] | assemble [--target DOMAIN] [ID...] | inbox
   workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|orca|t3code|linked] [--note 消息]
   workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
   workdeck serve [--open] | open | mcp [--http 127.0.0.1:8787] [--token SECRET]
@@ -301,6 +303,13 @@ func Run(args []string) error {
 		} else {
 			in.Action = "views.list"
 		}
+	case "memory", "memories":
+		if len(pos) > 0 {
+			in.Action = "memory." + pos[0]
+			pos = pos[1:]
+		} else {
+			in.Action = "memory.list"
+		}
 	case "task":
 		if len(pos) > 0 {
 			sub := pos[0]
@@ -318,6 +327,8 @@ func Run(args []string) error {
 		switch in.Action {
 		case "search":
 			in.Query = strings.Join(pos, " ")
+		case "memory.assemble":
+			in.Query = strings.Join(pos, ",")
 		case "sync":
 			in.State = pos[0]
 		default:

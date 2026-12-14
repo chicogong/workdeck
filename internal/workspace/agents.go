@@ -9,15 +9,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	workdeck "workdeck.local/workdeck"
 )
 
-var roles = []string{"workspace-coordinator", "workspace-worker"}
+var roles = []string{"workspace-coordinator", "workspace-worker", "workspace-memory"}
 
 func skillText(name string) (string, error) {
-	if name != roles[0] && name != roles[1] {
+	if !slices.Contains(roles, name) {
 		return "", errors.New("未知 Skill")
 	}
 	data, err := workdeck.Skills.ReadFile("skills/" + name + "/SKILL.md")
@@ -52,20 +53,41 @@ func pollPrompt(dir, root, actor string) (string, error) {
 }
 
 type SkillState struct {
-	Name    string `json:"name"`
-	Scope   string `json:"scope"`
-	Path    string `json:"path,omitempty"`
-	Matches bool   `json:"matches"`
+	Name         string `json:"name"`
+	Scope        string `json:"scope"`
+	Path         string `json:"path,omitempty"`
+	Matches      bool   `json:"matches"`
+	CanUninstall bool   `json:"can_uninstall,omitempty"`
 }
 
 func skillStatus(dir string) []SkillState {
+	return skillStatusWithRoot(dir, dir)
+}
+
+func skillStatusWithRoot(dir, root string) []SkillState {
 	home, _ := os.UserHomeDir()
 	codexHome := os.Getenv("CODEX_HOME")
 	if codexHome == "" {
 		codexHome = filepath.Join(home, ".codex")
 	}
-	type location struct{ base, scope string }
-	locations := []location{{filepath.Join(dir, ".agents/skills"), "当前工作区"}}
+	type location struct {
+		base, scope  string
+		canUninstall bool
+	}
+	seenBase := map[string]bool{}
+	locations := []location{}
+	addLoc := func(base, scope string, canUninstall bool) {
+		clean := filepath.Clean(base)
+		if clean == "" || seenBase[clean] {
+			return
+		}
+		seenBase[clean] = true
+		locations = append(locations, location{clean, scope, canUninstall})
+	}
+	addLoc(filepath.Join(dir, ".agents/skills"), "当前工作区", true)
+	if root != "" && filepath.Clean(root) != filepath.Clean(dir) {
+		addLoc(filepath.Join(root, ".agents/skills"), "工作区根目录", true)
+	}
 	// Repository-scoped discovery follows the active checkout, including worktrees.
 	if out, e := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output(); e == nil {
 		top := filepath.Clean(strings.TrimSpace(string(out)))
@@ -74,7 +96,7 @@ func skillStatus(dir string) []SkillState {
 			rel, _ := filepath.Rel(top, real)
 			if filepath.IsLocal(rel) && rel != "." {
 				for cur := filepath.Dir(real); ; cur = filepath.Dir(cur) {
-					locations = append(locations, location{filepath.Join(cur, ".agents/skills"), "上级项目"})
+					addLoc(filepath.Join(cur, ".agents/skills"), "上级项目", false)
 					if cur == top || filepath.Dir(cur) == cur {
 						break
 					}
@@ -82,7 +104,9 @@ func skillStatus(dir string) []SkillState {
 			}
 		}
 	}
-	locations = append(locations, location{filepath.Join(home, ".agents/skills"), "用户目录"}, location{filepath.Join(codexHome, "skills"), "Codex 用户目录"}, location{"/etc/codex/skills", "系统目录"})
+	addLoc(filepath.Join(home, ".agents/skills"), "用户目录", false)
+	addLoc(filepath.Join(codexHome, "skills"), "Codex 用户目录", false)
+	addLoc("/etc/codex/skills", "系统目录", false)
 	out := []SkillState{}
 	for _, name := range roles {
 		bundled, _ := workdeck.Skills.ReadFile("skills/" + name + "/SKILL.md")
@@ -97,6 +121,7 @@ func skillStatus(dir string) []SkillState {
 				info.Scope = loc.scope
 				info.Path = path
 				info.Matches = bytes.Equal(b, bundled)
+				info.CanUninstall = loc.canUninstall
 				break
 			}
 		}
@@ -106,11 +131,19 @@ func skillStatus(dir string) []SkillState {
 }
 
 func installSkill(dir, name string) (any, error) {
-	if name != roles[0] && name != roles[1] {
+	return installSkillWithOptions(dir, dir, name, "data", false)
+}
+
+func installSkillWithOptions(dir, root, name, scope string, force bool) (any, error) {
+	if !slices.Contains(roles, name) {
 		return nil, errors.New("未知 Skill")
 	}
+	targetRoot := dir
+	if scope == "root" && strings.TrimSpace(root) != "" {
+		targetRoot = root
+	}
 	return withStore(dir, func(s *Store) (any, error) {
-		base := dir
+		base := targetRoot
 		for _, piece := range []string{".agents", "skills", name} {
 			base = filepath.Join(base, piece)
 			st, e := os.Lstat(base)
@@ -119,12 +152,20 @@ func installSkill(dir, name string) (any, error) {
 					return nil, e
 				}
 			} else if e != nil || !st.IsDir() {
-				return nil, errors.New("安装目录无效")
+				if force && st != nil && st.Mode()&os.ModeSymlink != 0 && piece == name {
+					if e = os.Remove(base); e != nil {
+						return nil, e
+					}
+					if e = os.Mkdir(base, 0700); e != nil {
+						return nil, e
+					}
+				} else {
+					return nil, errors.New("安装目录无效")
+				}
 			}
 		}
 		target := filepath.Join(base, "SKILL.md")
 		b, _ := workdeck.Skills.ReadFile("skills/" + name + "/SKILL.md")
-		// Publish a fully written file without replacing an existing skill.
 		temp, e := os.CreateTemp(base, ".skill-")
 		if e != nil {
 			return nil, e
@@ -140,17 +181,75 @@ func installSkill(dir, name string) (any, error) {
 		if ce != nil {
 			return nil, ce
 		}
+		if force {
+			if st, se := os.Lstat(target); se == nil && !st.Mode().IsRegular() {
+				return nil, errors.New("目标不是常规文件，无法覆盖更新")
+			}
+			if e = os.Rename(temp.Name(), target); e != nil {
+				return nil, e
+			}
+			return skillStatusWithRoot(dir, root), nil
+		}
+		// Publish a fully written file without replacing an existing skill.
 		if e = os.Link(temp.Name(), target); e != nil {
 			if os.IsExist(e) {
 				if st, se := os.Lstat(target); se == nil && st.Mode().IsRegular() {
 					if old, re := os.ReadFile(target); re == nil && bytes.Equal(old, b) {
-						return skillStatus(dir), nil
+						return skillStatusWithRoot(dir, root), nil
 					}
 				}
 			}
 			return nil, errors.New("目标已存在或不可写，请核对已有 Skill")
 		}
-		return skillStatus(dir), nil
+		return skillStatusWithRoot(dir, root), nil
+	})
+}
+
+func uninstallSkill(dir, root, name string) (any, error) {
+	if !slices.Contains(roles, name) {
+		return nil, errors.New("未知 Skill")
+	}
+	return withStore(dir, func(_ *Store) (any, error) {
+		targets := []string{dir}
+		if strings.TrimSpace(root) != "" && filepath.Clean(root) != filepath.Clean(dir) {
+			targets = append(targets, root)
+		}
+		removed := false
+		for _, base := range targets {
+			skillDir := filepath.Join(base, ".agents", "skills", name)
+			st, err := os.Lstat(skillDir)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if st.Mode()&os.ModeSymlink != 0 {
+				if err := os.Remove(skillDir); err != nil {
+					return nil, err
+				}
+				removed = true
+				continue
+			}
+			if !st.IsDir() {
+				return nil, errors.New("卸载目标不是有效 Skill 目录")
+			}
+			skillFile := filepath.Join(skillDir, "SKILL.md")
+			if fst, ferr := os.Lstat(skillFile); ferr == nil {
+				if !fst.Mode().IsRegular() && fst.Mode()&os.ModeSymlink == 0 {
+					return nil, errors.New("SKILL.md 不是常规文件，拒绝卸载")
+				}
+				if err := os.Remove(skillFile); err != nil {
+					return nil, err
+				}
+				removed = true
+			}
+			_ = os.Remove(skillDir) // Remove directory only when empty.
+		}
+		if !removed {
+			return nil, errors.New("当前工作区或根目录未安装该 Skill（用户/系统目录需手动清理）")
+		}
+		return skillStatusWithRoot(dir, root), nil
 	})
 }
 

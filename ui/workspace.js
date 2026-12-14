@@ -104,11 +104,20 @@ function agentRows() {
       .join("") || quiet("暂无执行者，点击右上角 ＋ 添加")
   );
 }
+let memoryLinks = [],
+  memoryDomainFilter = "all",
+  memorySelected = new Set();
+function skillLabel(name) {
+  if (name === "workspace-coordinator") return t("协调员", "Coordinator");
+  if (name === "workspace-worker") return t("执行者", "Worker");
+  if (name === "workspace-memory") return t("记忆工作台", "Memory");
+  return name;
+}
 function renderOverview() {
   const skills = skillStates
     .map(
       (s) =>
-        `<div class="skill-mini"><span>${s.name === "workspace-coordinator" ? t("协调员", "Coordinator") : t("执行者", "Worker")}</span><small>${s.scope ? t("已安装 · ", "Installed · ") + esc(s.scope) : t("未安装", "Not installed")}</small></div>`,
+        `<div class="skill-mini"><span>${esc(skillLabel(s.name))}</span><small>${s.scope ? t("已安装 · ", "Installed · ") + esc(s.scope) + (s.matches ? "" : t(" · 需更新", " · Outdated")) : t("未安装", "Not installed")}</small></div>`,
     )
     .join("");
   const syncBtn = syncProgress.running
@@ -125,7 +134,7 @@ function renderOverview() {
     syncState?.available === false
       ? `<div class="sync-card"><div class="sync-head"><span>${esc(t("当前仅本机保存", "Local only"))}</span>${btn(t("原地开启同步", "Enable Git Sync"), "syncinit", "", "secondary small")}</div><div class="sync-detail">${esc(t("可随时升级为独立 Git 同步目录，只补不盖，绝不影响已有记录。", "Upgrade to Git sync anytime without touching existing records."))}</div><div class="sync-actions">${btn(t("复制给 AI 帮我配", "Copy AI Setup"), "copyai", "", "text-btn")}<a class="text-btn" href="https://github.com/chicogong/workdeck-workspace-template" target="_blank" rel="noreferrer noopener">${esc(t("工作区模板 ↗", "Template ↗"))}</a></div></div>`
       : `<div class="sync-card"><div class="sync-head"><span>${esc(syncState?.label || t("Git 远端同步", "Git Remote Sync"))}</span>${syncBtn}</div>${syncProgressHtml}</div>`;
-  const quickGuide = `<div class="guide-card"><div class="sync-actions">${btn(t("使用指南", "Guide"), "userguide", "", "secondary small")}${btn(t("设置", "Settings"), "settings", "", "secondary small")}${btn(t("复制 AI 指令", "Copy AI Prompt"), "copyai", "", "text-btn")}</div></div>`;
+  const quickGuide = `<div class="guide-card"><div class="sync-actions">${btn(t("使用指南", "Guide"), "userguide", "", "secondary small")}${btn(t("设置", "Settings"), "settings", "", "secondary small")}${btn(t("记忆工作台", "Memory"), "memories", "", "secondary small")}${btn(t("复制 AI 指令", "Copy AI Prompt"), "copyai", "", "text-btn")}</div></div>`;
   $("#overview").innerHTML =
     `<div class="lead-card"><div class="person-title"><span class="avatar-wrap">${avatar("主", true)}<i class="status-dot online" aria-hidden="true"></i></span><div><h3>WorkDeck Bot</h3><small>${esc(t("工作区指挥官 · 在线", "Coordinator · Online"))}</small></div>${btn(t("配置", "Setup"), "agent", "coordinator", "text-btn")}</div><button type="button" class="lead-button" data-act="chat" data-arg="coordinator">${esc(t("发起对话 ↗", "Open Chat ↗"))} <kbd class="kbd-pill">⌘J</kbd></button></div>` +
     region(t("工作区同步", "Workspace Sync"), syncBlock) +
@@ -135,7 +144,7 @@ function renderOverview() {
       agentRows(),
       btn(t("＋ 添加", "+ Add"), "registeragent", "", "text-btn"),
     ) +
-    region("Codex Skills", skills, btn(t("管理", "Manage"), "skills", "", "text-btn"));
+    region("Agent Skills", skills, btn(t("管理", "Manage"), "skills", "", "text-btn"));
 }
 function navigation() {
   $("#nav").innerHTML = Object.entries(navNames())
@@ -964,13 +973,74 @@ function defaultHost(name) {
 function showSkills() {
   current = "";
   openDetail(
-    modalHead("Skill 与工作流程", "协作") + btn("阅读工作流程", "guide", "WorkDeck/workflow.md") +
+    modalHead(t("Skill 与工作流程", "Skills & Workflow"), t("协作", "Collaboration")) +
+      btn(t("阅读工作流程", "Read Workflow"), "guide", "WorkDeck/workflow.md") +
       skillStates
-        .map(
-          (s) =>
-            `<div class="skill-item"><h3>${esc(s.name)}</h3>${btn("阅读随包 Skill", "guide", "WorkDeck/skills/" + s.name + "/SKILL.md")}<p>${esc(s.scope ? (s.matches ? "已安装" : "已安装 · 版本不同") + " · " + s.scope : "未安装")}</p>${s.path ? `<small>${esc(s.path)}</small>` : btn("安装到当前工作区", "install", s.name)}</div>`,
-        )
+        .map((s) => {
+          const status = s.scope
+            ? (s.matches ? t("已安装", "Installed") : t("已安装 · 版本不同", "Installed · Outdated")) +
+              " · " +
+              s.scope
+            : t("未安装", "Not installed");
+          const actions = [
+            btn(t("阅读随包 Skill", "Read Bundled Skill"), "guide", "WorkDeck/skills/" + s.name + "/SKILL.md", "secondary small"),
+          ];
+          if (!s.scope) {
+            actions.push(btn(t("安装到工作区根目录", "Install to Workspace Root"), "installroot", s.name, "primary small"));
+            actions.push(btn(t("安装到数据目录", "Install to Data Dir"), "install", s.name, "secondary small"));
+          } else {
+            if (!s.matches && s.can_uninstall) {
+              const mode = s.scope === "工作区根目录" ? "root:update" : "data:update";
+              actions.push(btn(t("更新到最新版", "Update"), "updateskill", `${s.name}|${mode}`, "primary small"));
+            }
+            if (s.can_uninstall) {
+              actions.push(btn(t("卸载", "Uninstall"), "uninstallskill", s.name, "secondary small"));
+            }
+          }
+          return `<div class="skill-item"><h3>${esc(skillLabel(s.name))} <small>${esc(s.name)}</small></h3><p>${esc(status)}</p>${s.path ? `<small>${esc(s.path)}</small>` : ""}<div class="actions">${actions.join("")}</div></div>`;
+        })
         .join(""),
+  );
+}
+function showMemories(previewTitle = "", previewText = "") {
+  current = "";
+  const domains = [
+    ["all", t("全部域", "All")],
+    ["global", "global"],
+    ["open-source", "open-source"],
+    ["personal", "personal"],
+    ["work", "work"],
+  ];
+  const filterBar = `<div class="subfilter-bar">${domains
+    .map(
+      ([d, label]) =>
+        `<button type="button" class="subfilter-chip ${memoryDomainFilter === d ? "active" : ""}" data-act="memdomain" data-arg="${esc(d)}">${esc(label)}</button>`,
+    )
+    .join("")}</div>`;
+  const visible = memoryLinks.filter((m) => memoryDomainFilter === "all" || m.domain === memoryDomainFilter);
+  const modeOpts = ["always", "on_demand", "manual", "off"];
+  const rowsHtml = visible.length
+    ? visible
+        .map((m) => {
+          const checked = memorySelected.has(m.id) ? "checked" : "";
+          const selectHtml = `<select aria-label="inject_mode" data-mem-mode="${esc(m.id)}">${modeOpts
+            .map((opt) => `<option value="${opt}" ${m.inject_mode === opt ? "selected" : ""}>${opt}</option>`)
+            .join("")}</select>`;
+          const warn = m.exists === false ? ` <span class="pill">${esc(t("文件缺失", "Missing"))}</span>` : "";
+          const targetLoc = m.path || m.url || m.source_type || "";
+          return `<div class="skill-item"><div class="section-head"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-mem-check="${esc(m.id)}" ${checked}><strong>${esc(m.title || m.id)}</strong><small>${esc(m.domain || "global")}</small>${warn}</label>${selectHtml}</div><small>${esc(targetLoc)}</small>${m.summary ? `<p class="sub">${esc(m.summary)}</p>` : ""}<div class="actions">${btn(t("预览内容", "Preview"), "memshow", m.id, "secondary small")}</div></div>`;
+        })
+        .join("")
+    : quiet(t("当前域下暂无记忆链接，可在 .workdeck/memories/links.yaml 中登记", "No memory links in this domain"));
+  const previewBlock = previewText
+    ? `<div class="section"><h3>${esc(previewTitle || t("内容预览", "Preview"))}</h3><pre style="white-space:pre-wrap;font-size:12px;max-height:320px;overflow:auto">${esc(previewText)}</pre></div>`
+    : "";
+  openDetail(
+    modalHead(t("记忆工作台", "Memory Workbench"), t("指针式上下文管理 · 原文件只读", "Pointer-first Context · Read-only Originals")) +
+      `<div class="actions">${btn(t("复制选中上下文", "Copy Selected Context"), "memcopy", "", "primary small")}${btn(t("查看暂存箱 (_inbox.md)", "View Inbox"), "meminbox", "", "secondary small")}${btn(t("刷新", "Refresh"), "memories", "", "text-btn")}</div>` +
+      filterBar +
+      previewBlock +
+      rowsHtml,
   );
 }
 function showSettings() {
@@ -1109,11 +1179,64 @@ async function deskAction(a, arg) {
       showSkills();
       return true;
     case "install":
-      skillStates = await api("skills.install", { title: arg });
+      skillStates = await api("skills.install", { title: arg, state: "data" });
       renderOverview();
       showSkills();
-      toast("已安装到当前工作区");
+      toast(t("已安装到数据目录", "Installed to data dir"));
       return true;
+    case "installroot":
+      skillStates = await api("skills.install", { title: arg, state: "root" });
+      renderOverview();
+      showSkills();
+      toast(t("已安装到工作区根目录", "Installed to workspace root"));
+      return true;
+    case "updateskill": {
+      const [name, mode] = String(arg || "").split("|");
+      skillStates = await api("skills.install", { title: name, state: mode || "update" });
+      renderOverview();
+      showSkills();
+      toast(t("已更新到最新版", "Updated to latest version"));
+      return true;
+    }
+    case "uninstallskill":
+      skillStates = await api("skills.uninstall", { title: arg });
+      renderOverview();
+      showSkills();
+      toast(t("已卸载 " + arg, "Uninstalled " + arg));
+      return true;
+    case "memories": {
+      const res = await api("memory.list");
+      memoryLinks = Array.isArray(res?.links) ? res.links : [];
+      showMemories();
+      return true;
+    }
+    case "memdomain":
+      memoryDomainFilter = arg || "all";
+      showMemories();
+      return true;
+    case "memshow": {
+      const item = await api("memory.show", { id: arg });
+      const meta = item?.link || {};
+      showMemories(`${meta.title || arg} (${meta.path || meta.url || ""})`, item?.body || "");
+      return true;
+    }
+    case "meminbox": {
+      const res = await api("memory.inbox");
+      showMemories(t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"), res?.body || t("暂存箱为空", "Inbox is empty"));
+      return true;
+    }
+    case "memcopy": {
+      const ids = [...memorySelected].join(",");
+      const target = memoryDomainFilter === "all" ? "" : memoryDomainFilter;
+      const res = await api("memory.assemble", { target, query: ids });
+      const assembled = res?.text || "";
+      if (!assembled) {
+        toast(t("没有可装配的记忆内容（请先勾选链接或将 inject_mode 设为 always）", "No memory content to copy"));
+        return true;
+      }
+      await copyText(assembled, t("已复制装配好的上下文，可直接粘贴给任意 AI", "Copied assembled context to clipboard"));
+      return true;
+    }
     case "userguide":
       showUserGuide();
       return true;
@@ -1256,8 +1379,24 @@ function closeSide() {
 document.addEventListener("input", (e) => {
   if (e.target.id === "capture-text") draftText = e.target.value;
 });
-document.addEventListener("change", (e) => {
+document.addEventListener("change", async (e) => {
   if (e.target.id === "capture-kind") captureKind = e.target.value;
+  if (e.target.dataset?.memCheck) {
+    const id = e.target.dataset.memCheck;
+    if (e.target.checked) memorySelected.add(id);
+    else memorySelected.delete(id);
+  }
+  if (e.target.dataset?.memMode) {
+    const id = e.target.dataset.memMode;
+    const mode = e.target.value;
+    try {
+      const res = await api("memory.set", { id, state: mode });
+      memoryLinks = Array.isArray(res?.links) ? res.links : [];
+      toast(t(`已将 ${id} 切换为 ${mode}`, `Set ${id} to ${mode}`));
+    } catch (err) {
+      fail(err);
+    }
+  }
 });
 async function captureSubmit(form) {
   const b = form.querySelector("button[type=submit]");

@@ -873,31 +873,59 @@ struct WorkspaceSettings: View {
 }
 struct SkillDetail: View {
   @ObservedObject var model: WorkspaceModel
+  private func skillTitle(_ name: String) -> String {
+    switch name {
+    case "workspace-coordinator": return "\(model.coordinator.botName) · 协调员"
+    case "workspace-worker": return "执行者"
+    case "workspace-memory": return "记忆工作台"
+    default: return name
+    }
+  }
+  private func runSkillAction(_ action: String, fields: [String: Any], message: String) {
+    Task {
+      do {
+        model.skills = try await model.api.get([SkillInfo].self, action, fields)
+        model.notify(message)
+      } catch { model.notify(error.localizedDescription) }
+    }
+  }
   var body: some View {
     DetailPage(label: "工作区设置", title: "Skill 与工作流程", icon: "puzzlepiece.extension") {
-      DetailText(title: "从想法到验收", value: "\(model.coordinator.botName) 整理需求，执行者领取并交付，由你验收。")
+      DetailText(title: "从想法到验收", value: "\(model.coordinator.botName) 整理需求，执行者领取并交付，记忆工作台管理跨工具上下文。")
       Button("阅读工作流程") { model.panel("guide", "WorkDeck/workflow.md") }
       Divider()
       ForEach(model.skills) { s in
-        VStack(alignment: .leading, spacing: 5) {
-          Text(s.name == "workspace-coordinator" ? "\(model.coordinator.botName) · 协调员" : "执行者").font(.headline)
+        VStack(alignment: .leading, spacing: 6) {
+          Text(skillTitle(s.name)).font(.headline)
           Text(s.name).font(.caption.monospaced()).textSelection(.enabled)
-          Button("阅读随包 Skill") { model.panel("guide", "WorkDeck/skills/" + s.name + "/SKILL.md") }
           Text(s.scope.isEmpty ? "未安装" : "已安装 · " + s.scope + (s.matches ? "" : " · 版本不同"))
             .foregroundStyle(.secondary)
           if let path = s.path { Text(path).font(.caption).textSelection(.enabled) }
-          if s.scope.isEmpty {
-            Button("安装到当前工作区") {
-              Task {
-                do {
-                  model.skills = try await model.api.get(
-                    [SkillInfo].self, "skills.install", ["title": s.name])
-                  model.notify("已安装到当前工作区")
-                } catch { model.notify(error.localizedDescription) }
+          FlowRow(spacing: 8) {
+            Button("阅读随包 Skill") { model.panel("guide", "WorkDeck/skills/" + s.name + "/SKILL.md") }
+            if s.scope.isEmpty {
+              Button("安装到工作区根目录") {
+                runSkillAction("skills.install", fields: ["title": s.name, "state": "root"], message: "已安装到工作区根目录")
+              }.buttonStyle(.borderedProminent)
+              Button("安装到数据目录") {
+                runSkillAction("skills.install", fields: ["title": s.name, "state": "data"], message: "已安装到数据目录")
+              }
+            } else {
+              if !s.matches && s.canUninstall == true {
+                let updateState = s.scope == "工作区根目录" ? "root:update" : "data:update"
+                Button("更新到最新版") {
+                  runSkillAction("skills.install", fields: ["title": s.name, "state": updateState], message: "已更新到最新版")
+                }.buttonStyle(.borderedProminent)
+              }
+              if s.canUninstall == true {
+                Button("卸载", role: .destructive) {
+                  runSkillAction("skills.uninstall", fields: ["title": s.name], message: "已卸载 " + s.name)
+                }
               }
             }
           }
         }
+        Divider()
       }
 
     }.task {

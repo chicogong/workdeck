@@ -202,7 +202,12 @@ struct SkillInfo: Decodable, Identifiable {
   let name, scope: String
   let matches: Bool
   let path: String?
+  let canUninstall: Bool?
   var id: String { name }
+  enum CodingKeys: String, CodingKey {
+    case name, scope, matches, path
+    case canUninstall = "can_uninstall"
+  }
 }
 struct WorkspaceAPI {
   let endpoint: URL
