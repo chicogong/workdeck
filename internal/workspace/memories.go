@@ -439,6 +439,7 @@ func memoryAdd(dir, root string, in Input) (any, error) {
 	default:
 		return nil, errors.New("来源类型须为 local_file、web_url 或 inline")
 	}
+	explicitID := strings.TrimSpace(in.ID) != ""
 	linkID := strings.TrimSpace(in.ID)
 	if linkID == "" {
 		linkID = slugMemoryID(title)
@@ -448,9 +449,21 @@ func memoryAdd(dir, root string, in Input) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, existing := range reg.Links {
-			if existing.ID == linkID {
+		hasID := func(candidate string) bool {
+			for _, existing := range reg.Links {
+				if existing.ID == candidate {
+					return true
+				}
+			}
+			return false
+		}
+		if hasID(linkID) {
+			if explicitID {
 				return nil, fmt.Errorf("记忆链接 ID %q 已存在", linkID)
+			}
+			base := linkID
+			for n := 2; hasID(linkID); n++ {
+				linkID = fmt.Sprintf("%s-%d", base, n)
 			}
 		}
 		reg.Links = append(reg.Links, MemoryLink{

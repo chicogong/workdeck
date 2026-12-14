@@ -224,7 +224,7 @@ async function main() {
     await press("skills");
     await detail.getByText("未安装", { exact: true }).first().waitFor();
     await press("install", detail);
-    await detail.getByText("已安装 · 数据目录", { exact: true }).first().waitFor();
+    await detail.getByText("已安装 · 当前工作区", { exact: true }).first().waitFor();
     await press("uninstallskill", detail);
     await detail.getByText("未安装", { exact: true }).first().waitFor();
     await press("close", detail);
