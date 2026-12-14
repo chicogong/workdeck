@@ -126,7 +126,7 @@ function renderOverview() {
     ? `<button type="button" class="secondary small" disabled>${esc(t("同步中…", "Syncing…"))}</button>`
     : btn(syncProgress.error ? t("重试同步", "Retry Sync") : t("一键同步", "Sync Now"), "sync", "auto", "secondary small");
   const syncProgressHtml = syncProgress.running
-    ? `<div class="sync-progress" role="progressbar" aria-valuenow="${syncProgress.percent}" aria-valuemin="0" aria-valuemax="100"><div class="sync-track"><i class="sync-bar" style="width:${syncProgress.percent}%"></i></div><small class="sync-step">${esc(syncProgress.step)}</small></div>`
+    ? `<div class="sync-progress"><progress class="sync-progress-bar" max="100" value="${syncProgress.percent}"></progress><small class="sync-step">${esc(syncProgress.step)}</small></div>`
     : syncProgress.error
       ? `<div class="sync-detail is-error">${esc(t("同步失败：", "Sync failed: "))}${esc(syncProgress.error)}</div>`
       : syncProgress.detail
@@ -422,7 +422,7 @@ function missionBoard() {
     .map((p) => {
       const open = p.total - p.done;
       const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
-      return `<div class="prod-bar-row"><div class="prod-bar-head"><strong>${esc(p.name)}${p.fresh ? ` <span class="badge-new">+${p.fresh}${t("新", " new")}</span>` : ""}</strong><small>${esc(t(`待推进 ${open} · 已完成 ${p.done}/${p.total} (${pct}%)`, `Open ${open} · Done ${p.done}/${p.total} (${pct}%)`))}</small></div><div class="prod-track"><i style="width:${pct}%"></i></div></div>`;
+      return `<div class="prod-bar-row"><div class="prod-bar-head"><strong>${esc(p.name)}${p.fresh ? ` <span class="badge-new">+${p.fresh}${t("新", " new")}</span>` : ""}</strong><small>${esc(t(`待推进 ${open} · 已完成 ${p.done}/${p.total} (${pct}%)`, `Open ${open} · Done ${p.done}/${p.total} (${pct}%)`))}</small></div><progress class="prod-progress" max="100" value="${pct}"></progress></div>`;
     })
     .join("") || quiet(t("暂无产品进度数据", "No product progress yet"));
 
@@ -437,7 +437,7 @@ function missionBoard() {
             : last
               ? `${eventNames[last.action] || last.action} · ${last.task.title}`
               : t("待命中", "Idle");
-          return `<button type="button" class="entry" data-act="agent" data-arg="${esc(a.name)}"><span class="status-dot ${busy ? "busy" : "idle"}" style="position:static;flex:none"></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(desc)}${last ? " · " + relTime(last.at) : ""}</small></span><span class="arrow">›</span></button>`;
+          return `<button type="button" class="entry" data-act="agent" data-arg="${esc(a.name)}"><span class="status-dot ${busy ? "busy" : "idle"} is-inline"></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(desc)}${last ? " · " + relTime(last.at) : ""}</small></span><span class="arrow">›</span></button>`;
         })
         .join("")
     : quiet(t("暂无活跃 Agent 记录", "No agent activity yet"));

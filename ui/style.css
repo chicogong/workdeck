@@ -2387,3 +2387,37 @@ details[open] > summary + * {
     color: var(--ink);
   }
 }
+.status-dot.is-inline {
+  position: static;
+  flex: none;
+}
+.prod-progress,
+.sync-progress-bar {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.sync-progress-bar {
+  height: 5px;
+}
+.prod-progress::-webkit-progress-bar,
+.sync-progress-bar::-webkit-progress-bar {
+  background: var(--line);
+  border-radius: 999px;
+}
+.prod-progress::-webkit-progress-value,
+.sync-progress-bar::-webkit-progress-value {
+  background: var(--accent, var(--tint));
+  border-radius: 999px;
+}
+.prod-progress::-moz-progress-bar,
+.sync-progress-bar::-moz-progress-bar {
+  background: var(--accent, var(--tint));
+  border-radius: 999px;
+}
