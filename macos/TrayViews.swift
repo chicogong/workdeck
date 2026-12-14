@@ -86,6 +86,7 @@ private struct CoordinatorHeroCard: View {
             lineWidth: 1
           )
       )
+      .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
     .buttonStyle(.plain)
     .onHover { hovering = $0 }
@@ -354,6 +355,8 @@ struct SourceColumn: View {
             Image(systemName: "plus")
               .font(.system(size: 11, weight: .semibold))
               .foregroundStyle(Color.secondary)
+              .frame(width: 22, height: 22)
+              .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
           }
           .buttonStyle(.plain)
           .help("添加执行者")
@@ -390,6 +393,8 @@ struct SourceColumn: View {
               Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(Color.secondary)
+                .frame(width: 20, height: 20)
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
           }
@@ -406,6 +411,8 @@ struct SourceColumn: View {
               Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(Color.secondary)
+                .frame(width: 20, height: 20)
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
           }
@@ -602,6 +609,9 @@ struct TrayColumn: View {
             submitCapture()
           } label: {
             Image(systemName: "arrow.up.circle.fill")
+              .font(.system(size: 16))
+              .frame(width: 24, height: 24)
+              .contentShape(Circle())
           }.buttonStyle(.plain)
             .foregroundStyle(localDraft.isEmpty ? Color.secondary : adaptivePine)
             .disabled(

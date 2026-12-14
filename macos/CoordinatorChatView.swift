@@ -230,7 +230,7 @@ private struct ChatEntry: View {
           .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
       }
       if !line.detail.isEmpty {
-        DisclosureGroup("输出", isExpanded: $expanded) {
+        WorkDeckDisclosure(title: "输出", isExpanded: $expanded) {
           Text(line.detail).font(.caption.monospaced()).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -44,6 +44,7 @@ private struct BoardKpiCard: View {
             lineWidth: 1
           )
       )
+      .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
     .buttonStyle(.plain)
     .onHover { hovering = $0 }
@@ -286,6 +287,7 @@ struct BoardOverview: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                   .fill(Color(nsColor: .controlBackgroundColor))
               )
+              .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
           }
@@ -342,6 +344,7 @@ struct BoardOverview: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                   .fill(Color(nsColor: .controlBackgroundColor))
               )
+              .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
           }
@@ -458,6 +461,7 @@ struct BoardOverview: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                   .fill(Color(nsColor: .controlBackgroundColor))
               )
+              .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
           }

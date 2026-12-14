@@ -163,11 +163,66 @@ private struct ExperienceBar: View {
     }
   }
 }
+struct WorkDeckDisclosure<Content: View>: View {
+  let title: String
+  var count: Int? = nil
+  @Binding var isExpanded: Bool
+  @ViewBuilder var content: () -> Content
+  @State private var hovering = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Button {
+        withAnimation(.easeInOut(duration: 0.15)) { isExpanded.toggle() }
+      } label: {
+        HStack(spacing: 6) {
+          Image(systemName: "chevron.right")
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(Color.secondary)
+            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            .frame(width: 12)
+          Text(title)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.primary)
+          if let count, count > 0 {
+            Text(String(count))
+              .font(.caption2.weight(.semibold))
+              .foregroundStyle(Color.secondary)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 1)
+              .background(Capsule().fill(Color.secondary.opacity(0.14)))
+          }
+          Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(hovering ? Color.primary.opacity(0.06) : Color.primary.opacity(0.03))
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+      }
+      .buttonStyle(.plain)
+      .onHover { hovering = $0 }
+      .accessibilityLabel(title)
+
+      if isExpanded {
+        content()
+          .padding(.horizontal, 10)
+          .padding(.top, 8)
+          .padding(.bottom, 6)
+      }
+    }
+  }
+}
+
 struct RecordDetail: View {
   @ObservedObject var model: WorkspaceModel
   let r: WorkRecord
   @State private var showDeclineBox = false
   @State private var declineReason = ""
+  @State private var showHistory = false
   private var attachmentsDir: URL { model.directory.appendingPathComponent("attachments") }
   var body: some View {
     let experience = (r.isTask || r.isTodo) ? model.experienceActions(for: r) : []
@@ -549,9 +604,10 @@ struct RecordDetail: View {
         }
       }
       if r.isTask || r.isIdea || r.isTodo {
-        DisclosureGroup("记录") {
+        let entries = Array((r.history ?? []).reversed())
+        WorkDeckDisclosure(title: "记录", count: entries.count, isExpanded: $showHistory) {
           VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array((r.history ?? []).reversed().enumerated()), id: \.offset) { _, e in
+            ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
               Text(
                 [e.actor, eventNames[e.action] ?? e.action, String(e.at.prefix(10))].joined(
                   separator: " · ")
@@ -560,7 +616,7 @@ struct RecordDetail: View {
                 Text(note).font(.callout).textSelection(.enabled)
               }
             }
-          }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 5)
+          }.frame(maxWidth: .infinity, alignment: .leading)
         }
       }
     }

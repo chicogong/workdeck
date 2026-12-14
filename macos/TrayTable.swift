@@ -255,9 +255,9 @@ final class TrayCell: NSTableCellView {
       line.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
     if !group {
-      mark.widthAnchor.constraint(equalToConstant: 19).isActive = true
-      check.widthAnchor.constraint(equalToConstant: 19).isActive = true
-      check.heightAnchor.constraint(equalToConstant: 19).isActive = true
+      mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
+      check.widthAnchor.constraint(equalToConstant: 24).isActive = true
+      check.heightAnchor.constraint(equalToConstant: 24).isActive = true
       freshBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 20).isActive = true
       freshBadge.heightAnchor.constraint(equalToConstant: 16).isActive = true
       priorityBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
