@@ -553,16 +553,15 @@ function recordDetail(id) {
           : "workdeck show " + id,
       );
   }
-  body += `<details class="section"><summary>操作记录 · ${r.history?.length || 0}</summary><ul class="history">${(
-    r.history || []
-  )
+  const historyItems = (r.history || [])
     .slice()
     .reverse()
     .map(
       (h) =>
         `<li>${esc(stamp(h.at))} · ${esc(h.actor)} · ${esc(eventNames[h.action] || h.action)} ${esc(h.note)}</li>`,
     )
-    .join("")}</ul></details>`;
+    .join("");
+  body += `<details class="section"><summary>操作记录 · ${r.history?.length || 0}</summary>${historyItems ? `<ul class="history">${historyItems}</ul>` : '<div class="empty">暂无流转记录</div>'}</details>`;
   openDetail(body);
 }
 function showEditor(title, html, fn = null, submit = "保存") {

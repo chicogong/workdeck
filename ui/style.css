@@ -335,10 +335,11 @@ main {
 }
 .text-btn {
   color: var(--tint);
-  padding: 5px 4px;
+  padding: 5px 6px;
 }
 .close {
-  padding: 4px 8px;
+  padding: 5px 10px;
+  min-height: 28px;
 }
 .small {
   padding: 5px 11px;
@@ -744,6 +745,14 @@ main {
   padding: 0;
   font-size: 12px;
 }
+.check {
+  position: relative;
+}
+.check::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
 .check[aria-checked="true"] {
   background: var(--tint);
   border-color: var(--tint);
@@ -1076,8 +1085,42 @@ label {
   margin: 11px 0 4px;
 }
 summary {
-  color: var(--soft);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: var(--ink);
   font-size: 13px;
+  font-weight: 520;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  list-style: none;
+  user-select: none;
+  transition: background-color 0.14s ease;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::before {
+  content: "›";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--soft);
+  transition: transform 0.14s ease;
+}
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+summary:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+details[open] > summary + * {
+  margin-top: 8px;
 }
 #toast {
   position: fixed;
@@ -1351,6 +1394,7 @@ summary {
 }
 .mermaid-src summary {
   font-size: 11.5px;
+  padding: 5px 8px;
 }
 .mermaid-src .pre {
   margin-top: 6px;
@@ -1713,7 +1757,7 @@ summary {
   position: absolute;
   top: 7px;
   right: 8px;
-  padding: 3px 8px;
+  padding: 4px 9px;
   font-size: 11px;
   border-radius: 5px;
   border: 1px solid var(--line);
