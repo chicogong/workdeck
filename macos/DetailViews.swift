@@ -205,7 +205,7 @@ struct WorkDeckDisclosure<Content: View>: View {
       }
       .buttonStyle(.plain)
       .onHover { hovering = $0 }
-      .accessibilityLabel(title)
+      .accessibilityValue(isExpanded ? "已展开" : "已收起")
 
       if isExpanded {
         content()
@@ -607,13 +607,17 @@ struct RecordDetail: View {
         let entries = Array((r.history ?? []).reversed())
         WorkDeckDisclosure(title: "记录", count: entries.count, isExpanded: $showHistory) {
           VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
-              Text(
-                [e.actor, eventNames[e.action] ?? e.action, String(e.at.prefix(10))].joined(
-                  separator: " · ")
-              ).font(.caption).foregroundStyle(.secondary)
-              if let note = e.note, !note.isEmpty {
-                Text(note).font(.callout).textSelection(.enabled)
+            if entries.isEmpty {
+              Text("暂无流转记录").font(.caption).foregroundStyle(.secondary)
+            } else {
+              ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
+                Text(
+                  [e.actor, eventNames[e.action] ?? e.action, String(e.at.prefix(10))].joined(
+                    separator: " · ")
+                ).font(.caption).foregroundStyle(.secondary)
+                if let note = e.note, !note.isEmpty {
+                  Text(note).font(.callout).textSelection(.enabled)
+                }
               }
             }
           }.frame(maxWidth: .infinity, alignment: .leading)
