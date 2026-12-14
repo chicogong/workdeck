@@ -51,6 +51,10 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return memoryList(dir, root, in.Target)
 	case "memory.show":
 		return memoryShow(dir, root, in.ID)
+	case "memory.add":
+		return memoryAdd(dir, root, in)
+	case "memory.remove":
+		return memoryRemove(dir, root, in.ID)
 	case "memory.set":
 		mode := in.State
 		if mode == "" {

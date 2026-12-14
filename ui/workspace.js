@@ -1028,16 +1028,16 @@ function showMemories(previewTitle = "", previewText = "") {
             .join("")}</select>`;
           const warn = m.exists === false ? ` <span class="pill">${esc(t("文件缺失", "Missing"))}</span>` : "";
           const targetLoc = m.path || m.url || m.source_type || "";
-          return `<div class="skill-item"><div class="section-head"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-mem-check="${esc(m.id)}" ${checked}><strong>${esc(m.title || m.id)}</strong><small>${esc(m.domain || "global")}</small>${warn}</label>${selectHtml}</div><small>${esc(targetLoc)}</small>${m.summary ? `<p class="sub">${esc(m.summary)}</p>` : ""}<div class="actions">${btn(t("预览内容", "Preview"), "memshow", m.id, "secondary small")}</div></div>`;
+          return `<div class="skill-item"><div class="section-head"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-mem-check="${esc(m.id)}" ${checked}><strong>${esc(m.title || m.id)}</strong><small>${esc(m.domain || "global")}</small>${warn}</label>${selectHtml}</div><small>${esc(targetLoc)}</small>${m.summary ? `<p class="sub">${esc(m.summary)}</p>` : ""}<div class="actions">${btn(t("预览内容", "Preview"), "memshow", m.id, "secondary small")}${btn(t("移除", "Remove"), "memremove", m.id, "text-btn")}</div></div>`;
         })
         .join("")
-    : quiet(t("当前域下暂无记忆链接，可在 .workdeck/memories/links.yaml 中登记", "No memory links in this domain"));
+    : quiet(t("当前域下暂无记忆链接，点击「＋ 添加链接」登记", "No memory links in this domain"));
   const previewBlock = previewText
     ? `<div class="section"><h3>${esc(previewTitle || t("内容预览", "Preview"))}</h3><pre style="white-space:pre-wrap;font-size:12px;max-height:320px;overflow:auto">${esc(previewText)}</pre></div>`
     : "";
   openDetail(
     modalHead(t("记忆工作台", "Memory Workbench"), t("指针式上下文管理 · 原文件只读", "Pointer-first Context · Read-only Originals")) +
-      `<div class="actions">${btn(t("复制选中上下文", "Copy Selected Context"), "memcopy", "", "primary small")}${btn(t("查看暂存箱 (_inbox.md)", "View Inbox"), "meminbox", "", "secondary small")}${btn(t("刷新", "Refresh"), "memories", "", "text-btn")}</div>` +
+      `<div class="actions">${btn(t("＋ 添加链接", "+ Add Link"), "memadd", "", "primary small")}${btn(t("复制选中上下文", "Copy Selected"), "memcopy", "", "secondary small")}${btn(t("查看暂存箱 (_inbox.md)", "View Inbox"), "meminbox", "", "secondary small")}${btn(t("刷新", "Refresh"), "memories", "", "text-btn")}</div>` +
       filterBar +
       previewBlock +
       rowsHtml,
@@ -1066,6 +1066,8 @@ async function deskAction(a, arg) {
       updateChromeI18n();
       render();
       if (!detail.hidden && sideView?.a === "settings") showSettings();
+      else if (!detail.hidden && sideView?.a === "skills") showSkills();
+      else if (!detail.hidden && sideView?.a === "memories") showMemories();
       else if (current && !detail.hidden) recordDetail(current);
       toast(arg === "en" ? "Switched to English" : "已切换为简体中文");
       return true;
@@ -1235,6 +1237,40 @@ async function deskAction(a, arg) {
         return true;
       }
       await copyText(assembled, t("已复制装配好的上下文，可直接粘贴给任意 AI", "Copied assembled context to clipboard"));
+      return true;
+    }
+    case "memadd": {
+      showEditor(
+        t("添加记忆链接", "Add Memory Link"),
+        field(t("标题", "Title"), "title") +
+          `<label for="f-target">${esc(t("作用域 (Domain)", "Domain"))}</label><select id="f-target" name="target"><option value="global">global</option><option value="open-source">open-source</option><option value="personal">personal</option><option value="work">work</option></select>` +
+          `<label for="f-state">${esc(t("注入模式 (Inject Mode)", "Inject Mode"))}</label><select id="f-state" name="state"><option value="on_demand">on_demand</option><option value="always">always</option><option value="manual">manual</option><option value="off">off</option></select>` +
+          field(t("本地文件路径（支持 $WORKSPACE_ROOT/ 或 ~/，与链接二选一）", "Local Path ($WORKSPACE_ROOT/ or ~/)"), "path", "text", "", false) +
+          field(t("外部文档链接（https://，可选）", "External URL (optional)"), "source_url", "url", "", false) +
+          field(t("摘要说明（或 inline 内容）", "Summary or inline note"), "body", "area", "", false),
+        async (f) => {
+          const res = await api("memory.add", {
+            title: f.title,
+            target: f.target,
+            state: f.state,
+            path: f.path,
+            source_url: f.source_url,
+            body: f.body,
+          });
+          memoryLinks = Array.isArray(res?.links) ? res.links : [];
+          showMemories();
+          toast(t("已添加记忆链接（原文件保持只读）", "Added memory link"));
+        },
+        t("保存链接", "Save Link"),
+      );
+      return true;
+    }
+    case "memremove": {
+      const res = await api("memory.remove", { id: arg });
+      memorySelected.delete(arg);
+      memoryLinks = Array.isArray(res?.links) ? res.links : [];
+      showMemories();
+      toast(t("已从登记表移除指针（原文件不受影响）", "Removed link pointer (original untouched)"));
       return true;
     }
     case "userguide":

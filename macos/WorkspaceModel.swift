@@ -209,6 +209,42 @@ struct SkillInfo: Decodable, Identifiable {
     case canUninstall = "can_uninstall"
   }
 }
+struct MemoryLinkInfo: Decodable, Identifiable, Equatable {
+  let id, title, domain, sourceType, injectMode: String
+  let path, url, summary, resolvedPath: String?
+  let exists: Bool
+  enum CodingKeys: String, CodingKey {
+    case id, title, domain, path, url, summary, exists
+    case sourceType = "source_type"
+    case injectMode = "inject_mode"
+    case resolvedPath = "resolved_path"
+  }
+}
+struct MemoryListResponse: Decodable {
+  let links: [MemoryLinkInfo]
+  let inboxCount: Int
+  enum CodingKeys: String, CodingKey {
+    case links
+    case inboxCount = "inbox_count"
+  }
+}
+struct MemoryShowResponse: Decodable {
+  let link: MemoryLinkInfo
+  let body: String
+  let exists: Bool
+}
+struct MemoryAssembleResponse: Decodable {
+  let count: Int
+  let text: String
+}
+struct MemoryInboxResponse: Decodable {
+  let inboxCount: Int
+  let body: String
+  enum CodingKeys: String, CodingKey {
+    case body
+    case inboxCount = "inbox_count"
+  }
+}
 struct WorkspaceAPI {
   let endpoint: URL
   func request(_ action: String, _ fields: [String: Any] = [:]) async throws -> Data {
@@ -686,6 +722,9 @@ struct AgentInfo: Identifiable {
         TrayRow(id: "paths", title: "目录与同步", subtitle: root.path, symbol: "folder"),
         TrayRow(
           id: "skills", title: "Skill 与工作流程", subtitle: "角色说明与安装状态", symbol: "puzzlepiece.extension"
+        ),
+        TrayRow(
+          id: "memories", title: "记忆工作台", subtitle: "指针式上下文链接与暂存箱", symbol: "brain.head.profile"
         ),
       ].filter { matches($0.title + " " + $0.subtitle) }
     case .agent:

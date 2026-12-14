@@ -816,7 +816,7 @@ async function dispatch(a, arg, el) {
     }
     return;
   }
-  if (["show", "guide", "repo", "product", "agent", "skills", "userguide", "settings"].includes(a)) {
+  if (["show", "guide", "repo", "product", "agent", "skills", "memories", "userguide", "settings"].includes(a)) {
     if (
       el?.closest("#rail") &&
       sideView &&

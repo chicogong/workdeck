@@ -22,6 +22,8 @@ struct DetailColumn: View {
             UserGuideView(model: model)
           } else if key == "skills" {
             SkillDetail(model: model)
+          } else if key == "memories" {
+            MemoryDetail(model: model)
           } else {
             WorkspaceSettings(model: model)
           }
@@ -932,6 +934,225 @@ struct SkillDetail: View {
       do { model.skills = try await model.api.get([SkillInfo].self, "skills.status") } catch {
         model.notify(error.localizedDescription)
       }
+    }
+  }
+}
+
+struct MemoryDetail: View {
+  @ObservedObject var model: WorkspaceModel
+  @State private var links: [MemoryLinkInfo] = []
+  @State private var inboxCount = 0
+  @State private var domainFilter = "all"
+  @State private var selectedIDs: Set<String> = []
+  @State private var previewTitle = ""
+  @State private var previewBody = ""
+  @State private var showAddForm = false
+  @State private var newTitle = ""
+  @State private var newDomain = "global"
+  @State private var newMode = "on_demand"
+  @State private var newPath = ""
+  @State private var newURL = ""
+  @State private var newSummary = ""
+
+  private let domains = ["all", "global", "open-source", "personal", "work"]
+  private let modes = ["always", "on_demand", "manual", "off"]
+
+  private var visibleLinks: [MemoryLinkInfo] {
+    links.filter { domainFilter == "all" || $0.domain == domainFilter }
+  }
+
+  private func reload() async {
+    do {
+      let res = try await model.api.get(MemoryListResponse.self, "memory.list")
+      links = res.links
+      inboxCount = res.inboxCount
+    } catch {
+      model.notify(error.localizedDescription)
+    }
+  }
+
+  var body: some View {
+    DetailPage(label: "工作区设置", title: "记忆工作台", icon: "brain.head.profile") {
+      DetailText(title: "指针式上下文管理", value: "仅登记原文件路径与作用域，绝不修改用户原件；AI 候选经验统一写入暂存箱 _inbox.md。")
+      FlowRow(spacing: 8) {
+        Button(showAddForm ? "收起添加表单" : "＋ 添加链接") { showAddForm.toggle() }
+          .buttonStyle(.borderedProminent)
+        Button("复制选中上下文") {
+          Task {
+            do {
+              let ids = selectedIDs.sorted().joined(separator: ",")
+              let target = domainFilter == "all" ? "" : domainFilter
+              let res = try await model.api.get(
+                MemoryAssembleResponse.self, "memory.assemble", ["target": target, "query": ids])
+              guard !res.text.isEmpty else {
+                model.notify("没有可装配的记忆内容（请先勾选链接或将模式设为 always）")
+                return
+              }
+              NSPasteboard.general.clearContents()
+              NSPasteboard.general.setString(res.text, forType: .string)
+              model.notify("已复制 \(res.count) 条记忆上下文，可直接粘贴给任意 AI")
+            } catch { model.notify(error.localizedDescription) }
+          }
+        }.buttonStyle(.bordered)
+        Button("查看暂存箱 (\(inboxCount))") {
+          Task {
+            do {
+              let res = try await model.api.get(MemoryInboxResponse.self, "memory.inbox")
+              previewTitle = "候选记忆暂存箱 (_inbox.md)"
+              previewBody = res.body.isEmpty ? "暂存箱为空" : res.body
+            } catch { model.notify(error.localizedDescription) }
+          }
+        }.buttonStyle(.bordered)
+        Button("刷新") { Task { await reload() } }.buttonStyle(.borderless)
+      }
+
+      if showAddForm {
+        VStack(alignment: .leading, spacing: 8) {
+          Text("登记新记忆指针").font(.headline)
+          TextField("标题（如：项目架构约定）", text: $newTitle).textFieldStyle(.roundedBorder)
+          HStack {
+            Picker("作用域", selection: $newDomain) {
+              ForEach(["global", "open-source", "personal", "work"], id: \.self) { Text($0).tag($0) }
+            }.fixedSize()
+            Picker("注入模式", selection: $newMode) {
+              ForEach(modes, id: \.self) { Text($0).tag($0) }
+            }.fixedSize()
+          }
+          TextField("本地路径（如 $WORKSPACE_ROOT/AGENTS.md 或 ~/...）", text: $newPath).textFieldStyle(.roundedBorder)
+          TextField("或外部链接（https://...）", text: $newURL).textFieldStyle(.roundedBorder)
+          TextField("摘要说明（或 inline 内容）", text: $newSummary, axis: .vertical).lineLimit(2...4).textFieldStyle(.roundedBorder)
+          HStack {
+            Button("保存链接") {
+              Task {
+                do {
+                  let res = try await model.api.get(
+                    MemoryListResponse.self, "memory.add",
+                    [
+                      "title": newTitle,
+                      "target": newDomain,
+                      "state": newMode,
+                      "path": newPath,
+                      "source_url": newURL,
+                      "body": newSummary,
+                    ])
+                  links = res.links
+                  inboxCount = res.inboxCount
+                  newTitle = ""
+                  newPath = ""
+                  newURL = ""
+                  newSummary = ""
+                  showAddForm = false
+                  model.notify("已添加记忆链接")
+                } catch { model.notify(error.localizedDescription) }
+              }
+            }.buttonStyle(.borderedProminent).disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button("取消") { showAddForm = false }
+          }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+      }
+
+      Picker("作用域筛选", selection: $domainFilter) {
+        ForEach(domains, id: \.self) { d in
+          Text(d == "all" ? "全部域" : d).tag(d)
+        }
+      }.pickerStyle(.segmented).labelsHidden()
+
+      if !previewBody.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack {
+            Text(previewTitle).font(.headline)
+            Spacer()
+            Button("收起预览") { previewBody = "" }.buttonStyle(.borderless)
+          }
+          ScrollView {
+            Text(previewBody)
+              .font(.caption.monospaced())
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .frame(maxHeight: 240)
+          .padding(10)
+          .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        }
+      }
+
+      Divider()
+
+      if visibleLinks.isEmpty {
+        Text("当前作用域下暂无记忆链接").foregroundStyle(.secondary)
+      } else {
+        ForEach(visibleLinks) { item in
+          VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+              Button {
+                if selectedIDs.contains(item.id) {
+                  selectedIDs.remove(item.id)
+                } else {
+                  selectedIDs.insert(item.id)
+                }
+              } label: {
+                Image(systemName: selectedIDs.contains(item.id) ? "checkmark.square.fill" : "square")
+              }.buttonStyle(.plain)
+              Text(item.title).font(.headline)
+              Text(item.domain)
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.secondary.opacity(0.14)))
+              if !item.exists {
+                Text("文件缺失").font(.caption2).foregroundStyle(.red)
+              }
+              Spacer()
+              Menu(item.injectMode) {
+                ForEach(modes, id: \.self) { mode in
+                  Button(mode) {
+                    Task {
+                      do {
+                        let res = try await model.api.get(
+                          MemoryListResponse.self, "memory.set", ["id": item.id, "state": mode])
+                        links = res.links
+                        model.notify("已将 \(item.id) 切换为 \(mode)")
+                      } catch { model.notify(error.localizedDescription) }
+                    }
+                  }
+                }
+              }.fixedSize()
+            }
+            if let loc = item.path ?? item.url, !loc.isEmpty {
+              Text(loc).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if let summary = item.summary, !summary.isEmpty {
+              Text(summary).font(.callout).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+              Button("预览内容") {
+                Task {
+                  do {
+                    let res = try await model.api.get(MemoryShowResponse.self, "memory.show", ["id": item.id])
+                    previewTitle = "\(item.title) (\(item.domain))"
+                    previewBody = res.body.isEmpty ? "（无内容）" : res.body
+                  } catch { model.notify(error.localizedDescription) }
+                }
+              }.buttonStyle(.bordered).controlSize(.small)
+              Button("移除", role: .destructive) {
+                Task {
+                  do {
+                    let res = try await model.api.get(MemoryListResponse.self, "memory.remove", ["id": item.id])
+                    selectedIDs.remove(item.id)
+                    links = res.links
+                    model.notify("已移除指针 \(item.id)（原文件不受影响）")
+                  } catch { model.notify(error.localizedDescription) }
+                }
+              }.buttonStyle(.borderless).controlSize(.small)
+            }
+          }
+          Divider()
+        }
+      }
+    }.task {
+      await reload()
     }
   }
 }

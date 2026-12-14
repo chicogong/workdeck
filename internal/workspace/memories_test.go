@@ -225,4 +225,37 @@ links:
 	if !strings.Contains(inboxText, "Prefer table-driven Go tests") || !strings.Contains(inboxText, "actor: gemini") {
 		t.Fatalf("unexpected inbox content: %q", inboxText)
 	}
+
+	// 6. memory.add and memory.remove manage links.yaml atomically
+	raw, err = Dispatch(dir, root, Input{
+		Action:    "memory.add",
+		ID:        "design-doc",
+		Proposal:  Proposal{Title: "Design Doc", Body: "External architecture note"},
+		SourceURL: "https://example.com/design",
+		Target:    "open-source",
+		State:     "manual",
+	})
+	if err != nil {
+		t.Fatalf("memory.add failed: %v", err)
+	}
+	afterAdd := raw.(MemoryListResult)
+	if len(afterAdd.Links) != 4 || afterAdd.Links[3].SourceType != "web_url" || !afterAdd.Links[3].Exists {
+		t.Fatalf("unexpected links after add: %+v", afterAdd.Links)
+	}
+	if _, err := Dispatch(dir, root, Input{
+		Action:    "memory.add",
+		ID:        "design-doc",
+		Proposal:  Proposal{Title: "Duplicate"},
+		SourceURL: "https://example.com/dup",
+	}); err == nil {
+		t.Fatal("expected duplicate ID error")
+	}
+	raw, err = Dispatch(dir, root, Input{Action: "memory.remove", ID: "design-doc"})
+	if err != nil {
+		t.Fatalf("memory.remove failed: %v", err)
+	}
+	afterRemove := raw.(MemoryListResult)
+	if len(afterRemove.Links) != 3 {
+		t.Fatalf("expected 3 links after remove, got %d", len(afterRemove.Links))
+	}
 }

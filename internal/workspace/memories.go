@@ -361,3 +361,140 @@ func memoryInbox(dir string) any {
 		"body":        body,
 	}
 }
+
+func slugMemoryID(title string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(title)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash && b.Len() > 0 {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	s := strings.Trim(b.String(), "-")
+	if s == "" {
+		return "mem-" + time.Now().Format("20060102-150405")
+	}
+	return s
+}
+
+func memoryAdd(dir, root string, in Input) (any, error) {
+	title := singleLine(in.Title)
+	if title == "" {
+		return nil, errors.New("请填写记忆链接标题（--title）")
+	}
+	domain := strings.ToLower(strings.TrimSpace(in.Target))
+	if domain == "" {
+		domain = "global"
+	}
+	if !slices.Contains([]string{"global", "open-source", "personal", "work"}, domain) {
+		return nil, errors.New("作用域须为 global、open-source、personal 或 work")
+	}
+	mode := strings.ToLower(strings.TrimSpace(in.State))
+	if mode == "" {
+		mode = strings.ToLower(strings.TrimSpace(in.ScheduleMode))
+	}
+	if mode == "" {
+		mode = "on_demand"
+	}
+	if !slices.Contains([]string{"always", "on_demand", "manual", "off"}, mode) {
+		return nil, errors.New("注入模式须为 always、on_demand、manual 或 off")
+	}
+	pathVal := strings.TrimSpace(in.Path)
+	urlVal := strings.TrimSpace(in.SourceURL)
+	summary := strings.TrimSpace(in.Body)
+	if summary == "" {
+		summary = strings.TrimSpace(in.Note)
+	}
+	sourceType := strings.ToLower(strings.TrimSpace(in.Kind))
+	if sourceType == "" {
+		switch {
+		case pathVal != "":
+			sourceType = "local_file"
+		case urlVal != "":
+			sourceType = "web_url"
+		default:
+			sourceType = "inline"
+		}
+	}
+	switch sourceType {
+	case "local_file":
+		if pathVal == "" {
+			return nil, errors.New("local_file 类型需要提供文件路径（--path）")
+		}
+	case "web_url":
+		if urlVal == "" {
+			return nil, errors.New("web_url 类型需要提供链接地址（--source-url）")
+		}
+		if _, err := cleanOptionalURL(urlVal); err != nil {
+			return nil, err
+		}
+	case "inline":
+		if summary == "" {
+			return nil, errors.New("inline 类型需要提供摘要内容（--body）")
+		}
+	default:
+		return nil, errors.New("来源类型须为 local_file、web_url 或 inline")
+	}
+	linkID := strings.TrimSpace(in.ID)
+	if linkID == "" {
+		linkID = slugMemoryID(title)
+	}
+	return withStore(dir, func(_ *Store) (any, error) {
+		reg, err := loadMemoryRegistry(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, existing := range reg.Links {
+			if existing.ID == linkID {
+				return nil, fmt.Errorf("记忆链接 ID %q 已存在", linkID)
+			}
+		}
+		reg.Links = append(reg.Links, MemoryLink{
+			ID:         linkID,
+			Title:      title,
+			Domain:     domain,
+			SourceType: sourceType,
+			Path:       pathVal,
+			URL:        urlVal,
+			InjectMode: mode,
+			Access:     "read_only",
+			Summary:    summary,
+		})
+		if err := saveMemoryRegistry(dir, reg); err != nil {
+			return nil, err
+		}
+		return memoryList(dir, root, "")
+	})
+}
+
+func memoryRemove(dir, root, id string) (any, error) {
+	targetID := strings.TrimSpace(id)
+	if targetID == "" {
+		return nil, errors.New("请指定要移除的记忆链接 ID")
+	}
+	return withStore(dir, func(_ *Store) (any, error) {
+		reg, err := loadMemoryRegistry(dir)
+		if err != nil {
+			return nil, err
+		}
+		idx := -1
+		for i, l := range reg.Links {
+			if l.ID == targetID {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return nil, fmt.Errorf("找不到记忆链接 %s", targetID)
+		}
+		reg.Links = append(reg.Links[:idx], reg.Links[idx+1:]...)
+		if err := saveMemoryRegistry(dir, reg); err != nil {
+			return nil, err
+		}
+		return memoryList(dir, root, "")
+	})
+}
