@@ -92,10 +92,13 @@ Recurring rules live as Git-synced Markdown templates in `.workdeck/schedules/SC
 - **Fixed calendar (`fixed`)**: 5-field cron or readable shorthands (`daily@09:00`, `weekdays@09:00`, `weekly@mon 09:00`, `monthly@1 09:00`, `hourly`) with `miss_policy` (`catch_up_once` | `skip`).
 - **After completion (`after_completion`)**: rolling intervals (`12h`, `7d`, `2w`, `1m`) that automatically roll `next_run_at` forward when the materialized `TODO-*` or `TASK-*` is closed.
 - **Flexible period (`flexible`)**: period buckets (`daily`, `weekly`, `biweekly`, `monthly`, `quarterly`).
+- **Runtime controls & Agent claim badges**: Both the Web UI and macOS native app highlight active runs and which Agent claimed them (e.g. `● Running · claude-code`), filter by `Running` / `Idle`, and let you trigger idle schedules on demand (`Run Now` / `workdeck schedule run` / MCP `workdeck_run_schedule`), pause, or edit inline.
+- **Bilingual Settings (ZH / EN)**: Switch between Simplified Chinese and English live in Web Settings (`⚙`) or macOS App Settings; preference is stored locally without modifying workspace records.
 
 ```sh
 workdeck schedule add --title 'Weekly dependency audit' --body 'Run security & build checks' --mode fixed --spec 'weekly@mon 09:00' --target todo
 workdeck schedule add --title 'Clean build caches' --body 'Repeat 14 days after completion' --mode after_completion --spec 14d --target todo
+workdeck schedule run SCHED_ID     # Materialize an idle schedule immediately
 workdeck schedule tick --dry-run
 workdeck schedule install-daemon   # Single macOS launchd heartbeat (com.aimake.workdeck.tick)
 ```

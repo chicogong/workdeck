@@ -111,10 +111,13 @@ workdeck report TASK编号 --actor codex --note '实际结果' --evidence '验�
 - **固定日历型（`fixed`）**：支持标准 5 段 Cron 与可读简写（`daily@09:00`、`weekdays@09:00`、`weekly@mon 09:00`、`monthly@1 09:00`、`hourly`），支持 `miss_policy`（`catch_up_once` / `skip`）。
 - **完成后顺延型（`after_completion`）**：支持 `12h`、`7d`、`2w`、`1m`，在对应 `TODO-*` / `TASK-*` 关闭后自动按实际完成时间顺延下一次到期。
 - **弹性周期窗口型（`flexible`）**：支持 `daily`、`weekly`、`biweekly`、`monthly`、`quarterly`，在窗口内灵活完成即可。
+- **运行态管理与 Agent 认领标识**：Web 端与 macOS 原生 App 的「周期任务」页与「全局大盘」会实时标注当前是否在运行及具体认领执行的 Agent（如 `● 运行中 · claude-code`），并支持按 `运行中 / 未运行` 筛选；对未运行或暂停中的周期，可直接一键 `立即运行`（CLI：`workdeck schedule run` / MCP：`workdeck_run_schedule`）、`暂停` 或 `编辑`。
+- **中英文界面设置**：Web 顶栏 `⚙` 设置抽屉与 macOS 原生 App 设置页均支持 `简体中文 / English` 即时切换并本地记忆偏好，不改动工作区原始记录。
 
 ```sh
 workdeck schedule add --title '每周依赖安全巡检' --body '检查依赖漏洞与构建' --mode fixed --spec 'weekly@mon 09:00' --target todo
 workdeck schedule add --title '清理临时构建产物' --body '完成后 14 天再提醒' --mode after_completion --spec 14d --target todo
+workdeck schedule run SCHED编号      # 手动立即运行一次（未运行时派生新实例）
 workdeck schedule tick --dry-run
 workdeck schedule install-daemon   # macOS 单心跳 launchd（com.aimake.workdeck.tick），换电脑只需运行一次
 ```
