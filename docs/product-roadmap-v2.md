@@ -19,7 +19,7 @@
 | :--- | :--- | :--- | :--- |
 | **Phase A（立刻做）** | 一键体验入口 + macOS 后台通知/Dock 角标 + 原生端对齐（`doc` 跳转/徽章/同步/拆 `busy` 锁/缓存 `rows`） | 验收手工复制链接；切到 Cursor 干活收不到交付提醒；原生端缺 `doc` 跳转且打字触发全量列表重算 | `macos/DeskWindow.swift`、`macos/WorkspaceModel.swift`、`macos/TrayViews.swift`、`macos/TrayTable.swift`、`ui/app.js` |
 | **Phase B（紧接着）** | `workdeck mcp` 全生命周期 + `depends_on` 依赖 + Go 读盘缓存/共享锁 + 网页端暗色模式与脏检查 | 复杂派工需退回 CLI；多 Agent 乱序抢任务；历史记录增多后 `LOCK_EX` 全盘重读拖慢响应 | `mcp.go`、`store.go`、`server.go`、`ui/app.js`、`ui/style.css` |
-| **Phase C（跑起来后）** | `~/Github/.workdeck` 迁私有模板仓 + 轻量周度复盘 + `⌘K`/`⌘R` 快捷键补齐 | 打通多端/手机离线同步；每周 5 分钟看清真实交付、退回率与沉底想法 | 个人工作区迁移、`ui/workspace.js`、`macos/WorkDeck.swift` |
+| **Phase C（跑起来后）** | 私有数据仓库与多机同步、轻量周度复盘、`⌘K` / `⌘R` 快捷键 | 验证多端回读，复核真实交付、退回率与沉底想法 | 个人工作区迁移、`ui/workspace.js`、`macos/WorkDeck.swift` |
 
 ## 1. 整体闭环与 V2 增量位置
 
@@ -145,7 +145,7 @@ flowchart LR
 ## 6. Phase C 详细设计（真实闭环与周度复盘）
 
 1. **迁移 `~/Github/.workdeck` 到私有模板仓**：
-   - 基于公开的 `chicogong/workdeck-workspace-template` 创建私有仓（如 `chicogong/my-workdeck`），备份现有 `~/Github/.workdeck` 后迁入并启用 `.githooks/pre-push`，实测手机 GitHub App 提 Issue → Actions 落盘 → 桌面端一键同步。
+   - 备份已有数据，用隔离仓验证[远程会话调用 CLI、双向同步与客户端回读](./cross-device-remote-collab-plan.md)。移除手机 Issue 采集的验收要求。
 2. **轻量「周度复盘」视图**：
    - 基于已有 `history` 时间戳实时计算（零新增存储字段），聚焦三项真指标：**近 7 天验收通过清单**、**被退回修改的交付与原因**、**滞留超过 14 天未处理的想法清单**（支持一键归档或转待办）。
 

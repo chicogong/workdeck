@@ -44,7 +44,7 @@ workdeck-workspace-template/
     ├── ISSUE_TEMPLATE/quick-capture.yml
     └── workflows/
         ├── validate.yml                # 仅 PR 与手动触发（日常本地推送 0 Actions 消耗）
-        └── issue-to-workdeck.yml       # 手机 GitHub App 离线提单自动入库
+        └── issue-to-workdeck.yml       # 仅部分模板提供。个人远程记录直接使用 CLI
 ```
 
 ## 4. 可一键清空的演示示例（新手友好 & 录屏即用）

@@ -20,7 +20,9 @@
 
 > 帮我按照 WorkDeck 仓库里的 `INSTALL_BY_AI.md` 在本机安装并配置 WorkDeck：全程由你执行，先用大白话问我是仅本机使用还是多端/团队共享、是否放入演示示例数据，然后建好工作区并打开界面。
 
-面向普通用户的 1 页纸使用指南见 [`docs/guide.md`](docs/guide.md)；多 Agent 接入与手机远程操控（Codex / Claude Code / Cursor / Gemini / Grok Bot / OpenCode）见 [`docs/remote-and-agents-guide.md`](docs/remote-and-agents-guide.md)；编排器对接（T3 Code / Orca / MCP）见 [`docs/orchestrator-integration.md`](docs/orchestrator-integration.md)；自定义扩展与 AI 协作贡献见 [`docs/extension-architecture.md`](docs/extension-architecture.md) 与 [`CONTRIBUTING_FOR_AI.md`](CONTRIBUTING_FOR_AI.md)。
+第一次使用先看[一页指南](docs/guide.md)。想让 AI 远程记待办，见[手机、电脑和云端操作指南](docs/remote-and-agents-guide.md)，含 Cursor、Gemini、Codex、Claude Code 和 Copilot 的使用方法。
+
+编排器对接见[集成文档](docs/orchestrator-integration.md)。自定义扩展与协作贡献见[扩展架构](docs/extension-architecture.md)和[贡献指南](CONTRIBUTING_FOR_AI.md)。
 
 ## 为什么做 WorkDeck
 
@@ -142,9 +144,9 @@ workdeck --dir /path/to/new-workspace import --path workdeck-backup.zip
 
 恢复只写空白工作区。导出只含协议记录，产品源码、附件原件、Git 历史、目录中额外文件不在包内。任务正文中自行填写的信息会随记录导出。恢复时正在执行的任务进入阻塞状态，确认原执行者停止后可再次开放。原始数据与 ZIP 均保存在用户选择的位置。
 
-数据目录可作为独立私有 Git 仓库。你可以直接使用公开模板仓库 **[workdeck-workspace-template](https://github.com/chicogong/workdeck-workspace-template)**（点击 **Use this template** 创建私有工作区仓库，内置 `AGENTS.md`、协议 CI 校验 `validate.yml` 与手机端 Issue 快速采集 `issue-to-workdeck.yml`），克隆到本机目录后与桌面端、本地 CLI 及云端 Agent（ChatGPT / Claude / Copilot）无缝协作。
+电脑在线时可连接原有 AI 会话，电脑关机时可选已配置 WorkDeck 的云环境。让 AI 用 CLI 查重、写入并返回编号。跨设备共享时，把数据目录单独放入私有 Git 仓库，或从 [workdeck-workspace-template](https://github.com/chicogong/workdeck-workspace-template) 创建私有副本。检查模板自带的工作流，日常记待办和同步无需 Issue 或 GitHub Actions。
 
-日常同步支持手工与一键模式：配置好 upstream 后，可用 `workdeck sync status|pull|push` 手工交接，或运行 `workdeck sync auto`（仅暂存协议目录、自动生成摘要提交、`pull --rebase --autostash` 并推送，遇冲突自动回退）。本地 MCP 客户端（Cursor、Claude Desktop、Codex、agy）可通过 `workdeck mcp`（默认 `stdio`，可选 `--http 127.0.0.1:8787 --token ...`）直接读写待办与想法。完整双层架构见[本地 MCP + GitHub 模板仓库设计方案](docs/github-backed-workspace.md)。
+确认数据分支和上游正确后，在干净的工作区运行 `workdeck sync pull`。核对本次改动后用 `workdeck sync auto` 自动提交并推送，再从另一端拉取并按 ID 回读。没有上游时可能只完成本地提交。详见[多机同步验收清单](docs/cross-device-remote-collab-plan.md)和[本地 MCP 与 GitHub 模板设计](docs/github-backed-workspace.md)。
 
 ## 验证
 
