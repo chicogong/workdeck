@@ -133,6 +133,7 @@ async function main() {
     await detail
       .locator('[data-act="show"]')
       .filter({ hasText: "验证重复领取" })
+      .first()
       .click();
     await press("ready", detail);
     const task = run("list")[0].id;
