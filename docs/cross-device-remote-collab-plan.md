@@ -1,123 +1,66 @@
-# WorkDeck 跨设备同步与远程协作落地设计方案
+# WorkDeck 多机同步与远程协作验收清单
 
-> 状态：设计定稿，待按 Phase 0 → Phase 3 顺序逐步落地
-> 承接文档：[`github-backed-workspace.md`](./github-backed-workspace.md)、[`architecture-v3.md`](./architecture-v3.md)
-> 适用范围：`~/Github/.workdeck` 个人多机同步、手机离线收集、云端 Agent 与协作者远程协作
+适用于 WorkDeck 1.2。只想用手机或另一台电脑记一条待办，直接看 [远程使用指南](./remote-and-agents-guide.md)。本页供配置工作区和排查同步问题时使用。
 
-## 1. 目标与核心平衡原则
-
-这套方案解决两个实际诉求：**多台设备（多台 Mac + 手机）无缝共享同一个 `.workdeck` 工作区**，以及**让本机 Agent、云端 Agent 与协作者在安全可控的边界内远程协作**。
-
-为了不把轻量本地工具做成重运维的云服务，整体设计围绕 5 组核心权衡取舍：
-
-| 权衡维度 | 不选的做法 | 采用的平衡方案 |
-| :--- | :--- | :--- |
-| **实时性 vs. 本地手感** | 自建云后端 + 数据库，本地改完要等网络回包 | **Local-First + 异步 Git 同步**：本机仍保持 5ms 落盘、离线可用；通过 `workdeck sync auto` 一键/半自动与私有 GitHub 仓同步 |
-| **远程访问 vs. 运维与安全** | 开公网 Remote MCP 隧道 + 自维护 OAuth 鉴权 | **零公网隧道**：本机 Agent 走 `workdeck mcp`（stdio）；云端 Agent 与协作者复用 GitHub 原生鉴权与私有仓权限 |
-| **自由协作 vs. 主干秩序** | 给所有远程 Agent 直接写主干、直接派工开工 | **分级准入**：外部/Agent 提议先进 `kind: suggestion`（待看/采纳/不采纳）；改已有 `TASK` 走 Branch + PR；分工用 `suggested_harness/model/bot` 做软建议，不锁死领取 |
-| **全天候收集 vs. 云端成本** | 每次 `push` 都跑 GitHub Actions，消耗私有仓免费额度 | **三层省流**：日常本地 `push` 零 Actions 消耗；`validate.yml` 仅挂 PR；Mac 在线时手机走本机代理，仅 Mac 离线时走 GitHub Issue → Actions 兜底（月耗约 5–35 分钟） |
-| **完整同步 vs. 隐私边界** | 把整个 `~/Github` 或运行态文件一起同步 | **严格目录隔离**：`.workdeck` 独立建 **Private** 仓库；`.gitignore` 排除本机锁与缓存；密钥、账单、`personal/notes` 严禁进入工作区 |
-
-## 2. 总体拓扑与角色分工
+手机、平板和浏览器都可以连接一个已获授权的会话。**实际写入由在线电脑或云环境中的 WorkDeck 客户端完成。** 每个执行端有自己的工作副本。私有 Git 仓库收集已推送的记录，其他机器只有拉取后才能看到。若所有执行端均不可用，先留草稿，恢复连接后查重补录。
 
 ```mermaid
-flowchart TB
-    subgraph MacA["主力 Mac (Local-First)"]
-        AppA["WorkDeck 桌面端 / CLI"]
-        McpA["本地 Agent (Cursor / Codex / OpenCode / Gemini)"]
-        DirA["~/Github/.workdeck (Private Git Repo)"]
-        AppA --> DirA
-        McpA -->|"workdeck mcp (stdio)"| DirA
-    end
-
-    subgraph MacB["备用 Mac / 公司或便携机"]
-        AppB["WorkDeck 桌面端 / CLI"]
-        DirB["~/Github/.workdeck (git clone)"]
-        AppB --> DirB
-    end
-
-    subgraph Remote["GitHub 私有工作区仓库 (chicogong/workdeck-data)"]
-        Main["main 分支 (纯净协议数据)"]
-        PRGate["PR + validate.yml 门禁"]
-        IssueFlow["quick-capture Issue + Actions"]
-        PRGate --> Main
-        IssueFlow --> Main
-    end
-
-    subgraph External["手机 & 远程协作"]
-        Phone["手机 GitHub App (离线兜底)"]
-        Cloud["云端 Agent (ChatGPT / Claude / GorkBotCloud / Copilot)"]
-        Collab["人类协作者"]
-        Phone --> IssueFlow
-        Cloud -->|"Branch + PR / suggestion"| PRGate
-        Collab -->|"Branch + PR / RFC 评论"| PRGate
-    end
-
-    DirA <-->|"workdeck sync auto"| Main
-    DirB <-->|"workdeck sync auto"| Main
+flowchart LR
+    User["手机、平板、电脑"] --> Session["选择一个有执行权限的 AI 会话"]
+    Session --> A["在线电脑的 CLI 或本机 MCP"]
+    Session --> B["独立云环境的 CLI"]
+    A --> DA["电脑上的 .workdeck"]
+    B --> DB["云端的 .workdeck"]
+    DA <-->|"Git"| Main["私有数据仓库"]
+    DB <-->|"Git"| Main
+    Other["另一台电脑的 .workdeck"] <-->|"Git"| Main
+    Collaborator["协作者"] --> Review["分支、校验结果、PR 评审"]
+    Review --> Main
 ```
 
-### 四类入口的写入规则
+## Phase 0　保全原有数据
 
-1. **本机人 & 本机 Agent**：直接读写本地 `.workdeck`，需要跨机同步时运行 `workdeck sync auto`（或切机前拉一次、收工推一次）。
-2. **手机端**：主力 Mac 在线时优先走本机代理实时写入；主力 Mac 离线时在 GitHub App 对私有仓提交 `quick-capture` Issue，由 Actions 调用 `workdeck` CLI 规范落盘并自动关闭 Issue。
-3. **云端 Agent（ChatGPT / Claude / Copilot / GorkBotCloud）**：通过 GitHub 连接器读取私有仓上下文；提建议时写 `kind: suggestion`（注明 `reporter`、`source_url`），修改任务状态或交付报告一律走分支 + PR，经 `validate.yml` 校验后合入。
-4. **人类协作者**：只给最小范围分支/PR 协作权限；技术方案评审直接挂对应代码仓的 Draft PR 行内评论，不另造第二套评论系统。
+- 确认 `workdeck workspace.paths` 给出的目录与 App 当前工作区一致。已有目录先做独立备份，测试恢复请用空目录。`workdeck export` 只含协议记录，附件原件和 Git 历史另行备份。
+- 确认数据目录单独建仓，远端为私有仓库。检查忽略规则、附件与待提交内容。密钥、账单、私密笔记、项目源代码、会话和机器缓存不得混入。
+- 在隔离的测试仓库做以下写入、并发和冲突演练。正式数据只用已授权的改动验收。
 
-## 3. `.workdeck` 同步文件边界与工程细节
+## Phase 1　单台电脑
 
-经核查，当前 `~/Github/.workdeck/catalog.json` 全部使用相对路径（如 `workspace/workspace-repos.tsv`、`products`、`experiments/workdeck`），无单机绝对路径依赖，天然支持跨 Mac 复用。
+把数据仓库克隆到空路径，配置当前用户的 Git 身份、上游和 CLI。已有独立 Git 仓库的用户先核对分支与远端，避免覆盖。每个副本都要独立检查 Git 钩子和凭据。
 
-### 3.1 纳管与忽略清单
+| 操作 | 验收信号 |
+| --- | --- |
+| `workdeck --dir "$D" sync status` | 展示本地分支和缓存的跟踪状态，另用 `git -C "$D" ls-remote origin refs/heads/main` 查实时远端 |
+| 在干净的跟踪分支执行 `sync pull` | 可快进到目标版本。分叉时保留现场 |
+| 通过 CLI 新增示例并运行 `--json sync auto` | 仅本次授权记录发生变更，`pushed=true`。本地提交与远端一致 |
+| 再运行一次 `sync auto` | 没有额外改动时 `committed=false`，原编号不变 |
+| 在没有上游的测试分支重复 | 能本地提交，但 `pushed=false`。不应报告同步完成 |
 
-| 分类 | 文件 / 目录 | 策略 | 说明 |
-| :--- | :--- | :--- | :--- |
-| **核心协议数据** | `workdeck.version`、`inbox/`、`todos/`、`tasks/`、`catalog/` | **必须同步** | `workdeck sync auto` 默认暂存范围；每条记录独立文件 + 随机 16 位 hex ID，并发新增零冲突 |
-| **工作区配置** | `catalog.json`、`.gitignore`、`AGENTS.md`、`.github/` | **手工提交同步** | 变动频率低，明确变更后单独提交，避免被自动同步误改 |
-| **验收截图附件** | `attachments/` | **按体积控制** | 单张验收图建议 `< 1MB`；超过 2MB 或临时大文件不入仓，必要时后续改走对象存储/CDN 链接 |
-| **本机运行态** | `.DS_Store`、`.workdeck-pending.json`、`.coordinator-chat.lock`、`coordinator-thread`、`coordinator-provider`、`catalog-index.json`、`.agents/` | **严格 `.gitignore`** | 含本机锁、会话指针与本地扫描索引，绝不入 Git |
+`D` 表示已确认的数据目录，下文的子命令都以 `workdeck --dir "$D"` 运行。`sync auto` 会暂存协议范围的改动，提交后执行 `pull --rebase --autostash` 和推送。开始前检查所有改动与未推送提交。
 
-### 3.2 冲突处理机制
+| 内容 | 1.2 的同步范围 |
+| --- | --- |
+| `workdeck.version`、`inbox/`、`todos/`、`tasks/`、`schedules/`、`catalog/`、`catalog.json` | 属于自动提交范围 |
+| `attachments/` | 自动同步对体积和视频有限制，单仓可有更严格规则。检查跳过列表和实际提交 |
+| `memories/`、`AGENTS.md`、`.gitignore`、钩子与工作流 | 不在自动提交列表内。复核隐私和授权后独立处理 |
+| 本机锁、待恢复事务、会话、扫描缓存 | 留在本机。检查 `.gitignore`，不要强制添加 |
 
-- **多机并发新增**：不同设备各自生成随机 16 位 hex ID 文件，执行 `workdeck sync auto` 时 `git pull --rebase --autostash` 自动无冲突合并。
-- **多机修改同一条记录**：`workdeck sync auto` 在 rebase 冲突时会自动执行 `git rebase --abort` 恢复现场并返回明确提示，不留半截冲突文件，由人决定保留哪边。
-- **多机版本差**：存储层保持宽进严出（忽略未知字段），确保一台 Mac 先升级到带 `suggestion` / `suggested_*` 字段的新版时，另一台旧版仍可安全拉取与读取。
+## Phase 2　另一台电脑与远程入口
 
-## 4. 分阶段按流程落地计划（Phase 0 → Phase 3）
+先区分刷新和拉取。在 A 推送后、B 拉取前，检查 B 的本地提交和列表仍保持原样。B 启动客户端、点刷新或等待轮询只会重读本地目录。执行 `sync pull` 后再核对同一个 ID。若 B 在此之前已经收到记录，检查是否启用了其他同步脚本或共享目录。
 
-严格按「先备份脱敏 → 单机私有仓跑通 → 多机与手机接入 → 远程 Agent 与协作者接入」四步推进，每步验收通过后再进入下一步。
+1. A、B 使用同版本 CLI 和独立副本。A 从远程会话记一条测试待办，保存 ID、来源、优先级和提交。B 拉取后按 ID 回读，在 B 的客户端核对展示。
+2. B 用 `todo.set` 更新测试待办，带上真实 `--actor` 和刚读到的 `--revision`。同步后 A 拉取，核对状态和修订号。换云端执行时，再用第三份干净副本回读。
+3. 在两份测试副本分别新增不同编号，交替同步，验证两条都在。若并发推送被拒，先获取最新远端并核对差异，再同步原记录。不要重复新增。
+4. 在两端基于同一修订修改同一字段，确认冲突时双方内容可恢复。检查分支、未推送提交和工作树，保存双方版本后再人工决定取舍。不得强推。
+5. 实机再核对一次 App 当前目录、实际账号、休眠唤醒及界面刷新。两份临时克隆只验证协议与 Git 链路。
 
-### Phase 0：备份、体积核查与脱敏审计（零风险前置）
+本阶段的通过条件是授权记录能够在不同设备上按同一编号回读。手机直接使用已连接的会话即可，**不再要求实现或验收手机 Issue 采集协议**。
 
-- **执行动作**：
-  1. 用 `workdeck export --path ~/Downloads/workdeck-backup-$(date +%Y%m%d).zip` 导出完整离线备份。
-  2. 扫描 `~/Github/.workdeck/{todos,inbox,tasks,attachments}`：检查总大小、`attachments/` 是否存在大文件，以及是否存在敏感凭据、私人账单或密码片段。
-- **验收标准**：离线备份 ZIP 可正常解压；确认无敏感密钥与超限大文件。
+## Phase 3　协作者、校验与成本
 
-### Phase 1：私有同步仓初始化与单机闭环
-
-- **执行动作**：
-  1. 在 `~/Github/.workdeck` 写入标准 `.gitignore` 与 `AGENTS.md`（约定多端写入契约与 actor 规范）。
-  2. 执行 `git init -b main`，仅暂存协议数据与配置文件并完成首个干净 commit。
-  3. 宿主机创建 **Private** 仓库 `chicogong/workdeck-data` 并推送：`gh repo create chicogong/workdeck-data --private --source ~/Github/.workdeck --remote origin --push`。
-  4. 实测 `workdeck sync status` 与 `workdeck sync auto`（新增 1 条测试待办 → 自动提交推送 → 二次运行验证幂等 `committed=false`）。
-- **验收标准**：GitHub 私有仓仅包含纯净协议文件，运行态文件全部被忽略；`workdeck sync auto` 端到端通过。
-- **回滚预案**：删除 `~/Github/.workdeck/.git` 即完全退回纯本地目录，不影响任何现有待办文件。
-
-### Phase 2：第二台设备接入与手机离线收集
-
-- **执行动作**：
-  1. 在第二台 Mac 上执行 `git clone git@github.com:chicogong/workdeck-data.git ~/Github/.workdeck` 并安装同版本 `workdeck` CLI。
-  2. 双机各新增一条记录，交替执行 `workdeck sync auto`，验证零冲突双向同步。
-  3. 在私有仓补入 `.github/ISSUE_TEMPLATE/quick-capture.yml` 与 `.github/workflows/issue-to-workdeck.yml`（仅允许 `OWNER` / `COLLABORATOR` 触发，输入通过环境变量传参防注入）。
-  4. 用手机 GitHub App 提交 1 条测试 Issue，确认 Actions 自动生成 `TODO-*` / `IDEA-*`、回复编号并关闭 Issue，Mac 端 `workdeck sync pull` 拉回可见。
-- **验收标准**：双机双向同步零报错；手机离线收集闭环验证通过；日常本地 `push` 触发 Actions 次数为 0。
-
-### Phase 3：远程 Agent 与协作者协作收口
-
-- **执行动作**：
-  1. 在私有仓启用仅监听 `pull_request` 的 `.github/workflows/validate.yml` 协议门禁。
-  2. 接入云端 Agent（如 GorkBotCloud / ChatGPT / Claude GitHub 连接器）：只读主干上下文，写入建议统一走 `kind: suggestion`（附 `reporter` 与 `source_url`），修改 `TASK` 走分支 + PR。
-  3. 结合已落地的「建议分工」字段（`suggested_harness` / `suggested_model` / `suggested_bot` / `suggest_reason`），在跨端任务中标明推荐执行席位而不锁死领取。
-  4. 需要多方评审的技术文档走对应仓库 Draft PR，配合 WorkDeck `doc` 字段一键跳转与行内评论同步。
-- **验收标准**：云端提交的建议在本地 WorkDeck「建议」筛选视图清晰可见并可一键采纳/婉拒；PR 门禁可拦截非法文件名与脏文件。
+- 用户明确要求的待办用 `todo.add`。主动建议进入 `kind: suggestion`，注明来源。协作者修改已有正式任务时按仓库规则走分支和 PR，附上本地校验结果和对应提交。
+- 跨机领取前先确定一个执行人和一台执行主机，推送分工后在执行端拉取并复核。独立副本各自有锁，离线时都可能领取到同一条未指派记录。周期任务只在指定主机触发，按主机过滤时每次 `schedule tick` 都传 `--host`。
+- 检查本地暂存内容，并在推送前用可信的校验程序读待推送提交。至少覆盖 CLI 能否读取记录、记录 ID、附件和意外文件。按仓库规则用隔离副本核验 PR，禁止直接执行未经审查的外来钩子。
+- 私有仓库可只保留手动 `workflow_dispatch` 巡检。手动使用 GitHub 托管运行器仍可能消耗额度，见 [官方计费说明](https://github.com/github/docs/blob/main/content/billing/concepts/product-billing/github-actions.md)。检查分支保护是否仍要求已停止的自动检查。需要强制服务端校验的团队应保留可用的必需检查，并明确由谁维护。
+- 在测试仓中验证正常同步、损坏记录被拒、未触发自动 Actions 和断网恢复。仅在启用可选外部 Issue 导入的团队里，另行测试该集成。

@@ -1,142 +1,162 @@
-# 多 Agent 接入与手机远程操控指南
+# 用手机、平板或电脑给 WorkDeck 记待办
 
-> 适用版本：WorkDeck `v1.1.0+`
-> 核心思路：**不需要自建公网后端或复杂中转网关**。WorkDeck 保持本地优先（Local-First），把 `.workdeck` 放在你的电脑上；不同 AI Agent（Codex、Claude Code、Cursor、Gemini、OpenCode、Grok Bot / IM 机器人、Orca、T3 Code）通过原生 **MCP / CLI** 读写同一份工作区，再直接用它们各自自带的**手机端 / 网页端远程控制能力**，就能随时随地记想法、派任务、看进度和验收。
+想起一件事时，打开平时用的 AI，选中**能运行 WorkDeck 的那台电脑或云环境**。第一次连接先让它做一次只读检查。以后在同一个会话里，直接说下面这句话。
 
-## 1. 一张表看懂各主流 Agent 怎么连 + 怎么远程控
+> 给「示例产品」记一条 P2 待办「检查导出 PDF 的分页」。先在 WorkDeck 查重，只记这一条，别开始做。同步后回我编号、写在哪台机器和同步结果。已有同一条就回原编号。
 
-| Agent / 工具 | 本机接入 WorkDeck 方式 | 官方远程 / 手机端能力 | 前提条件 |
-| :--- | :--- | :--- | :--- |
-| **Codex（OpenAI）** | `workdeck mcp`（stdio）或 CLI | **ChatGPT 手机端 Remote Control**：扫码配对本机 ChatGPT 桌面端，手机直连本机仓库、选分支/worktree、审批命令、看 diff 与截图 | 电脑保持开机联网，ChatGPT 桌面端在线 |
-| **Claude Code（Anthropic）** | `claude mcp add workdeck -- workdeck mcp` | **Claude Code Remote Control**：通过 Claude 手机 App 或 `claude.ai/code` 直接接管本机会话，完整保留本机文件系统与本地 MCP 服务，支持发图与断网自动重连 | 电脑保持开机，本机 `claude` 会话在线 |
-| **Cursor** | `.cursor/mcp.json` 配置 `workdeck mcp` | **Cursor iOS Remote Control**（手机直连本机桌面端 Agent）+ **Cloud Agents**（iOS / Web / Slack / Linear 触发云端异步执行） | 本地遥控需电脑开机不休眠；Cloud Agents 需 GitHub 同步仓 |
-| **Gemini App / Gemini CLI** | Gemini Mac **Desktop Task 模式直接配置 Skill** + 授权工作区目录；Gemini CLI 配 `~/.gemini/settings.json` | **Gemini Mac App** 原生支持 Skill 驱动的 Task/定时任务、本地目录读写、后台隔离窗口 **Computer Use** 与语音交互；Gemini CLI 需配合手机端远程终端（如 OpenAgents / Termly / Macky） | 本机目录已授权；桌面 UI 走查需开启辅助功能与录屏权限 |
-| **OpenCode / 通用 ACP** | `opencode.json` 注册 `workdeck mcp` | WorkDeck 桌面端右侧栏原生内嵌会话，亦可通过多 Agent 移动控台远程调度 | 本机安装对应 CLI |
-| **Grok Bot / 飞书·钉钉·IM 机器人** | 绑定本机 `.workdeck` 路径，调用 `workdeck --dir <路径>` CLI | 直接在手机 IM 聊天或群里 `@Bot` 记待办、领任务、催进度、跑定时巡检 | Bot 运行在本机或已挂载工作区的宿主机 |
-| **Orca / T3 Code** | MCP（`workdeck mcp`）+ `workdeck poll` | 专注多 `git worktree` 并行编码；WorkDeck `v1.1` 支持任务详情「派发编排」一键生成隔离 worktree 指令 | 本机安装 Orca 或 T3 Code |
+## 我手上拿的是什么设备
 
----
+| 手边的设备 | 先打开什么 | 怎么找到要操作的工作区 |
+| --- | --- | --- |
+| **Mac 或 Windows 电脑** | Cursor、ChatGPT、Claude Code 或 Gemini 桌面端 | 在本机打开项目，确认这个会话能调用 WorkDeck。也可以从电脑连接另一台已配对的主机。 |
+| **iPhone** | Cursor 的 Inbox、ChatGPT 的 Codex、Claude 的 Code 或 Gemini 的 Task | 选已连接的电脑和刚才的会话。第一次配对通常要在电脑上操作。 |
+| **iPad** | Cursor、ChatGPT 或 Claude 的 iPad 客户端，也可用 Safari | 在侧栏选已有会话。用浏览器时打开电脑生成的安全会话链接。 |
+| **Android 手机或平板** | ChatGPT、Claude、Gemini、GitHub Mobile，或浏览器 | 选已连接的主机、会话或云环境。使用 Cursor 云端时可打开 [网页版](https://cursor.com/agents)。 |
+| **电脑已关机** | Codex Cloud、Cursor Cloud Agents 或已经配置过的云工作机 | 选有 WorkDeck CLI 和数据仓权限的环境，先拉取已推送的记录。关机电脑上未推送的内容暂时不可见。 |
 
-## 2. 通用前置：安装 WorkDeck CLI（1 分钟）
+第一次可以只问「你现在用哪台电脑或云环境？能找到已配置的 WorkDeck 和数据目录吗？只检查，不修改，也别贴出待办正文。」
 
-所有 Agent 接入都依赖同一个本机命令 `workdeck`：
+## 在常用的 App 里接着做
+
+### Cursor · 从电脑转到 iPhone 或 iPad
+
+1. **在电脑上**打开 Cursor 的 **Agents Window**，进入 **Settings → Agents**，开启 **Remote Control**。先在目标项目里开一个本地 Agent。若设置不可见，检查桌面版本、团队策略和云端存储权限。
+2. **在 iPhone 或 iPad 上**登录同一账号。若出现电脑列表，点选目标电脑，在电脑上确认配对。接续已有对话时，也可以在电脑的 Agent 输入框运行 `/remote-control`，再发一条消息，到手机或 iPad 的 **Inbox** 打开该会话。
+3. **在会话中**发上面的待办。远程控制期间，终端、文件和测试仍在所选电脑上运行。让它保持联网、唤醒，项目保持打开。iPad 可把对话和改动并排查看。
+
+只想在云端工作时，从 App 或 [Cursor 网页版](https://cursor.com/agents) 选 **Cloud Agent** 和数据仓库。这里使用云工作机的副本。Android 用户可先用网页云端入口。
+
+[Cursor 手机端说明](https://cursor.com/docs/cloud-agent/mobile) · [iPad 版](https://cursor.com/changelog/ipad) · [本机远程控制](https://cursor.com/changelog/remote-control-local-agents)
+
+### Gemini · 在 Mac 做任务，从手机连接 Mac
+
+1. **在 Mac 上**运行 Gemini，切到 **Task（任务）**，在 **Connected folders（已连接的文件夹）** 添加工作所需的目录。只授予必要范围，保留应用运行。
+2. **在手机上**使用同一 Google 账号，在 **Task → Add Computer（添加电脑）** 选择这台 Mac，按提示在 Mac 上确认。先检查两端是否在同一 Wi-Fi 或已通过蓝牙连接。这条路径适合在电脑附近使用。
+3. **先试读**。能看文件、分享屏幕或接续聊天，仍需另行确认能否调用 WorkDeck。若会话只能浏览文件，让它整理待办文本，别让它手写数据文件。
+
+出门后需要从手机或 iPad 操作电脑上的命令行，可以另用 **Google Antigravity**。在支持该功能的电脑上执行 `agy --remote-control`，或在已有会话输入 `/remote-control`，用自己设备的浏览器打开会话链接。该会话和 Gemini App 的聊天分开。使用 Gemini CLI 的人也可以连接已配置好的远程终端。
+
+[Gemini 桌面端](https://gemini.google/desktop/) · [连接 Mac 的要求](https://support.google.com/gemini/answer/17208717) · [Antigravity 远程会话发布记录](https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md) · [Gemini CLI 命令执行](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/shell.md)
+
+### ChatGPT 与 Codex · 选自己的电脑或 Cloud
+
+- **用自己的电脑**。在 Mac 或 Windows 的 ChatGPT 桌面端打开 **Settings → Connections → Control this Mac / PC**，选择 **Set up** 或 **Add**。用要连接的设备扫码，确认账号和工作区一致。每台设备分别配对。
+- **在手机或 iPad 继续**。打开 ChatGPT 的 **Codex**，部分版本显示 **Remote**。点电脑名称，再选项目和会话。另一台电脑若有 **Control other devices**，也可以从那里连接。
+- **用云端**。在 Codex 选 **Cloud** 和已经装好 WorkDeck、能访问私有数据仓的环境。即使原电脑关机也能记录。切换执行位置后，重新确认数据目录。
+
+[Codex 移动端](https://learn.chatgpt.com/docs/mobile) · [远程连接与配对](https://learn.chatgpt.com/docs/remote-connections) · [OpenAI 移动端说明](https://openai.com/index/work-with-codex-from-anywhere/)
+
+### Claude · 从 Code 标签接续本地或云端会话
+
+在电脑的 Claude Code 会话输入 `/remote-control`，或在项目目录运行 `claude remote-control`。在 iPhone、iPad 或 Android 上打开 Claude，登录相同账号和组织，进入 **Code**，从列表选已有会话，也可扫描终端显示的二维码。命令继续在原电脑运行。
+
+在 **Code** 里新建云端任务时，另选仓库与分支。要在云端记录，先确认那里也能运行 WorkDeck。
+
+[Claude 移动端](https://code.claude.com/docs/en/mobile) · [Remote Control](https://code.claude.com/docs/en/remote-control) · [官方发布记录](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)
+
+### 其他常用入口
+
+- **GitHub Copilot CLI**。电脑会话里输入 `/remote on`，用手机扫码或在 GitHub Mobile 的 **Agent sessions** 选对应会话。平板和另一台电脑也可用同账号打开生成的网页链接。结束时输入 `/remote off`。[官方操作步骤](https://github.com/github/docs/blob/main/content/copilot/how-tos/copilot-cli/use-copilot-cli/steer-remotely.md)
+- **VS Code**。电脑端在 Agents 窗口选 SSH 主机及文件夹。平板浏览器可通过已认证的 Dev Tunnel 或已注册的远程环境打开同一工作目录。[连接方式](https://github.com/microsoft/vscode-docs/blob/main/docs/agents/run/remote-agent-sessions.md)
+- **OpenCode**。在支持配对的版本运行 `opencode pair`，通过一次性链接或二维码连接 App 或浏览器。若服务只在本机监听，使用已有的安全 SSH 转发。[配对说明](https://github.com/anomalyco/opencode/blob/dev/services/site/src/docs/content/cli/web.mdx)
+- **WorkBuddy**。从微信小程序进入，选「本机模式」并确认目标电脑在线。选「云上模式」时要检查云端是否有 WorkDeck 和数据仓权限。微信助理是单独的绑定入口。[小程序与微信助理操作记录](https://github.com/AlephAITech/WorkBuddyGuide)
+- **Grok Bot**。在 iOS 或 Android 的 Grok Bot App 使用与桌面端相同的账号，选已有 Bot。先确认它的云电脑已接入数据仓。[手机端](https://cursor.com/help/grok-bot/mobile) · [云电脑](https://cursor.com/docs/grok-bot/computers)
+- **其他聊天助手与编排器**。机器人需要先绑定可执行命令的主机，才可以用私聊交办。Orca 与 T3 Code 见[编排器接入](./orchestrator-integration.md)。
+
+### 需要直接点桌面客户端时
+
+只记一条待办，通常用 CLI 就够了。要亲自看 WorkDeck.app 里的列表或检查按钮，可以在手机或平板上用 [RustDesk](https://github.com/rustdesk/doc.rustdesk.com/blob/master/v3/src/content/post/zh-cn/rustdesk-remote-control-android-ios.md) 连接获授权的电脑，打开那台电脑的 WorkDeck。让 AI 代为点击时，先确认客户端支持[桌面操作](https://github.com/github/docs/blob/main/content/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/computer-use.md)，按需授权屏幕与输入。结束后断开，不要分享配对码或把本机服务暴露到公网。
+
+## 另一台电脑什么时候能看到
+
+**WorkDeck 1.2 会自动刷新本机数据。它不会在启动或定时刷新时自动拉取 Git 远端。** 例如，用 iPad 连家中 Mac 的 Cursor 记录了一条待办，家中 Mac 上的 WorkDeck 会刷新。同一账号的办公室 Mac 要等家中 Mac 推送后，再拉取这条记录。
+
+| 你想做什么 | 操作 | 会发生什么 |
+| --- | --- | --- |
+| 看当前电脑的最新记录 | 打开 WorkDeck 或点「刷新」 | 重读本地目录。Mac 窗口的轮询在前台约 3 秒一次，后台约 15 秒一次。 |
+| 只收另一台电脑的进展 | 确认分支、上游和本地改动后，执行 `workdeck --dir ~/Github/.workdeck sync pull` | 工作树干净时只做快进拉取，不推送。本例路径请按工作区替换。 |
+| 把本机记录也同步出去 | 检查待推内容，再点 Mac 的「同步工作区」或「立即同步工作区」，网页端点「一键同步」 | 调用 `sync auto`，可能提交多条本地记录，再拉取、推送。没有上游时可能只在本地提交。 |
+
+请让 AI 回报「在哪台机器写入、待办 ID、是否已推送」。要确认另一台已收到，就在那台电脑拉取后查同一个编号。断网时保留原 ID，恢复后继续同步，避免重复新增。
+
+<details>
+<summary>资料与适用范围（2026-12-15）</summary>
+
+以上入口可能随版本、账号、地区和团队策略调整。部分厂商帮助页通过公开文档副本和操作记录交叉核对，未逐台登录实测。登录与配对只使用官方客户端。
+
+- Cursor 的 [iPhone / iPad 文档副本](https://github.com/RanulfoMNeto/docs/blob/5a081cf799a1f220c83ee39f654bb770d6de0bed/sources/raw/cursor/cursor.com/docs/cloud-agent/mobile.md)与[操作记录](https://github.com/the-machine-herald/machineherald.io/blob/44a56cc7d138ce7c56b8ada36a60d691837285b3/src/content/articles/2026-10/07-cursor-adds-remote-control-its-ios-app-can-now-view-and-message-local-agents-running-on-a-paired-computer.md)。
+- Gemini 的 [Mac 任务与连接条件](https://github.com/RealNarcissus/mantel/blob/0b8d577e9401f3fcdf1349b7c72288de82eff792/docs/research/GEMINI_DESKTOP_FEATURE_INVENTORY.md)与[设备操作记录](https://github.com/fdshg693/AI-skills/blob/47eb36ae1f4816417f31b8206e9a1bee74dc0da2/plugins/ai-tools-knowledge/skills/ai-chat-apps/desktop.md)。
+- [ChatGPT 移动端文档副本](https://github.com/RanulfoMNeto/docs/blob/5a081cf799a1f220c83ee39f654bb770d6de0bed/sources/raw/openai/learn.chatgpt.com/docs/mobile.md)与 [Claude 移动端文档副本](https://github.com/ericbuess/claude-code-docs/blob/4f180ffe73256e9ac6a1b4fc5d967b468ef4c28e/docs/mobile.md)。
+- WorkDeck 的[窗口轮询](../macos/DeskWindow.swift)、[本机刷新与同步按钮](../macos/WorkspaceModel.swift)和 [Git 同步实现](../internal/workspace/transfer.go)。
+
+</details>
+
+## 给执行端的操作步骤
+
+以下例子使用 WorkDeck 1.2 和跟踪 `origin/main` 的独立私有数据仓库。仅本机使用可跳过 Git 步骤。先核对路径，数据目录应已有 `workdeck.version`。如需安装，见 [安装指南](../INSTALL_BY_AI.md)。同一台机器上让 App、CLI 和 AI 使用同一个数据目录。
+
+### 1. 核对后拉取
 
 ```bash
-# 方式 A：通过 npm 全局安装（推荐，跨工具 PATH 最稳定）
-npm install -g workdeck
-
-# 方式 B：直接下载 macOS Release（WorkDeck.app 内置 CLI）
-# 验证安装成功与版本
 workdeck version
+workdeck workspace.paths
+D="$HOME/Github/.workdeck"   # 换成已核对的数据目录
+git -C "$D" status --short --branch
+git -C "$D" rev-parse --abbrev-ref '@{u}'
+git -C "$D" rev-parse HEAD
+git -C "$D" ls-remote origin refs/heads/main
 ```
 
-如果你不想手动配任何配置文件，直接把仓库根目录的 [`INSTALL_BY_AI.md`](../INSTALL_BY_AI.md) 发给你正在用的任意 AI 助手，让它替你自动装好。
+工作树干净、分支和上游正确且没有本地未推送提交时，运行 `workdeck --dir "$D" sync pull`。若分叉、目录不匹配或有别人未提交的改动，停下核对。不要对空目录执行初始化来冒充原有数据。
 
----
+### 2. 查重并写入一条
 
-## 3. 各 Agent 详细配置与远程用法
-
-### 3.1 Codex（OpenAI）
-
-**① 接入 WorkDeck**
 ```bash
-codex mcp add workdeck -- workdeck mcp
+workdeck --dir "$D" search "检查导出 PDF 的分页"
 ```
-也可顺手把随包 Skill 安装到当前工作区，让 Codex 自动遵守领取与交付协议：
+
+没有重复且获得授权后才执行下例。把 `cursor` 换成真实入口，标题和内容换成用户原意。保留结构化优先级，便于客户端按字段筛选。
+
 ```bash
-workdeck skills.install --title workspace-worker
+workdeck --dir "$D" todo.add --actor cursor --priority P2 --product demo \
+  --title "[P2][demo] 检查导出 PDF 的分页" --body "核对目录和正文跨页处的排版。"
 ```
 
-**② 开启手机远程操控（Codex Remote Control）**
-1. 在 Mac / Windows 上打开 **ChatGPT 桌面端**，进入 `Settings → Connections → Control this Mac`，开启远程控制并完成验证；
-2. 打开手机 **ChatGPT App**（iOS / Android）扫描桌面端二维码配对；
-3. 出门在外打开手机里的 **Codex / Remote**，选中你的电脑和工作区目录，直接说：
-   - *「往 WorkDeck 记一条 P1 待办：修复支付回调重试，归类到 xxx」*
-   - *「执行 `workdeck poll --actor codex` 领一条任务，建独立 worktree 做完并回写证据」*
+保存返回的 `TODO-…` 编号。随手想法可用 `inbox add`。已有相同待办时回读原编号。不要自行拼文件名、认领任务或标记完成。
 
----
+### 3. 核对范围后同步
 
-### 3.2 Claude Code（Anthropic）
-
-**① 接入 WorkDeck**
 ```bash
-claude mcp add workdeck -- workdeck mcp
+git -C "$D" status --short --untracked-files=all
 ```
 
-**② 开启手机与网页远程操控（Claude Code Remote Control）**
-1. 在你的工作区终端启动 Claude Code 并开启 Remote Control（按界面提示扫码或打开 `claude.ai/code`）；
-2. 你的代码、本地文件系统和刚刚配好的 `workdeck` MCP 服务**全部继续留在你本机**，手机 Claude App 或任意浏览器只是它的遥控窗口；
-3. 你可以直接在手机里发截图、追加要求，让 Claude Code 查 WorkDeck 看板、认领待办（`workdeck todo claim <ID> --actor claude`）或验收交付。
+`sync auto` 会提交多个协议目录里的改动。只有确认都是本次授权的记录、仓库允许直接推送，才继续。若只允许提 PR，按项目规则交付分支和 PR，明确告知尚未合入。
 
----
+```bash
+workdeck --dir "$D" --json sync auto
+git -C "$D" rev-parse HEAD
+git -C "$D" ls-remote origin refs/heads/main
+```
 
-### 3.3 Cursor
+确认 `pushed` 为 `true`，并核对本地与远端提交。若有并发推进，重新获取远端核对原提交和编号。在另一台干净的设备上 `sync pull` 后，用 `workdeck --dir "$D" show TODO-…` 回读真实编号。回复时分别说明「已本地保存」「已同步」「另一台已回读」中哪些已验证。
 
-**① 接入 WorkDeck**
-在项目根目录（或全局 `~/.cursor/mcp.json`）添加：
+断网或没有上游时，保留原编号和本地改动，恢复后继续同步。遇到冲突，先保留双方版本，按编号核对内容，禁止强推。`claim` 只检查当前副本，跨机执行前先指定唯一负责人并同步。详见 [多机验收清单](./cross-device-remote-collab-plan.md)。
+
+## 可选的本机 MCP 接入
+
+已能调用 CLI 的会话可跳过。需要工具发现时，让客户端通过 stdio 启动 `workdeck --dir /absolute/path/.workdeck mcp`。将路径替换为真实绝对路径。Codex 可用 `codex mcp add workdeck -- workdeck --dir /absolute/path/.workdeck mcp`，Claude Code 可用 `claude mcp add workdeck -- workdeck --dir /absolute/path/.workdeck mcp`。
+
+在 Cursor 的 `.cursor/mcp.json` 或支持该配置的 [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md) 的 `~/.gemini/settings.json` 中，将这个条目合并到已有配置，重启客户端并检查只读工具。
 
 ```json
 {
   "mcpServers": {
     "workdeck": {
       "command": "workdeck",
-      "args": ["mcp"]
+      "args": ["--dir", "/absolute/path/.workdeck", "mcp"]
     }
   }
 }
 ```
 
-**② 开启手机远程操控**
-- **连本机电脑（Cursor Remote Control）**：在手机安装 **Cursor iOS App** 并登录同一账号，点选你的电脑并在桌面端 Cursor 确认配对；开启「Keep this computer awake」后，手机就能直接查看并指挥本机 Cursor Agent 读写 WorkDeck。
-- **云端异步跑（Cursor Cloud Agents）**：如果你已把 `.workdeck` 同步到 GitHub 私有仓，也可以直接从 iOS App、`cursor.com/agents` 或 Slack `@Cursor` 发起云端任务并提 PR。
-
----
-
-### 3.4 Gemini App（macOS）与 Gemini CLI
-
-**① Gemini Mac App（Desktop / Task 模式原生支持配置 Skill，推荐用于多仓开发 + UI 实机验收）**
-1. 安装 Gemini for Mac，在 **Connected Folders** 中授权你的工作区根目录（例如 `~/Github`）；
-2. **在 Gemini App 的 Skills 中直接配置 WorkDeck Skill**：把随包的 `workspace-coordinator` / `workspace-worker`（或自定义的 `workdeck-todo`）导入/保存为 Skill；之后在 **Desktop Task 模式**下新建任务或定时任务时，无需再手配 MCP JSON，Gemini 会自动按 Skill 规范调用 `workdeck --dir ~/Github/.workdeck` 读写待办、认领任务（`todo claim`）并核对跨仓台账；
-3. 当任务进入 `verify`（待验收）状态时，可以直接让 Gemini Mac App 开启后台隔离窗口 **Computer Use** 实机点击体验步骤、截图留证并回报问题。
-
-**② Gemini CLI**
-在 `~/.gemini/settings.json` 中加入：
-
-```json
-{
-  "mcpServers": {
-    "workdeck": {
-      "command": "workdeck",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-> 说明：Gemini CLI 目前以本地进程运行为主，没有官方手机端遥控界面；如需手机连本机 Gemini CLI，可配合支持端到端加密的移动终端桥接工具（如 OpenAgents Mobile、Termly 或 Macky）。
-
----
-
-### 3.5 Grok Bot / 飞书·钉钉·IM 机器人
-
-适合**不想切开发工具、平时习惯在手机聊天或群聊里一句话派活**的场景：
-1. 在 Bot 的系统提示词或工作区配置中写明数据目录与 CLI 路径（例如 `/opt/homebrew/bin/workdeck --dir ~/Github/.workdeck`）；
-2. 约定三条基础纪律，避免多个 Bot 撞车：
-   - **记需求**：用 `workdeck todo add --actor <bot名> --title "[P1][产品] 标题" --body "..."`；
-   - **领待办先占位**：开工前先执行 `workdeck todo claim <ID> --actor <bot名>`（若已被其他 Agent 领走会自动拦截提醒）；
-   - **改完同步**：收工时跑一次 `workdeck sync auto`。
-
----
-
-### 3.6 OpenCode / Orca / T3 Code
-
-- **OpenCode**：在 `opencode.json` 中注册 stdio MCP（`command: ["workdeck", "mcp"]`），即可在终端或 WorkDeck 桌面端右侧栏无缝联动。
-- **Orca 与 T3 Code**：配置 `workdeck mcp` 后支持自动领单（Pull 模式），同时在 WorkDeck `v1.1+` 任务详情页点击 **「派发编排」** 即可一键生成隔离 `git worktree` 派工指令（Push 模式）。详细配置见 [`orchestrator-integration.md`](./orchestrator-integration.md)。
-
----
-
-## 4. 多 Agent 协同的 4 条最佳实践
-
-1. **所有 Agent 共享同一个 `.workdeck` 目录，各自用独立的 `--actor` 署名**：例如 `codex`、`claude`、`cursor`、`gemini`、`grok-bot`，全局大盘一眼分清谁干了什么。
-2. **开工前先 `claim` 占位**：Task 用 `workdeck claim`，TODO 用 `workdeck todo claim`（`v1.1+`），防止两个 Agent 同时抢做同一件事。
-3. **本机常开不休眠（或放一台 Mac mini 当常驻宿主机）**：只要宿主机在线，手机端 Codex / Cursor / Claude Code / IM Bot 全天都能零延迟操控本机 WorkDeck，完全省去维护云端服务器的成本。
-4. **多台电脑用 `workdeck sync auto` 对齐**：把 `.workdeck` 绑定到一个私有 GitHub 仓库，换电脑前拉一次、收工推一次，本地手感依然毫秒级。
+如客户端找不到 `workdeck`，把 `command` 换成该电脑上的可执行文件绝对路径。不要为了远程访问把本机 WorkDeck 网页或 MCP 服务直接开放到公网。

@@ -14,7 +14,7 @@
 
 ## 使用与工作流文档（`docs/`）
 
-- [`remote-and-agents-guide.md`](./remote-and-agents-guide.md)：多 Agent 接入与手机远程操控指南（Codex / Claude Code / Cursor / Gemini / Grok Bot / OpenCode / Orca / T3 Code 安装配置与远程用法）。
+- [用 AI 远程记待办](./remote-and-agents-guide.md)按电脑、iPhone、iPad、Android 与云环境列出各工具的连接步骤，说明本机刷新和跨机同步的区别。
 - [`agent-workflow.md`](./agent-workflow.md)：主 Agent 与执行 Agent 的标准协作与验收协议。
 - [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（远程 AI 记入、自动领取、大盘盯盘与闭环验收）。
 - [`orchestrator-integration.md`](./orchestrator-integration.md)：T3 Code、Orca 与 MCP 编排器集成方案（Pull 模式 + v1.1 Push 模式一键派工）。
@@ -25,7 +25,7 @@
 
 - [`github-backed-workspace.md`](./github-backed-workspace.md)：GitHub 驱动工作区、自动同步与多端闭环方案（Phase 1–3 已合入 `develop`）。
 - [`workspace-architecture-and-blueprint.md`](./workspace-architecture-and-blueprint.md)：开源三层解耦架构（引擎层 / 蓝图层 / 工作区数据层）、蓝图分层与双形态分发、Solo/Team/Open 多场景与 `sync init` / `doctor` 完整设计方案。
-- [`cross-device-remote-collab-plan.md`](./cross-device-remote-collab-plan.md)：`.workdeck` 跨设备同步与远程协作（多 Mac / 手机 / 云端 Agent / 协作者）权衡设计与 Phase 0–3 分阶段落地计划。
+- [多机同步验收清单](./cross-device-remote-collab-plan.md)说明同步范围、冲突恢复、协作者权限与本地校验。
 - [`read-first-dashboard-design.md`](./read-first-dashboard-design.md)：只读优先「全局大盘」与新接入动态流设计方案。
 - [`desktop-web-parity.md`](./desktop-web-parity.md)：macOS 桌面端（SwiftUI）与网页端（Web UI）代码统一与混合分层架构方案。
 - [`product-roadmap-v2.md`](./product-roadmap-v2.md)：V2 演进方案——10 秒验收闭环、多 Agent MCP 底座与 UI/架构/性能深度审计（Phase A、Go 分层重构与 Phase B 已合入 `develop`）。

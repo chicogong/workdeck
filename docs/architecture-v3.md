@@ -65,8 +65,9 @@ WorkDeck 是面向「一人多产品 × 多 AI 工具 × 轻量远程协作」�
 ## 5. 多人协作与手机/远程提需求（单向权威架构）
 
 - **`.workdeck` 私有 Git 仓 = 唯一真相源**，不做脆弱的双向同步。
-- **手机（GitHub App）或外部协作者**直接开带模板的 GitHub Issue（无需安装 WorkDeck）→ GitHub Actions 自动落盘进 `.workdeck` 并写入 `reporter`、`source_channel: github-issue`、`issue_url`。
-- WorkDeck 详情页只读拉取 Issue 评论与 PR 状态/预览链接；当你验收勾掉 `done` 时，WorkDeck **单向**往原 Issue 回写进度评论并关闭 Issue。
+- **个人远程记录**按[远程使用指南](./remote-and-agents-guide.md)连接已有工作机或云环境，调用 WorkDeck 客户端。
+- **可选的外部协作**可用模板化 Issue 接受未安装 WorkDeck 的协作者反馈。需单独启用、验证导入工作流，记录来源并评估托管运行器费用。
+- 对启用了外部 Issue 集成的团队，可考虑读取评论与 PR 状态，并在验收后按授权回写进度。
 
 ## 6. 分阶段落地计划
 
@@ -74,4 +75,4 @@ WorkDeck 是面向「一人多产品 × 多 AI 工具 × 轻量远程协作」�
 | :--- | :--- | :--- |
 | **V3.1 协议与通用 ACP 底座** | Go `Record` + CLI + MCP + Server + Swift 补齐可选字段（`kind`、`reporter`、`source_channel`、`reviewer`、`verifier`、`issue_url`、`need_decision`）；`claim` 附带 `upstream` 前置交付摘要；`OpenCodeSession` 泛化为通用 `ACPSession`（支持 OpenCode / Gemini CLI / Claude Code ACP / CodeBuddy ACP + Codex 热切 + 自定义 Bot 名称） | 进行中（`feat/v3-1-protocol-and-acp`） |
 | **V3.2 Workflow 流水线 UI 与 Bot 确认卡** | 顶部 5 段 Workflow 流水线 + 焦点验收/决策区 + 对话流结构化确认卡 + 双节奏提醒（阻塞/决策弹窗、验收静默角标） | 待启动 |
-| **V3.3 远程协作与收口** | `~/Github/.workdeck` 迁私有模板仓；GitHub Issue 模板 + Actions 自动导入 + `done` 单向回写；`⌘K`/`⌘R`、菜单栏常驻与轻量周度复盘 | 待启动 |
+| **V3.3 远程协作与收口** | 验证远程客户端写入与多机回读。外部 Issue 集成单独评估。保留 `⌘K` / `⌘R`、菜单栏常驻与轻量周度复盘 | 待启动 |

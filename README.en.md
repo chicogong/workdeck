@@ -19,7 +19,7 @@ Give an idea to an agent today. When you come back to your Mac, see who took it,
 Hand [`INSTALL_BY_AI.md`](INSTALL_BY_AI.md) to **Cursor, Claude Code, Codex, Gemini, or OpenCode** and ask it to install and configure WorkDeck for you.
 
 - 1-page quick guide: [`docs/guide.md`](docs/guide.md)
-- Multi-Agent setup & mobile remote control (Codex / Claude Code / Cursor / Gemini / Grok Bot / OpenCode): [`docs/remote-and-agents-guide.md`](docs/remote-and-agents-guide.md)
+- [Remote capture from a phone, tablet, computer, or cloud session](docs/remote-and-agents-guide.md) (in Chinese)
 - Orchestrator integration (T3 Code / Orca / MCP): [`docs/orchestrator-integration.md`](docs/orchestrator-integration.md)
 - AI-native extensibility & contribution guide: [`docs/extension-architecture.md`](docs/extension-architecture.md) · [`CONTRIBUTING_FOR_AI.md`](CONTRIBUTING_FOR_AI.md)
 
@@ -111,7 +111,9 @@ See [`docs/recurring-schedules-rfc.md`](docs/recurring-schedules-rfc.md) for the
 
 Use `workdeck export --path backup.zip`, initialize a new empty store, then run `workdeck --dir /path/to/new-store import --path backup.zip`. The archive contains protocol records. Product code, referenced files and Git history stay in their own locations. Active tasks are restored as blocked so ownership can be checked.
 
-For a **Local-First + GitHub-Backed** setup, start from the public **[workdeck-workspace-template](https://github.com/chicogong/workdeck-workspace-template)** repository (**Use this template** → create a private repo). It ships with `AGENTS.md`, CI schema validation (`validate.yml`), and mobile GitHub Issue capture (`issue-to-workdeck.yml`) so cloud agents (ChatGPT, Claude, Copilot) and local tools share one Git-backed store. Use `workdeck sync status|pull|push` for explicit handoff, or `workdeck sync auto` to stage protocol records, auto-commit, rebase-pull (with automatic abort on conflict), and push. Local MCP clients can connect directly via `workdeck mcp` (`stdio` by default, or optional `--http 127.0.0.1:8787 --token ...`). See [docs/github-backed-workspace.md](docs/github-backed-workspace.md) for the full architecture.
+To capture a TODO remotely, connect to an agent session on an awake computer or select a cloud environment with the WorkDeck CLI and an authorized copy of your data. Try asking it to “Check for duplicates, add one P2 TODO to review the PDF export, sync just that entry, and return the ID and remote commit. Do not start the task.” If the agent can only view a screen or read the repository, it can prepare a draft.
+
+WorkDeck 1.2 refreshes local files automatically. Starting the app or refreshing the list does not pull updates from Git. For multiple machines, keep the data directory in a private Git repository. Review any workflows included with the optional [workspace template](https://github.com/chicogong/workdeck-workspace-template). Everyday capture works without Issues or GitHub Actions. Check `workdeck workspace.paths` and the upstream branch. Run `workdeck sync pull` on a clean checkout. Review all changes before `workdeck --json sync auto`, which can commit multiple records. Verify `pushed` and the remote commit, then pull on the other machine and look up the ID. A checkout without an upstream may only commit locally.
 
 ## Build and verify
 
