@@ -20,7 +20,7 @@
 
 > 帮我按照 WorkDeck 仓库里的 `INSTALL_BY_AI.md` 在本机安装并配置 WorkDeck：全程由你执行，先用大白话问我是仅本机使用还是多端/团队共享、是否放入演示示例数据，然后建好工作区并打开界面。
 
-第一次使用先看[一页指南](docs/guide.md)。想让 AI 远程记待办，见[手机、电脑和云端操作指南](docs/remote-and-agents-guide.md)，含 Cursor、Gemini、Codex、Claude Code 和 Copilot 的使用方法。
+第一次使用先看[一页指南](docs/guide.md)。想让 AI 远程记待办，见[手机、iPad、电脑和云端操作指南](docs/remote-and-agents-guide.md)，含 Cursor、Gemini、Codex、Claude Code 和 Copilot 的使用方法。
 
 编排器对接见[集成文档](docs/orchestrator-integration.md)。自定义扩展与协作贡献见[扩展架构](docs/extension-architecture.md)和[贡献指南](CONTRIBUTING_FOR_AI.md)。
 
@@ -146,7 +146,7 @@ workdeck --dir /path/to/new-workspace import --path workdeck-backup.zip
 
 电脑在线时可连接原有 AI 会话，电脑关机时可选已配置 WorkDeck 的云环境。让 AI 用 CLI 查重、写入并返回编号。跨设备共享时，把数据目录单独放入私有 Git 仓库，或从 [workdeck-workspace-template](https://github.com/chicogong/workdeck-workspace-template) 创建私有副本。检查模板自带的工作流，日常记待办和同步无需 Issue 或 GitHub Actions。
 
-确认数据分支和上游正确后，在干净的工作区运行 `workdeck sync pull`。核对本次改动后用 `workdeck sync auto` 自动提交并推送，再从另一端拉取并按 ID 回读。没有上游时可能只完成本地提交。详见[多机同步验收清单](docs/cross-device-remote-collab-plan.md)和[本地 MCP 与 GitHub 模板设计](docs/github-backed-workspace.md)。
+WorkDeck 1.2 自动刷新本机数据。启动或点刷新不会从远端拉取。确认数据分支和上游正确后，在干净的工作区运行 `workdeck sync pull`。核对本次改动后用 `workdeck sync auto` 自动提交并推送，再从另一端拉取并按 ID 回读。没有上游时可能只完成本地提交。详见[多机同步验收清单](docs/cross-device-remote-collab-plan.md)和[本地 MCP 与 GitHub 模板设计](docs/github-backed-workspace.md)。
 
 ## 验证
 

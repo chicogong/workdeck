@@ -132,7 +132,7 @@ catalog-index.json
 
 1. **增强 `workdeck sync`（`transfer.go`）**：
    - 保留现有严格的 `sync status` / `sync pull`（`--ff-only`）/ `sync push`。
-   - 新增 `workdeck sync auto`：仅暂存 `inbox/ todos/ tasks/ catalog/` → 按变更摘要自动提交（如 `sync: +2 todo, 1 updated`）→ 执行 `git pull --rebase --autostash` → `git push`；遇到 rebase 冲突时自动 `git rebase --abort` 并返回清晰提示，绝不留下半截冲突状态。
+   - WorkDeck 1.2 的 `sync auto` 会暂存多个协议目录及符合条件的附件，生成本地提交，有上游时执行 `git pull --rebase --autostash` 和推送。详见[实际同步范围](./cross-device-remote-collab-plan.md)。
 2. **桌面端同步状态与 `TODO-*` 标签（`ui/workspace.js`）**：
    - 在托盘顶部或设置区提供同步状态指示与一键触发 `sync auto`。
    - 在 `todoRow` 与想法列表中渲染原生 `priority`、`product` 和 `history[0].actor` 徽章，让来自本地 MCP 与 GitHub 层的记录一眼可辨。
@@ -167,14 +167,14 @@ catalog-index.json
 1. **跨仓库定位（文档归属子仓而非 `.workdeck` 仓）**：从 TODO 的 `doc` 字段跳到资料库拉取 PR 评论时，必须按文档所在的**子 Git 仓库**解析 remote 与当前分支关联的 PR（而非查询 `.workdeck` 仓库）；若当前分支尚未创建 PR，阅读器应平滑降级为纯阅读模式，并提供可选的「创建 Draft PR」入口。
 2. **完整覆盖两类 PR 评论并处理行号漂移**：RFC 评审意见既包含行内评论（PR Review Comments），也包含 PR 主评论区（Issue Comments）的整体结论；阅读器需同时拉取两类评论，并对文档修改后变为 `outdated` 的行内批注显式标注状态，避免遗漏上下文。
 3. **Actions 写入防刷与防命令注入**：`issue-to-workdeck.yml` 必须校验 `github.event.issue.author_association` 仅允许 `OWNER` / `COLLABORATOR` 触发；解析 Issue 标题与正文时严禁直接拼接进 Shell 命令，必须通过环境变量或 `--file` 传给 `workdeck` CLI，且在 push 前自跑一次 `workdeck brief` 校验。
-4. **协议向前兼容与同步节流**：YAML/JSON 解码必须保持「忽略未知字段（宽进严出）」，禁止启用严格未知字段拒绝，确保多台 Mac 存在版本差（如新版写入 `doc` 字段）时旧版仍可正常拉取；`workdeck sync auto` 应采用「启动拉取 + 30–60 秒防抖合并提交 + 手动一键同步」，避免高频写入产生大量碎 commit。
+4. **不同版本与同步时机**。新增字段需保持旧版可读。WorkDeck 1.2 启动和定时刷新时读取本地记录，跨设备接手前请显式拉取。
 5. **公开模板仓脱敏与 CI 二进制获取**：公开的 `workdeck-workspace-template` 严禁包含任何个人路径（如私有的 `catalog.json`）；`validate.yml` 与 `issue-to-workdeck.yml` 应通过全局安装 `workdeck@dev`（正式版发布后切 `latest`）或固定版本 Release 二进制运行校验，避免每次 CI 重新编译 Go。
 
-## 9. 架构评审决议（2026-12-08，远程记录路径于 2026-12-14 更新）
+## 9. 架构评审决议（2026-12-08，远程记录与同步行为于 2026-12-15 核对）
 
 | 决策项 | 拍板方案 | 核心理由 |
 | :--- | :--- | :--- |
 | **1. 个人工作区接入方式** | **先建公开模板仓 + 隔离测试私有仓试跑**，验证无误后再接管 `~/Github/.workdeck` | 保护正在日常使用的真实待办目录，不拿主工作区当首个同步与 Actions 门禁的试验田；跑通后迁移成本极低。 |
 | **2. 个人远程记录** | **直接使用现有 WorkDeck 客户端** | 手机、浏览器、桌面等入口共享 CLI 操作办法。外部 Issue 导入单独评估。 |
-| **3. `workdeck sync auto` 节奏** | **半自动（启动自动 pull + 显式一键 sync auto）** | 对齐 `DESIGN.md` 不打扰原则，避免后台静默把草稿或误操作推上远端，同时把多步 Git 压成一键操作。 |
+| **3. 同步时机** | **本机自动刷新，跨机显式同步** | 只接收已推送的记录用 `sync pull`。检查待提交内容后再用 `sync auto` 双向同步。 |
 | **4. Phase 2 实施先后顺序** | **先做模板仓与 `workdeck sync auto`，再做 `doc` 跳转与 Draft PR 评论同步** | 底层先于上层：先补齐 ChatGPT / 云端 Agent / 多机同步这条最缺的链路，底座跑稳后再叠加 RFC PR 评论与文档跳转体验。 |

@@ -19,7 +19,7 @@ Give an idea to an agent today. When you come back to your Mac, see who took it,
 Hand [`INSTALL_BY_AI.md`](INSTALL_BY_AI.md) to **Cursor, Claude Code, Codex, Gemini, or OpenCode** and ask it to install and configure WorkDeck for you.
 
 - 1-page quick guide: [`docs/guide.md`](docs/guide.md)
-- [Remote capture from a phone, computer, or cloud session](docs/remote-and-agents-guide.md) (in Chinese)
+- [Remote capture from a phone, tablet, computer, or cloud session](docs/remote-and-agents-guide.md) (in Chinese)
 - Orchestrator integration (T3 Code / Orca / MCP): [`docs/orchestrator-integration.md`](docs/orchestrator-integration.md)
 - AI-native extensibility & contribution guide: [`docs/extension-architecture.md`](docs/extension-architecture.md) · [`CONTRIBUTING_FOR_AI.md`](CONTRIBUTING_FOR_AI.md)
 
@@ -113,7 +113,7 @@ Use `workdeck export --path backup.zip`, initialize a new empty store, then run 
 
 To capture a TODO remotely, connect to an agent session on an awake computer or select a cloud environment with the WorkDeck CLI and an authorized copy of your data. Try asking it to “Check for duplicates, add one P2 TODO to review the PDF export, sync just that entry, and return the ID and remote commit. Do not start the task.” If the agent can only view a screen or read the repository, it can prepare a draft.
 
-For multiple machines, keep the data directory in a private Git repository. Review any workflows included with the optional [workspace template](https://github.com/chicogong/workdeck-workspace-template). Everyday capture works without Issues or GitHub Actions. Check `workdeck workspace.paths` and the upstream branch. Run `workdeck sync pull` on a clean checkout. Review all changes before `workdeck --json sync auto`, which can commit multiple records. Verify `pushed` and the remote commit, then pull on the other machine and look up the ID. A checkout without an upstream may only commit locally.
+WorkDeck 1.2 refreshes local files automatically. Starting the app or refreshing the list does not pull updates from Git. For multiple machines, keep the data directory in a private Git repository. Review any workflows included with the optional [workspace template](https://github.com/chicogong/workdeck-workspace-template). Everyday capture works without Issues or GitHub Actions. Check `workdeck workspace.paths` and the upstream branch. Run `workdeck sync pull` on a clean checkout. Review all changes before `workdeck --json sync auto`, which can commit multiple records. Verify `pushed` and the remote commit, then pull on the other machine and look up the ID. A checkout without an upstream may only commit locally.
 
 ## Build and verify
 

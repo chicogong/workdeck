@@ -14,7 +14,7 @@
 
 ## 使用与工作流文档（`docs/`）
 
-- [用 AI 远程记待办](./remote-and-agents-guide.md)覆盖电脑、手机与云环境，含可复制的话术、各工具官方参考和 CLI / MCP 配置。
+- [用 AI 远程记待办](./remote-and-agents-guide.md)按电脑、iPhone、iPad、Android 与云环境列出各工具的连接步骤，说明本机刷新和跨机同步的区别。
 - [`agent-workflow.md`](./agent-workflow.md)：主 Agent 与执行 Agent 的标准协作与验收协议。
 - [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（远程 AI 记入、自动领取、大盘盯盘与闭环验收）。
 - [`orchestrator-integration.md`](./orchestrator-integration.md)：T3 Code、Orca 与 MCP 编排器集成方案（Pull 模式 + v1.1 Push 模式一键派工）。
