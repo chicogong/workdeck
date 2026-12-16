@@ -829,6 +829,19 @@ struct WorkspaceSettings: View {
               .help("复制指令给 AI，自动完成仓库绑定与首次推送")
           }
         }
+        Toggle(model.L("自动拉取远端更新（Auto Pull）", "Auto-pull remote updates"), isOn: $model.autoPullEnabled)
+          .padding(.top, 6)
+        Text(model.L(
+          "默认关闭。开启后在启动、切回前台及定时检查远端；仅在工作区干净且可快进（ff-only）时自动拉取，绝不自动提交或推送。",
+          "Off by default. Checks remote on launch, foreground, and periodically; pulls only when clean and fast-forwardable, never auto-commits or pushes."
+        ))
+        .font(.caption)
+        .foregroundStyle(Color.secondary)
+        if !model.autoPullNotice.isEmpty {
+          Label(model.autoPullNotice, systemImage: "exclamationmark.triangle.fill")
+            .font(.caption)
+            .foregroundStyle(.orange)
+        }
       }
       .padding(.top, 4)
       Divider()
