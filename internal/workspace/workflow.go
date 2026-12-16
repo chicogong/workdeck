@@ -776,6 +776,9 @@ func (s *Store) run(in Input) (any, error) {
 	if !isRecordAction(in.Action) {
 		return nil, fmt.Errorf("未知操作 %q", in.Action)
 	}
+	if in.Action == "supersede" && strings.TrimSpace(in.ID) == "" {
+		return nil, errors.New("请提供要被替代的旧任务编号")
+	}
 	r, ok := s.Records[in.ID]
 	if !ok && in.Action == "show" && strings.HasPrefix(in.ID, "TODO-") {
 		r, ok = s.findArchivedTodo(in.ID)
@@ -1372,6 +1375,9 @@ func (s *Store) run(in Input) (any, error) {
 		rep, repOK := s.Records[byID]
 		if !repOK || folder(rep.ID) != "tasks" {
 			return nil, fmt.Errorf("找不到替代任务 %s", byID)
+		}
+		if rep.State == "done" {
+			return nil, fmt.Errorf("替代任务 %s 已完结，请选择仍在推进中的任务", rep.ID)
 		}
 		r.State = "done"
 		r.Owner = ""
