@@ -86,19 +86,7 @@ func Run(args []string) error {
 		fmt.Println(usage)
 		return nil
 	}
-	if args[0] == "version" || args[0] == "--version" {
-		if len(args) == 1 {
-			fmt.Print(workdeck.Version)
-			return nil
-		}
-		if len(args) == 2 && args[1] == "--json" {
-			enc := json.NewEncoder(os.Stdout)
-			enc.SetIndent("", "  ")
-			return enc.Encode(map[string]string{"version": strings.TrimSpace(workdeck.Version)})
-		}
-		return fmt.Errorf("version 命令不支持参数 %s", strings.Join(args[1:], " "))
-	}
-	if args[0] == "help" || hasHelpFlag(args) {
+	if hasHelpFlag(args) {
 		fmt.Println(helpTextForArgs(args))
 		return nil
 	}
@@ -108,7 +96,7 @@ func Run(args []string) error {
 	var pos []string
 	var file, mcpHTTP string
 	mcpToken := os.Getenv("WORKDECK_MCP_TOKEN")
-	var parent, openBrowser, explicitJSON, idOnly bool
+	var parent, openBrowser, explicitJSON, idOnly, showVersion bool
 	for i := 0; i < len(args); i++ {
 		k := args[i]
 		if !strings.HasPrefix(k, "--") {
@@ -116,6 +104,9 @@ func Run(args []string) error {
 			continue
 		}
 		switch k {
+		case "--version":
+			showVersion = true
+			continue
 		case "--review", "--no-review":
 			in.ReviewSet = true
 			in.Review = k == "--review"
@@ -275,6 +266,26 @@ func Run(args []string) error {
 		default:
 			return fmt.Errorf("未知参数 %s", k)
 		}
+	}
+	if showVersion || (len(pos) > 0 && pos[0] == "version") {
+		extra := pos
+		if len(extra) > 0 && extra[0] == "version" {
+			extra = extra[1:]
+		}
+		if len(extra) > 0 {
+			return fmt.Errorf("version 命令不支持参数 %s", strings.Join(extra, " "))
+		}
+		if explicitJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(map[string]string{"version": strings.TrimSpace(workdeck.Version)})
+		}
+		fmt.Print(workdeck.Version)
+		return nil
+	}
+	if len(pos) > 0 && pos[0] == "help" {
+		fmt.Println(helpTextForArgs(args))
+		return nil
 	}
 	if len(pos) == 0 {
 		return errors.New(usage)
@@ -500,10 +511,33 @@ func hasHelpFlag(args []string) bool {
 	return false
 }
 
+func isBoolFlag(k string) bool {
+	switch k {
+	case "--review", "--no-review",
+		"--need-decision", "--no-need-decision",
+		"--idle", "--due", "--dry-run", "--include-archived",
+		"--ready", "--auto-ready", "--no-auto-ready",
+		"--parent", "--open", "--json", "--id-only",
+		"--help", "-h", "--version":
+		return true
+	}
+	return false
+}
+
 func helpTextForArgs(args []string) string {
 	var topic string
-	for _, a := range args {
-		if a == "help" || strings.HasPrefix(a, "-") {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "help" || a == "--help" || a == "-h" {
+			continue
+		}
+		if strings.HasPrefix(a, "--") {
+			if !isBoolFlag(a) && i+1 < len(args) {
+				i++
+			}
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
 			continue
 		}
 		topic = strings.ToLower(strings.TrimSpace(a))

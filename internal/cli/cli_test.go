@@ -359,3 +359,58 @@ func TestRunValidationHelpVersionAndSupersede(t *testing.T) {
 		}
 	}
 }
+
+func TestRunGlobalFlagsBeforeVersionHelpAndSupersedeGuards(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	// 1. Global flags before version / --version / help / --help
+	if vOut, err := captureStdout(t, func() error { return Run([]string{"--dir", dir, "version"}) }); err != nil || strings.TrimSpace(vOut) == "" {
+		t.Fatalf("--dir version = %q, err=%v", vOut, err)
+	}
+	if vOut, err := captureStdout(t, func() error { return Run([]string{"--json", "version"}) }); err != nil || !strings.Contains(vOut, `"version"`) {
+		t.Fatalf("--json version = %q, err=%v", vOut, err)
+	}
+	if vOut, err := captureStdout(t, func() error { return Run([]string{"--dir", dir, "--json", "version"}) }); err != nil || !strings.Contains(vOut, `"version"`) {
+		t.Fatalf("--dir --json version = %q, err=%v", vOut, err)
+	}
+	if hOut, err := captureStdout(t, func() error { return Run([]string{"--dir", dir, "help"}) }); err != nil || !strings.Contains(hOut, "WorkDeck") {
+		t.Fatalf("--dir help = %q, err=%v", hOut, err)
+	}
+	if hOut, err := captureStdout(t, func() error { return Run([]string{"--dir", dir, "suggestion", "--help"}) }); err != nil || !strings.Contains(hOut, "WorkDeck · suggestion 用法") {
+		t.Fatalf("--dir suggestion --help = %q, err=%v", hOut, err)
+	}
+	if hOut, err := captureStdout(t, func() error { return Run([]string{"--dir", dir, "help", "suggestion"}) }); err != nil || !strings.Contains(hOut, "WorkDeck · suggestion 用法") {
+		t.Fatalf("--dir help suggestion = %q, err=%v", hOut, err)
+	}
+
+	// 2. task supersede without old task ID gives clear guidance
+	if err := Run([]string{"--dir", dir, "task", "supersede", "--by", "TASK-0000000000000001", "--actor", "gemini"}); err == nil || !strings.Contains(err.Error(), "旧任务编号") {
+		t.Fatalf("expected clear missing old task ID error, got %v", err)
+	}
+
+	// 3. task supersede must reject a replacement task that is already done (prevents mutual supersede)
+	aOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "task", "add", "--title", "任务A", "--body", "A", "--criterion", "完成", "--ready", "--id-only", "--actor", "gemini"})
+	})
+	if err != nil {
+		t.Fatalf("add task A failed: %v", err)
+	}
+	bOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "task", "add", "--title", "任务B", "--body", "B", "--criterion", "完成", "--ready", "--id-only", "--actor", "gemini"})
+	})
+	if err != nil {
+		t.Fatalf("add task B failed: %v", err)
+	}
+	aID, bID := strings.TrimSpace(aOut), strings.TrimSpace(bOut)
+	if err := Run([]string{"--dir", dir, "task", "supersede", aID, "--by", bID, "--actor", "gemini"}); err != nil {
+		t.Fatalf("supersede A by B failed: %v", err)
+	}
+	if err := Run([]string{"--dir", dir, "task", "supersede", bID, "--by", aID, "--actor", "gemini"}); err == nil || !strings.Contains(err.Error(), "已完结") {
+		t.Fatalf("expected error superseding B by done task A, got %v", err)
+	}
+}
