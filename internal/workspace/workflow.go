@@ -91,6 +91,7 @@ type Input struct {
 	OlderThan       string `json:"older_than,omitempty"`
 	Quarter         string `json:"quarter,omitempty"`
 	IncludeArchived bool   `json:"include_archived,omitempty"`
+	SupersededBy    string `json:"superseded_by,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
@@ -502,8 +503,31 @@ func (s *Store) run(in Input) (any, error) {
 	case "brief":
 		return s.brief(), nil
 	case "list", "inbox.list", "todo.list", "search":
+		if in.Action == "search" && strings.TrimSpace(in.Query) == "" {
+			return nil, errors.New("请提供搜索关键词")
+		}
+		if in.Priority != "" && !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, strings.ToUpper(strings.TrimSpace(in.Priority))) {
+			return nil, errors.New("优先级须为 P0–P4")
+		}
+		if in.State != "" {
+			var allowed []string
+			switch in.Action {
+			case "todo.list":
+				allowed = []string{"todo", "completed", "canceled"}
+			case "inbox.list":
+				allowed = []string{"inbox", "organized"}
+			case "list":
+				allowed = []string{"backlog", "ready", "doing", "review", "verify", "done", "blocked"}
+			}
+			if len(allowed) > 0 && !slices.Contains(allowed, in.State) {
+				return nil, fmt.Errorf("状态 %q 无效，可选值：%s", in.State, strings.Join(allowed, " / "))
+			}
+		}
 		kindFilter := strings.ToLower(strings.TrimSpace(in.Kind))
-		sugStateFilter := strings.ToLower(strings.TrimSpace(in.SuggestionState))
+		sugStateFilter, err := cleanSuggestionState(in.SuggestionState)
+		if err != nil {
+			return nil, err
+		}
 		harnessFilter := strings.TrimSpace(in.SuggestedHarness)
 		modelFilter := strings.TrimSpace(in.SuggestedModel)
 		botFilter := strings.TrimSpace(in.SuggestedBot)
@@ -612,7 +636,13 @@ func (s *Store) run(in Input) (any, error) {
 	case "inbox.add", "todo.add":
 		body := strings.TrimSpace(in.Body)
 		if body == "" {
-			return nil, errors.New("请输入原始想法")
+			if in.Action == "todo.add" {
+				return nil, errors.New("请输入待办内容（--body）")
+			}
+			if strings.EqualFold(strings.TrimSpace(in.Kind), "suggestion") {
+				return nil, errors.New("请输入建议内容（--body）")
+			}
+			return nil, errors.New("请输入原始想法（--body）")
 		}
 		title := singleLine(in.Title)
 		if title == "" {
@@ -743,6 +773,9 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		return r, s.save(r)
 	}
+	if !isRecordAction(in.Action) {
+		return nil, fmt.Errorf("未知操作 %q", in.Action)
+	}
 	r, ok := s.Records[in.ID]
 	if !ok && in.Action == "show" && strings.HasPrefix(in.ID, "TODO-") {
 		r, ok = s.findArchivedTodo(in.ID)
@@ -863,8 +896,11 @@ func (s *Store) run(in Input) (any, error) {
 			r.log(who(in.Actor), "todo.update", in.Note)
 			return r, s.save(r)
 		}
-		if in.Action != "todo.set" || !slices.Contains([]string{"completed", "todo", "canceled"}, in.State) {
-			return nil, errors.New("待办需要有效目标状态")
+		if in.Action != "todo.set" {
+			return nil, fmt.Errorf("待办（TODO）不支持 %s 操作，请使用 todo set / todo claim / todo release / todo update / todo append", in.Action)
+		}
+		if !slices.Contains([]string{"completed", "todo", "canceled"}, in.State) {
+			return nil, errors.New("待办需要有效目标状态（completed / todo / canceled）")
 		}
 		if r.State == in.State && in.Note == "" {
 			return r, nil
@@ -1322,6 +1358,49 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		r.State = "ready"
 		r.Owner = ""
+	case "supersede":
+		if e = need("backlog", "ready", "doing", "blocked", "review", "verify"); e != nil {
+			return nil, e
+		}
+		byID := strings.TrimSpace(in.SupersededBy)
+		if byID == "" || !strings.HasPrefix(byID, "TASK-") || !idPattern.MatchString(byID) {
+			return nil, errors.New("替代任务须通过 --by 指定有效的 TASK 编号")
+		}
+		if byID == r.ID {
+			return nil, errors.New("任务不能由自身替代")
+		}
+		rep, repOK := s.Records[byID]
+		if !repOK || folder(rep.ID) != "tasks" {
+			return nil, fmt.Errorf("找不到替代任务 %s", byID)
+		}
+		r.State = "done"
+		r.Owner = ""
+		r.NeedDecision = false
+		r.SupersededBy = rep.ID
+		if r.NeedsPlan {
+			r.Approved = true
+		}
+		for i := range r.Checks {
+			r.Checks[i].Done = true
+		}
+		report := "已由 " + rep.ID + " 替代"
+		if in.Note != "" {
+			report += "：" + in.Note
+		}
+		r.Report = report
+		r.ReportBy = in.Actor
+		r.DeliveryRevision = r.Revision + 1
+		r.Evidence = fmt.Sprintf("替代任务：%s（%s，当前状态：%s）", rep.ID, rep.Title, rep.State)
+		r.Steps = "查看替代任务：workdeck show " + rep.ID
+		logNote := rep.ID
+		if in.Note != "" {
+			logNote = rep.ID + " · " + in.Note
+		}
+		r.log(in.Actor, "supersede", logNote)
+		if sched, ok := s.onInstanceClosed(r, time.Now(), in.Actor); ok {
+			return r, s.save(r, sched)
+		}
+		return r, s.save(r)
 	case "progress":
 		if e = owned(); e != nil {
 			return nil, e
@@ -1507,6 +1586,18 @@ func catalogStamp(dir string) string {
 		return ""
 	}
 	return fmt.Sprintf("%d:%d", st.ModTime().UnixNano(), st.Size())
+}
+
+func isRecordAction(action string) bool {
+	switch action {
+	case "show",
+		"todo.move", "todo.claim", "todo.release", "todo.append", "todo.update", "todo.set",
+		"schedule.set", "schedule.pause", "schedule.resume", "schedule.archive", "schedule.update", "schedule.run",
+		"inbox.todo", "inbox.adopt", "inbox.decline", "inbox.update", "inbox.append", "inbox.prompt", "inbox.preview", "inbox.apply",
+		"update", "ready", "claim", "reclaim", "supersede", "progress", "release", "block", "plan", "approve", "check", "report", "accept", "reopen", "delegate":
+		return true
+	}
+	return false
 }
 
 func (s *Store) brief() map[string]any {

@@ -1,10 +1,34 @@
 package workspace
 
-import workdeck "workdeck.local/workdeck"
+import (
+	"strings"
+
+	workdeck "workdeck.local/workdeck"
+)
+
+func normalizeInputAction(in Input) Input {
+	action := strings.TrimSpace(in.Action)
+	switch {
+	case strings.HasPrefix(action, "suggestion."):
+		sub := strings.TrimPrefix(action, "suggestion.")
+		in.Action = "inbox." + sub
+		if (sub == "list" || sub == "add") && in.Kind == "" {
+			in.Kind = "suggestion"
+		}
+	case strings.HasPrefix(action, "idea."):
+		in.Action = "inbox." + strings.TrimPrefix(action, "idea.")
+	case action == "verify" || action == "task.verify":
+		in.Action = "delegate"
+	case strings.HasPrefix(action, "task."):
+		in.Action = strings.TrimPrefix(action, "task.")
+	}
+	return in
+}
 
 // Dispatch routes a workspace action to its handler without depending on CLI,
 // HTTP server, or MCP transport packages.
 func Dispatch(dir, root string, in Input) (any, error) {
+	in = normalizeInputAction(in)
 	l := Location{Root: root, Data: dir}
 	switch in.Action {
 	case "sync":

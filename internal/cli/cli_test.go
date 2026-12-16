@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"workdeck.local/workdeck/internal/workspace"
 )
 
 func TestRunVersionAndHelp(t *testing.T) {
@@ -237,7 +239,7 @@ func TestRunDocAbsolutePathNormalization(t *testing.T) {
 		t.Fatalf("expected normalized catalog-relative doc, got:\n%s", string(raw1))
 	}
 
-	// 2. Absolute path inside .workdeck data dir normalizes to data-dir-relative path.
+	// 2. Absolute path inside <root>/.workdeck normalizes relative to workspace root so doc reads resolve correctly.
 	dataDoc := filepath.Join(dir, "docs", "spec.md")
 	out2, err := captureStdout(t, func() error {
 		return Run([]string{"--catalog-root", root, "--dir", dir, "todo", "add", "--body", "数据目录内绝对路径", "--doc", dataDoc, "--id-only"})
@@ -249,13 +251,111 @@ func TestRunDocAbsolutePathNormalization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read todo2 failed: %v", err)
 	}
-	if !strings.Contains(string(raw2), "doc: docs/spec.md") {
-		t.Fatalf("expected normalized data-dir-relative doc, got:\n%s", string(raw2))
+	if !strings.Contains(string(raw2), "doc: .workdeck/docs/spec.md") {
+		t.Fatalf("expected normalized workspace-root-relative doc, got:\n%s", string(raw2))
 	}
 
 	// 3. Absolute path outside both catalog root and data dir must still be rejected.
 	outside := filepath.Join(t.TempDir(), "outside.md")
 	if err := Run([]string{"--catalog-root", root, "--dir", dir, "todo", "add", "--body", "越界路径", "--doc", outside}); err == nil || !strings.Contains(err.Error(), "工作区内的相对路径") {
 		t.Fatalf("expected outside abs path to be rejected, got %v", err)
+	}
+}
+
+func TestRunValidationHelpVersionAndSupersede(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	// version --json
+	vOut, err := captureStdout(t, func() error { return Run([]string{"version", "--json"}) })
+	if err != nil || !strings.Contains(vOut, `"version"`) {
+		t.Fatalf("version --json = %q, err=%v", vOut, err)
+	}
+
+	// subcommand --help and help <subcommand>
+	hOut, err := captureStdout(t, func() error { return Run([]string{"suggestion", "--help"}) })
+	if err != nil || !strings.Contains(hOut, "workdeck suggestion") {
+		t.Fatalf("suggestion --help = %q, err=%v", hOut, err)
+	}
+	hOut2, err := captureStdout(t, func() error { return Run([]string{"help", "suggestion"}) })
+	if err != nil || !strings.Contains(hOut2, "workdeck suggestion") {
+		t.Fatalf("help suggestion = %q, err=%v", hOut2, err)
+	}
+
+	// unknown command must report 未知操作 instead of 找不到记录
+	if err := Run([]string{"--dir", dir, "boguscmd"}); err == nil || !strings.Contains(err.Error(), "未知操作") {
+		t.Fatalf("expected 未知操作 for boguscmd, got %v", err)
+	}
+
+	// empty --body messages are tailored per command
+	if err := Run([]string{"--dir", dir, "todo", "add"}); err == nil || !strings.Contains(err.Error(), "待办内容") {
+		t.Fatalf("expected 待办内容 error, got %v", err)
+	}
+	if err := Run([]string{"--dir", dir, "suggestion", "add"}); err == nil || !strings.Contains(err.Error(), "建议内容") {
+		t.Fatalf("expected 建议内容 error, got %v", err)
+	}
+
+	// invalid enum filter fails fast
+	if err := Run([]string{"--dir", dir, "todo", "list", "--state", "nope"}); err == nil || !strings.Contains(err.Error(), "无效") {
+		t.Fatalf("expected invalid state error, got %v", err)
+	}
+
+	// search without query fails fast
+	if err := Run([]string{"--dir", dir, "search"}); err == nil || !strings.Contains(err.Error(), "搜索关键词") {
+		t.Fatalf("expected missing query error, got %v", err)
+	}
+
+	// ready on TODO gives a clear guidance error
+	todoOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "todo", "add", "--body", "测试待办", "--id-only"})
+	})
+	if err != nil {
+		t.Fatalf("todo add failed: %v", err)
+	}
+	if err := Run([]string{"--dir", dir, "ready", strings.TrimSpace(todoOut), "--actor", "gemini"}); err == nil || !strings.Contains(err.Error(), "待办（TODO）不支持 ready 操作") {
+		t.Fatalf("expected clear TODO ready error, got %v", err)
+	}
+
+	// Dispatch action alias parity (HTTP /api uses Dispatch directly)
+	if _, err := workspace.Dispatch(dir, dir, workspace.Input{Action: "suggestion.list"}); err != nil {
+		t.Fatalf("Dispatch(suggestion.list) failed: %v", err)
+	}
+	if _, err := workspace.Dispatch(dir, dir, workspace.Input{Action: "idea.list"}); err != nil {
+		t.Fatalf("Dispatch(idea.list) failed: %v", err)
+	}
+
+	// task supersede OLD --by NEW closes a doing task owned by another actor
+	oldOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "task", "add", "--title", "旧任务", "--body", "旧需求", "--criterion", "验收项", "--ready", "--id-only", "--actor", "gemini"})
+	})
+	if err != nil {
+		t.Fatalf("add old task failed: %v", err)
+	}
+	oldID := strings.TrimSpace(oldOut)
+	if err := Run([]string{"--dir", dir, "claim", oldID, "--actor", "qingzhou"}); err != nil {
+		t.Fatalf("claim old task failed: %v", err)
+	}
+	newOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "task", "add", "--title", "新替代任务", "--body", "新需求", "--criterion", "新验收项", "--ready", "--id-only", "--actor", "gemini"})
+	})
+	if err != nil {
+		t.Fatalf("add new task failed: %v", err)
+	}
+	newID := strings.TrimSpace(newOut)
+	if err := Run([]string{"--dir", dir, "task", "supersede", oldID, "--by", newID, "--actor", "gemini", "--note", "已由新卡接管"}); err != nil {
+		t.Fatalf("task supersede failed: %v", err)
+	}
+	rawOld, err := os.ReadFile(filepath.Join(dir, "tasks", oldID+".md"))
+	if err != nil {
+		t.Fatalf("read superseded task failed: %v", err)
+	}
+	for _, want := range []string{"state: done", "superseded_by: " + newID, "action: supersede", "- [x] 验收项"} {
+		if !strings.Contains(string(rawOld), want) {
+			t.Fatalf("superseded task missing %q:\n%s", want, string(rawOld))
+		}
 	}
 }
