@@ -737,6 +737,10 @@ func (s *Store) run(in Input) (any, error) {
 		if e = s.validateDependencies(r.ID, r.DependsOn); e != nil {
 			return nil, e
 		}
+		if in.AutoReady {
+			r.State = "ready"
+			r.log(who(in.Actor), "ready", in.Note)
+		}
 		return r, s.save(r)
 	}
 	r, ok := s.Records[in.ID]
@@ -965,6 +969,10 @@ func (s *Store) run(in Input) (any, error) {
 			actor := who(in.Actor)
 			taskRec := task(p, actor)
 			taskRec.Source = []string{r.ID}
+			if in.AutoReady {
+				taskRec.State = "ready"
+				taskRec.log(actor, "ready", in.Note)
+			}
 			if !slices.Contains(r.ConvertedTo, taskRec.ID) {
 				r.ConvertedTo = append(r.ConvertedTo, taskRec.ID)
 			}
