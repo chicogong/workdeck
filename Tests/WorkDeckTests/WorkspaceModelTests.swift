@@ -50,4 +50,29 @@ final class WorkspaceModelTests: XCTestCase {
     let record = try JSONDecoder().decode(WorkRecord.self, from: json)
     XCTAssertNil(record.supersededBy)
   }
+
+  func testSyncAutoPullResultDecodesAllStatuses() throws {
+    let pulledJSON = """
+      {"status": "pulled", "pulled": true, "dirty": 0, "message": "已自动拉取远端最新提交"}
+      """.data(using: .utf8)!
+    let pulled = try JSONDecoder().decode(SyncAutoPullResult.self, from: pulledJSON)
+    XCTAssertEqual(pulled.status, "pulled")
+    XCTAssertTrue(pulled.pulled)
+    XCTAssertEqual(pulled.dirty, 0)
+
+    let dirtyJSON = """
+      {"status": "skipped_dirty", "pulled": false, "dirty": 2, "message": "工作区有未提交改动，已跳过自动拉取"}
+      """.data(using: .utf8)!
+    let dirty = try JSONDecoder().decode(SyncAutoPullResult.self, from: dirtyJSON)
+    XCTAssertEqual(dirty.status, "skipped_dirty")
+    XCTAssertFalse(dirty.pulled)
+    XCTAssertEqual(dirty.dirty, 2)
+
+    let divergedJSON = """
+      {"status": "skipped_diverged", "pulled": false, "dirty": 0, "message": "本地与远端提交分叉，无法快进拉取"}
+      """.data(using: .utf8)!
+    let diverged = try JSONDecoder().decode(SyncAutoPullResult.self, from: divergedJSON)
+    XCTAssertEqual(diverged.status, "skipped_diverged")
+    XCTAssertFalse(diverged.pulled)
+  }
 }

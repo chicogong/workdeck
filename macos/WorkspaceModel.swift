@@ -296,6 +296,12 @@ struct SyncAutoResult: Decodable {
     case skippedAttachments = "skipped_attachments"
   }
 }
+struct SyncAutoPullResult: Decodable, Equatable {
+  let status: String
+  let pulled: Bool
+  let dirty: Int?
+  let message: String?
+}
 struct SyncInfo: Decodable {
   let git: Bool
   let branch: String?
@@ -425,6 +431,21 @@ struct AgentInfo: Identifiable {
   @Published var syncRemoteURL = ""
   @Published var syncWebURL = ""
   @Published var syncHasUpstream = false
+  @Published var autoPullEnabled: Bool = UserDefaults.standard.bool(forKey: "workdeck.autoPullEnabled") {
+    didSet {
+      UserDefaults.standard.set(autoPullEnabled, forKey: "workdeck.autoPullEnabled")
+      if autoPullEnabled {
+        Task { await self.autoPullIfEnabled(reason: "toggle") }
+      } else {
+        autoPullNotice = ""
+        lastAutoPullNotifiedStatus = ""
+      }
+    }
+  }
+  @Published var autoPullNotice = ""
+  private var autoPulling = false
+  private var lastAutoPullCheckAt: Date = .distantPast
+  private var lastAutoPullNotifiedStatus = ""
   var syncHelpText: String {
     if !syncAvailable {
       return "点击原地开启 Git 同步结构（只补不盖，不丢已有记录）"
@@ -1070,6 +1091,37 @@ struct AgentInfo: Identifiable {
         syncError = error.localizedDescription
         notify(error.localizedDescription)
       }
+    }
+  }
+  func autoPullIfEnabled(reason: String) async {
+    guard autoPullEnabled, syncAvailable, syncHasUpstream, !syncing, !autoPulling else { return }
+    let now = Date()
+    let elapsed = now.timeIntervalSince(lastAutoPullCheckAt)
+    if reason == "foreground" && elapsed < 15 { return }
+    if reason == "timer" && elapsed < 55 { return }
+    autoPulling = true
+    lastAutoPullCheckAt = now
+    defer { autoPulling = false }
+    do {
+      let result = try await api.get(SyncAutoPullResult.self, "sync", ["state": "auto-pull"])
+      if result.pulled {
+        autoPullNotice = ""
+        lastAutoPullNotifiedStatus = ""
+        await refresh()
+        notify(L("已自动拉取远端更新", "Pulled remote updates"))
+      } else if result.status == "skipped_dirty" || result.status == "skipped_diverged" {
+        let msg = result.message ?? L("已跳过自动拉取，请手动检查工作区同步状态", "Skipped auto-pull; check sync status manually")
+        autoPullNotice = msg
+        if lastAutoPullNotifiedStatus != result.status {
+          lastAutoPullNotifiedStatus = result.status
+          notify(msg)
+        }
+      } else if result.status == "up_to_date" {
+        autoPullNotice = ""
+        lastAutoPullNotifiedStatus = ""
+      }
+    } catch {
+      // Transient network errors during background auto-pull stay non-intrusive.
     }
   }
   func refresh() async {

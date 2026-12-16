@@ -246,3 +246,114 @@ func TestGitSyncAutoAttachmentsGuardrailAndCatalogJSON(t *testing.T) {
 		t.Fatalf("oversized/video attachments must not be tracked: %s", tracked)
 	}
 }
+
+func TestGitSyncAutoPullCleanDirtyDivergedAndNoUpstream(t *testing.T) {
+	_, localA, localB := setupGitSyncPair(t)
+
+	// 1. Clean fast-forward pull: localB creates and pushes a TODO, localA auto-pulls it cleanly.
+	if _, err := Dispatch(localB, localB, Input{
+		Action:   "todo.add",
+		Actor:    "gemini",
+		Proposal: Proposal{Title: "Remote B todo", Body: "should fast-forward into A"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(localB, "auto"); err != nil {
+		t.Fatalf("localB push failed: %v", err)
+	}
+
+	resAny, err := Dispatch(localA, localA, Input{Action: "sync", State: "auto-pull"})
+	if err != nil {
+		t.Fatalf("clean auto-pull failed: %v", err)
+	}
+	res := resAny.(map[string]any)
+	if res["status"] != "pulled" || res["pulled"] != true {
+		t.Fatalf("expected status=pulled pulled=true, got %+v", res)
+	}
+	// Verify second call is idempotent up_to_date.
+	resUpToDateAny, err := Dispatch(localA, localA, Input{Action: "sync", State: "auto-pull"})
+	if err != nil {
+		t.Fatalf("second auto-pull failed: %v", err)
+	}
+	resUpToDate := resUpToDateAny.(map[string]any)
+	if resUpToDate["status"] != "up_to_date" || resUpToDate["pulled"] != false {
+		t.Fatalf("expected up_to_date, got %+v", resUpToDate)
+	}
+
+	// 2. Dirty working tree: localA has an uncommitted file; auto-pull must safely skip without committing/pushing.
+	if _, err := Dispatch(localB, localB, Input{
+		Action:   "inbox.add",
+		Actor:    "gemini",
+		Proposal: Proposal{Title: "Remote B idea", Body: "waiting behind dirty A"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(localB, "auto"); err != nil {
+		t.Fatalf("localB second push failed: %v", err)
+	}
+	dirtyFile := filepath.Join(localA, "uncommitted.txt")
+	if err := os.WriteFile(dirtyFile, []byte("keep me untouched"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	headBeforeDirty := runGitTest(t, localA, "rev-parse", "HEAD")
+	resDirtyAny, err := Dispatch(localA, localA, Input{Action: "sync", State: "auto-pull"})
+	if err != nil {
+		t.Fatalf("dirty auto-pull returned error instead of safe skip: %v", err)
+	}
+	resDirty := resDirtyAny.(map[string]any)
+	if resDirty["status"] != "skipped_dirty" || resDirty["pulled"] != false || resDirty["dirty"].(int) < 1 {
+		t.Fatalf("expected skipped_dirty, got %+v", resDirty)
+	}
+	if runGitTest(t, localA, "rev-parse", "HEAD") != headBeforeDirty {
+		t.Fatal("dirty auto-pull must not change HEAD or auto-commit")
+	}
+	if raw, err := os.ReadFile(dirtyFile); err != nil || string(raw) != "keep me untouched" {
+		t.Fatalf("dirty file must remain intact: err=%v content=%q", err, string(raw))
+	}
+	if err := os.Remove(dirtyFile); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Diverged branches: localA creates a local commit without pushing while remote already moved ahead.
+	if _, err := Dispatch(localA, localA, Input{
+		Action:   "todo.add",
+		Actor:    "human",
+		Proposal: Proposal{Title: "Local A diverged todo", Body: "local-only commit"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, localA, "add", "todos")
+	runGitTest(t, localA, "commit", "-m", "local diverged commit")
+	headDiverged := runGitTest(t, localA, "rev-parse", "HEAD")
+
+	resDivAny, err := Dispatch(localA, localA, Input{Action: "sync", State: "auto-pull"})
+	if err != nil {
+		t.Fatalf("diverged auto-pull returned error instead of safe skip: %v", err)
+	}
+	resDiv := resDivAny.(map[string]any)
+	if resDiv["status"] != "skipped_diverged" || resDiv["pulled"] != false {
+		t.Fatalf("expected skipped_diverged, got %+v", resDiv)
+	}
+	if runGitTest(t, localA, "rev-parse", "HEAD") != headDiverged {
+		t.Fatal("diverged auto-pull must not modify HEAD")
+	}
+
+	// 4. Local-only repo with no upstream: safely skips.
+	noUp := filepath.Join(t.TempDir(), "local-only")
+	if err := initDir(noUp); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, noUp, "init", "-b", "main")
+	runGitTest(t, noUp, "config", "user.name", "WorkDeck Test")
+	runGitTest(t, noUp, "config", "user.email", "test@workdeck.local")
+	runGitTest(t, noUp, "add", "workdeck.version")
+	runGitTest(t, noUp, "commit", "-m", "init local only")
+	resNoUpAny, err := Dispatch(noUp, noUp, Input{Action: "sync", State: "auto-pull"})
+	if err != nil {
+		t.Fatalf("no-upstream auto-pull failed: %v", err)
+	}
+	resNoUp := resNoUpAny.(map[string]any)
+	if resNoUp["status"] != "skipped_no_upstream" || resNoUp["pulled"] != false {
+		t.Fatalf("expected skipped_no_upstream, got %+v", resNoUp)
+	}
+}

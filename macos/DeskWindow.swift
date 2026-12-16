@@ -7,6 +7,7 @@ import SwiftUI
   private let searchItem = NSSearchToolbarItem(itemIdentifier: .init("workdeck.search"))
   private var searchSync: AnyCancellable?
   private var polling: Task<Void, Never>?
+  private var foregroundObserver: NSObjectProtocol?
   init(model: WorkspaceModel) {
     self.model = model
     super.init(nibName: nil, bundle: nil)
@@ -57,13 +58,23 @@ import SwiftUI
     searchItem.searchField.delegate = self
     searchItem.label = "搜索"
     searchItem.searchField.setAccessibilityLabel("搜索当前列表")
+    foregroundObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor [weak self] in
+        await self?.model.autoPullIfEnabled(reason: "foreground")
+      }
+    }
     polling = Task { [weak self] in
       guard let model = self?.model else { return }
       await model.load()
+      await model.autoPullIfEnabled(reason: "startup")
       var backgroundTicks = 0
+      var autoPullTicks = 0
       while !Task.isCancelled {
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         guard !Task.isCancelled else { break }
+        autoPullTicks += 1
         if NSApp?.isActive == true {
           backgroundTicks = 0
           await model.refresh()
@@ -74,14 +85,27 @@ import SwiftUI
             await model.refresh()
           }
         }
+        if autoPullTicks >= 20 {
+          autoPullTicks = 0
+          await model.autoPullIfEnabled(reason: "timer")
+        }
       }
     }
   }
   func stop() {
     polling?.cancel()
+    if let obs = foregroundObserver {
+      NotificationCenter.default.removeObserver(obs)
+      foregroundObserver = nil
+    }
     model.coordinator.stop()
   }
-  deinit { polling?.cancel() }
+  deinit {
+    polling?.cancel()
+    if let obs = foregroundObserver {
+      NotificationCenter.default.removeObserver(obs)
+    }
+  }
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [
       .init("workdeck.sidebar"), .sidebarTrackingSeparator, .flexibleSpace,

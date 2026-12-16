@@ -228,9 +228,84 @@ func gitSync(dir, mode string) (any, error) {
 		return git("push")
 	case "auto":
 		return gitSyncAuto(dir, git)
+	case "auto-pull", "auto_pull":
+		return gitSyncAutoPull(dir, git)
 	default:
-		return nil, errors.New("sync 支持 init、status、pull、push 或 auto")
+		return nil, errors.New("sync 支持 init、status、pull、push、auto 或 auto-pull")
 	}
+}
+
+func gitSyncAutoPull(dir string, git func(args ...string) (string, error)) (any, error) {
+	porcelain, err := git("status", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	dirty := 0
+	for _, line := range strings.Split(porcelain, "\n") {
+		if strings.TrimSpace(line) != "" {
+			dirty++
+		}
+	}
+	if dirty > 0 {
+		return map[string]any{
+			"status":  "skipped_dirty",
+			"pulled":  false,
+			"dirty":   dirty,
+			"message": "工作区有未提交改动，已跳过自动拉取（不自动提交或推送）",
+		}, nil
+	}
+	if _, err := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); err != nil {
+		return map[string]any{
+			"status":  "skipped_no_upstream",
+			"pulled":  false,
+			"dirty":   0,
+			"message": "当前分支未配置远端上游，已跳过自动拉取",
+		}, nil
+	}
+	if _, err := git("fetch", "--quiet"); err != nil {
+		return nil, err
+	}
+	countsRaw, err := git("rev-list", "--left-right", "--count", "HEAD...@{u}")
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Fields(countsRaw)
+	if len(fields) != 2 {
+		return nil, fmt.Errorf("无法解析分支领先/落后提交数: %s", countsRaw)
+	}
+	ahead, behind := 0, 0
+	_, _ = fmt.Sscanf(fields[0], "%d", &ahead)
+	_, _ = fmt.Sscanf(fields[1], "%d", &behind)
+	if behind == 0 {
+		return map[string]any{
+			"status":  "up_to_date",
+			"pulled":  false,
+			"dirty":   0,
+			"message": "工作区已是最新",
+		}, nil
+	}
+	if ahead > 0 {
+		return map[string]any{
+			"status":  "skipped_diverged",
+			"pulled":  false,
+			"dirty":   0,
+			"message": "本地与远端提交分叉，无法快进拉取（请手动同步处理）",
+		}, nil
+	}
+	if _, err := git("merge", "--ff-only", "@{u}"); err != nil {
+		return map[string]any{
+			"status":  "skipped_diverged",
+			"pulled":  false,
+			"dirty":   0,
+			"message": "无法快进拉取远端变更，已跳过（请手动同步处理）",
+		}, nil
+	}
+	return map[string]any{
+		"status":  "pulled",
+		"pulled":  true,
+		"dirty":   0,
+		"message": "已自动拉取远端最新提交",
+	}, nil
 }
 
 const maxSyncAttachmentBytes int64 = 5 << 20
