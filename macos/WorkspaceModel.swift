@@ -40,7 +40,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let order: Int?
   let product, priority, kind, doc, reporter, sourceChannel, reviewer, verifier, issueURL, owner,
     assignee, plan, report, evidence, steps, issues, planBy, reportBy: String?
-  let suggestionState, decisionReason, suggestedHarness, suggestedModel, suggestedBot,
+  let suggestionState, decisionReason, supersededBy, suggestedHarness, suggestedModel, suggestedBot,
     suggestReason: String?
   let scheduleMode, scheduleSpec, timezone, missPolicy, scheduleTarget, dispatchMode, hostTag,
     nextRunAt, lastRunAt, lastPeriodKey, activeInstanceID, scheduleID, periodKey: String?
@@ -63,6 +63,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case dependsOn = "depends_on"
     case suggestionState = "suggestion_state"
     case decisionReason = "decision_reason"
+    case supersededBy = "superseded_by"
     case convertedTo = "converted_to"
     case suggestedHarness = "suggested_harness"
     case suggestedModel = "suggested_model"
@@ -170,7 +171,7 @@ let eventNames = [
   "ready": "开放领取", "check": "核验", "accept": "验收", "reopen": "退回", "block": "受阻", "create": "建立任务",
   "release": "释放任务", "delegate": "委派验收", "capture": "记录", "reclaim": "收回", "link": "关联想法",
   "update": "调整任务", "todo.set": "更新状态", "todo.update": "更新待办",
-  "inbox.adopt": "采纳建议", "inbox.decline": "不采纳建议",
+  "inbox.adopt": "采纳建议", "inbox.decline": "不采纳建议", "supersede": "替代",
 ]
 struct ProductInfo: Decodable, Equatable {
   var name, summary: String
