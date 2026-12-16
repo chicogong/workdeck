@@ -75,6 +75,7 @@ type Record struct {
 	TargetRevision   int               `json:"targetRevision,omitempty"`
 	Target           string            `json:"target,omitempty"`
 	Exclude          string            `json:"exclude,omitempty"`
+	SupersededBy     string            `json:"superseded_by,omitempty"`
 	History          []Event           `json:"history,omitempty"`
 	Body             string            `json:"body"`
 	Checks           []Check           `json:"checks,omitempty"`

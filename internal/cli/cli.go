@@ -45,6 +45,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
 [任务流转]
   workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容]
   workdeck reclaim TASK --revision N --actor NAME --note 原因     (执行者中断后收回 doing 为 ready)
+  workdeck task supersede OLD --by NEW --actor NAME [--note 原因] (由新任务替代旧任务并关闭旧卡)
   workdeck next --actor NAME [--idle]                             (只查看可领队列，不领取)
   workdeck poll --actor NAME [--idle]                             (空闲时直接领取下一条任务)
   workdeck check TASK --index 1 --actor NAME
@@ -71,7 +72,8 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck memory set ID --mode always|on_demand|manual|off | remove ID | propose --title 标题 --body 候选记忆 [--target DOMAIN] [--actor NAME] | assemble [--target DOMAIN] [ID...] | inbox
   workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|orca|t3code|linked] [--note 消息]
   workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
-  workdeck serve [--open] | open | mcp [--http 127.0.0.1:8787] [--token SECRET]
+  workdeck serve [--open]                        启动本机 Web 控制台（随机端口，输出带 #token 的访问链接）
+  workdeck open | mcp [--http 127.0.0.1:8787] [--token SECRET]  启动桌面端或 MCP 服务（--http 固定端口）
 
 通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --id-only
 环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_MCP_TOKEN
@@ -80,12 +82,24 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
 
 // Run parses CLI arguments and executes the requested WorkDeck command.
 func Run(args []string) error {
-	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		fmt.Print(workdeck.Version)
+	if len(args) == 0 {
+		fmt.Println(usage)
 		return nil
 	}
-	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Println(usage)
+	if args[0] == "version" || args[0] == "--version" {
+		if len(args) == 1 {
+			fmt.Print(workdeck.Version)
+			return nil
+		}
+		if len(args) == 2 && args[1] == "--json" {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(map[string]string{"version": strings.TrimSpace(workdeck.Version)})
+		}
+		return fmt.Errorf("version 命令不支持参数 %s", strings.Join(args[1:], " "))
+	}
+	if args[0] == "help" || hasHelpFlag(args) {
+		fmt.Println(helpTextForArgs(args))
 		return nil
 	}
 	in := workspace.Input{}
@@ -180,6 +194,8 @@ func Run(args []string) error {
 			in.SuggestionState = v
 		case "--target", "--domain":
 			in.Target = v
+		case "--by":
+			in.SupersededBy = v
 		case "--suggested-harness":
 			in.SuggestedHarness = v
 			in.SuggestedHarnessSet = true
@@ -475,13 +491,46 @@ func extractRecordID(out any) (string, bool) {
 	return "", false
 }
 
+func hasHelpFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--help" || a == "-h" {
+			return true
+		}
+	}
+	return false
+}
+
+func helpTextForArgs(args []string) string {
+	var topic string
+	for _, a := range args {
+		if a == "help" || strings.HasPrefix(a, "-") {
+			continue
+		}
+		topic = strings.ToLower(strings.TrimSpace(a))
+		break
+	}
+	if topic == "" {
+		return usage
+	}
+	var matched []string
+	for _, line := range strings.Split(usage, "\n") {
+		if strings.Contains(strings.ToLower(line), "workdeck "+topic) || strings.Contains(strings.ToLower(line), "| "+topic) {
+			matched = append(matched, line)
+		}
+	}
+	if len(matched) == 0 {
+		return usage
+	}
+	return fmt.Sprintf("WorkDeck · %s 用法\n%s\n\n通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --id-only", topic, strings.Join(matched, "\n"))
+}
+
 func normalizeDocArg(raw, dir, root string) string {
 	doc := strings.TrimSpace(raw)
 	if doc == "" || strings.ContainsAny(doc, "\r\n") || !filepath.IsAbs(doc) {
 		return raw
 	}
 	cleanDoc := filepath.Clean(doc)
-	for _, base := range []string{dir, root} {
+	for _, base := range []string{root, dir} {
 		if base == "" {
 			continue
 		}

@@ -91,6 +91,13 @@ async function api(action, fields = {}) {
     try {
       err = (await res.json()).error;
     } catch {}
+    if (res.status === 401 || res.status === 403) {
+      throw Error(
+        !secret
+          ? "缺少会话 token：请使用 workdeck serve 输出的带 #token 链接重新打开"
+          : "会话 token 已失效：请使用当前 workdeck serve 输出的带 #token 链接重新打开",
+      );
+    }
     throw Error(err || "连接失败，请重新打开 WorkDeck");
   }
   const value = await res.json();
