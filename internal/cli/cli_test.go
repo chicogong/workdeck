@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -116,9 +119,143 @@ func TestRunUnifiedAliasesAndIdeaTodoEdit(t *testing.T) {
 	}
 
 	// Verify grouped usage text documents reclaim, version, next vs poll, and verify alias.
-	for _, want := range []string{"[查看]", "[记录与编辑]", "[任务流转]", "[工作区与服务]", "reclaim", "version", "只查看可领队列，不领取", "直接领取下一条任务", "verify TASK"} {
+	for _, want := range []string{"[查看]", "[记录与编辑]", "[任务流转]", "[工作区与服务]", "reclaim", "version", "只查看可领队列，不领取", "直接领取下一条任务", "verify TASK", "--ready", "--id-only"} {
 		if !strings.Contains(usage, want) {
 			t.Fatalf("usage missing expected guidance %q", want)
 		}
+	}
+}
+
+func captureStdout(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe failed: %v", err)
+	}
+	os.Stdout = w
+	defer func() { os.Stdout = old }()
+	runErr := fn()
+	_ = w.Close()
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	_ = r.Close()
+	return buf.String(), runErr
+}
+
+func TestRunTaskAddReadyAndIDOnly(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+	out, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "task", "add",
+			"--title", "一步直出 ready 任务",
+			"--body", "验证 --ready 与 --id-only",
+			"--criterion", "直接处于 ready 状态",
+			"--priority", "P1",
+			"--actor", "gemini",
+			"--ready",
+			"--id-only",
+		})
+	})
+	if err != nil {
+		t.Fatalf("task add --ready --id-only failed: %v", err)
+	}
+	taskID := strings.TrimSpace(out)
+	if !strings.HasPrefix(taskID, "TASK-") || strings.Contains(taskID, "\n") || strings.Contains(taskID, "{") {
+		t.Fatalf("expected single TASK ID line, got %q", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "tasks", taskID+".md"))
+	if err != nil {
+		t.Fatalf("read task file failed: %v", err)
+	}
+	if !strings.Contains(string(raw), "state: ready") {
+		t.Fatalf("expected task state ready, got:\n%s", string(raw))
+	}
+
+	// Suggestion adopt --target task --ready --id-only should also create a ready task.
+	ideaOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "suggestion", "add", "--body", "建议转 ready 任务", "--product", "workdeck", "--id-only"})
+	})
+	if err != nil {
+		t.Fatalf("suggestion add --id-only failed: %v", err)
+	}
+	ideaID := strings.TrimSpace(ideaOut)
+	if !strings.HasPrefix(ideaID, "IDEA-") {
+		t.Fatalf("expected IDEA ID, got %q", ideaOut)
+	}
+	adoptedOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "suggestion", "adopt", ideaID, "--target", "task", "--ready", "--id-only", "--actor", "gemini"})
+	})
+	if err != nil {
+		t.Fatalf("suggestion adopt --ready --id-only failed: %v", err)
+	}
+	adoptedID := strings.TrimSpace(adoptedOut)
+	if !strings.HasPrefix(adoptedID, "TASK-") {
+		t.Fatalf("expected adopted TASK ID, got %q", adoptedOut)
+	}
+	adoptedRaw, err := os.ReadFile(filepath.Join(dir, "tasks", adoptedID+".md"))
+	if err != nil {
+		t.Fatalf("read adopted task failed: %v", err)
+	}
+	if !strings.Contains(string(adoptedRaw), "state: ready") {
+		t.Fatalf("expected adopted task state ready, got:\n%s", string(adoptedRaw))
+	}
+
+	// --id-only on a list output must fail cleanly.
+	if err := Run([]string{"--dir", dir, "task", "list", "--id-only"}); err == nil || !strings.Contains(err.Error(), "单一记录编号") {
+		t.Fatalf("expected error for list --id-only, got %v", err)
+	}
+}
+
+func TestRunDocAbsolutePathNormalization(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".workdeck")
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--catalog-root", root, "--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	// 1. Absolute path inside catalog root normalizes to catalog-relative path.
+	catalogDoc := filepath.Join(root, "products", "demo", "README.md")
+	out1, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "todo", "add", "--body", "目录内绝对路径", "--doc", catalogDoc, "--id-only"})
+	})
+	if err != nil {
+		t.Fatalf("todo add with catalog abs doc failed: %v", err)
+	}
+	raw1, err := os.ReadFile(filepath.Join(dir, "todos", strings.TrimSpace(out1)+".md"))
+	if err != nil {
+		t.Fatalf("read todo1 failed: %v", err)
+	}
+	if !strings.Contains(string(raw1), "doc: products/demo/README.md") {
+		t.Fatalf("expected normalized catalog-relative doc, got:\n%s", string(raw1))
+	}
+
+	// 2. Absolute path inside .workdeck data dir normalizes to data-dir-relative path.
+	dataDoc := filepath.Join(dir, "docs", "spec.md")
+	out2, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "todo", "add", "--body", "数据目录内绝对路径", "--doc", dataDoc, "--id-only"})
+	})
+	if err != nil {
+		t.Fatalf("todo add with data-dir abs doc failed: %v", err)
+	}
+	raw2, err := os.ReadFile(filepath.Join(dir, "todos", strings.TrimSpace(out2)+".md"))
+	if err != nil {
+		t.Fatalf("read todo2 failed: %v", err)
+	}
+	if !strings.Contains(string(raw2), "doc: docs/spec.md") {
+		t.Fatalf("expected normalized data-dir-relative doc, got:\n%s", string(raw2))
+	}
+
+	// 3. Absolute path outside both catalog root and data dir must still be rejected.
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	if err := Run([]string{"--catalog-root", root, "--dir", dir, "todo", "add", "--body", "越界路径", "--doc", outside}); err == nil || !strings.Contains(err.Error(), "工作区内的相对路径") {
+		t.Fatalf("expected outside abs path to be rejected, got %v", err)
 	}
 }

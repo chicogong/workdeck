@@ -39,7 +39,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck todo set TODO --state completed|todo|canceled [--note 说明] | todo move TODO [--before TODO]
   workdeck todo archive [--older-than 30d] [--quarter YYYY-QN] [--dry-run]
   workdeck todo claim TODO --actor NAME [--note 说明] | todo release TODO [--actor NAME]
-  workdeck task add --title 标题 --body 要求 --criterion 验收项 [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
+  workdeck task add --title 标题 --body 要求 --criterion 验收项 [--ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
   workdeck task update TASK [--priority P1] [--assignee NAME] [--suggested-harness H] --actor human
 
 [任务流转]
@@ -73,7 +73,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
   workdeck serve [--open] | open | mcp [--http 127.0.0.1:8787] [--token SECRET]
 
-通用参数  --dir 数据目录  --catalog-root 多仓容器  --json
+通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --id-only
 环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_MCP_TOKEN
 说明：兼容 todo.add / todo.list / todo.update / todo.set / todo.move / inbox.* / add / list / delegate 等旧写法。
 查询与写入默认输出 JSON。idea prompt / inbox prompt 默认输出可复制的纯文本。`
@@ -94,7 +94,7 @@ func Run(args []string) error {
 	var pos []string
 	var file, mcpHTTP string
 	mcpToken := os.Getenv("WORKDECK_MCP_TOKEN")
-	var parent, openBrowser, explicitJSON bool
+	var parent, openBrowser, explicitJSON, idOnly bool
 	for i := 0; i < len(args); i++ {
 		k := args[i]
 		if !strings.HasPrefix(k, "--") {
@@ -122,9 +122,9 @@ func Run(args []string) error {
 		case "--include-archived":
 			in.IncludeArchived = true
 			continue
-		case "--auto-ready", "--no-auto-ready":
+		case "--ready", "--auto-ready", "--no-auto-ready":
 			in.AutoReadySet = true
-			in.AutoReady = k == "--auto-ready"
+			in.AutoReady = k != "--no-auto-ready"
 			continue
 		case "--parent":
 			parent = true
@@ -134,6 +134,9 @@ func Run(args []string) error {
 			continue
 		case "--json":
 			explicitJSON = true
+			continue
+		case "--id-only":
+			idOnly = true
 			continue
 		}
 		if i+1 >= len(args) {
@@ -368,6 +371,9 @@ func Run(args []string) error {
 		return e
 	}
 	dir, root = location.Data, location.Root
+	if in.Doc != "" {
+		in.Doc = normalizeDocArg(in.Doc, dir, root)
+	}
 	if in.Action == "workspace.paths" {
 		return json.NewEncoder(os.Stdout).Encode(location)
 	}
@@ -428,6 +434,13 @@ func Run(args []string) error {
 	if e != nil {
 		return e
 	}
+	if idOnly {
+		if id, ok := extractRecordID(out); ok {
+			fmt.Println(id)
+			return nil
+		}
+		return errors.New("当前命令返回结果不包含单一记录编号，无法使用 --id-only")
+	}
 	if s, ok := out.(string); ok && !explicitJSON {
 		fmt.Println(s)
 		return nil
@@ -435,4 +448,74 @@ func Run(args []string) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
+}
+
+func extractRecordID(out any) (string, bool) {
+	switch v := out.(type) {
+	case workspace.Record:
+		if v.ID != "" {
+			return v.ID, true
+		}
+	case *workspace.Record:
+		if v != nil && v.ID != "" {
+			return v.ID, true
+		}
+	default:
+		b, err := json.Marshal(out)
+		if err != nil {
+			return "", false
+		}
+		var probe struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(b, &probe); err == nil && probe.ID != "" {
+			return probe.ID, true
+		}
+	}
+	return "", false
+}
+
+func normalizeDocArg(raw, dir, root string) string {
+	doc := strings.TrimSpace(raw)
+	if doc == "" || strings.ContainsAny(doc, "\r\n") || !filepath.IsAbs(doc) {
+		return raw
+	}
+	cleanDoc := filepath.Clean(doc)
+	for _, base := range []string{dir, root} {
+		if base == "" {
+			continue
+		}
+		if rel, ok := relLocalPath(base, cleanDoc); ok {
+			return rel
+		}
+	}
+	return raw
+}
+
+func relLocalPath(base, target string) (string, bool) {
+	if rel, err := filepath.Rel(filepath.Clean(base), target); err == nil {
+		slashed := filepath.ToSlash(rel)
+		if filepath.IsLocal(slashed) && slashed != "." {
+			return slashed, true
+		}
+	}
+	resolvedBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", false
+	}
+	resolvedTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		parent, perr := filepath.EvalSymlinks(filepath.Dir(target))
+		if perr != nil {
+			return "", false
+		}
+		resolvedTarget = filepath.Join(parent, filepath.Base(target))
+	}
+	if rel, err := filepath.Rel(resolvedBase, resolvedTarget); err == nil {
+		slashed := filepath.ToSlash(rel)
+		if filepath.IsLocal(slashed) && slashed != "." {
+			return slashed, true
+		}
+	}
+	return "", false
 }
