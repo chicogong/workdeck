@@ -1094,7 +1094,7 @@ struct AgentInfo: Identifiable {
     }
   }
   func autoPullIfEnabled(reason: String) async {
-    guard autoPullEnabled, syncAvailable, syncHasUpstream, !syncing, !autoPulling else { return }
+    guard autoPullEnabled, !syncing, !autoPulling else { return }
     let now = Date()
     let elapsed = now.timeIntervalSince(lastAutoPullCheckAt)
     if reason == "foreground" && elapsed < 15 { return }
@@ -1102,6 +1102,10 @@ struct AgentInfo: Identifiable {
     autoPulling = true
     lastAutoPullCheckAt = now
     defer { autoPulling = false }
+    if !syncAvailable || !syncHasUpstream {
+      await checkSyncAvailability()
+    }
+    guard syncAvailable, syncHasUpstream else { return }
     do {
       let result = try await api.get(SyncAutoPullResult.self, "sync", ["state": "auto-pull"])
       if result.pulled {
@@ -1109,6 +1113,8 @@ struct AgentInfo: Identifiable {
         lastAutoPullNotifiedStatus = ""
         await refresh()
         notify(L("已自动拉取远端更新", "Pulled remote updates"))
+      } else if result.status == "skipped_no_upstream" {
+        syncHasUpstream = false
       } else if result.status == "skipped_dirty" || result.status == "skipped_diverged" {
         let msg = result.message ?? L("已跳过自动拉取，请手动检查工作区同步状态", "Skipped auto-pull; check sync status manually")
         autoPullNotice = msg

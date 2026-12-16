@@ -235,10 +235,35 @@ func gitSync(dir, mode string) (any, error) {
 	}
 }
 
-func gitSyncAutoPull(dir string, git func(args ...string) (string, error)) (any, error) {
+func newGitRunner(ctx context.Context, dir string) func(args ...string) (string, error) {
+	return func(args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
+		b, e := cmd.CombinedOutput()
+		if e != nil {
+			return "", fmt.Errorf("git %s 失败: %s", args[0], strings.TrimSpace(string(b)))
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+}
+
+func verifyGitRepoRoot(dir string, git func(args ...string) (string, error)) error {
+	top, e := git("rev-parse", "--show-toplevel")
+	if e != nil {
+		return e
+	}
+	top, _ = filepath.EvalSymlinks(top)
+	real, e := filepath.EvalSymlinks(dir)
+	if e != nil || real != top {
+		return errors.New("数据目录必须是独立 Git 仓库的根")
+	}
+	return nil
+}
+
+func countGitDirty(git func(args ...string) (string, error)) (int, error) {
 	porcelain, err := git("status", "--porcelain")
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	dirty := 0
 	for _, line := range strings.Split(porcelain, "\n") {
@@ -246,7 +271,55 @@ func gitSyncAutoPull(dir string, git func(args ...string) (string, error)) (any,
 			dirty++
 		}
 	}
-	if dirty > 0 {
+	return dirty, nil
+}
+
+// gitSyncAutoPullTwoPhase runs git fetch outside the exclusive workspace lock
+// so slow/unreachable remotes cannot stall local reads or edits, then acquires
+// withStore to re-verify cleanliness and fast-forward eligibility before merge.
+func gitSyncAutoPullTwoPhase(dir string) (any, error) {
+	fetchCtx, fetchCancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer fetchCancel()
+	fetchGit := newGitRunner(fetchCtx, dir)
+	if err := verifyGitRepoRoot(dir, fetchGit); err != nil {
+		return nil, err
+	}
+	if dirty, err := countGitDirty(fetchGit); err != nil {
+		return nil, err
+	} else if dirty > 0 {
+		return map[string]any{
+			"status":  "skipped_dirty",
+			"pulled":  false,
+			"dirty":   dirty,
+			"message": "工作区有未提交改动，已跳过自动拉取（不自动提交或推送）",
+		}, nil
+	}
+	if _, err := fetchGit("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); err != nil {
+		return map[string]any{
+			"status":  "skipped_no_upstream",
+			"pulled":  false,
+			"dirty":   0,
+			"message": "当前分支未配置远端上游，已跳过自动拉取",
+		}, nil
+	}
+	if _, err := fetchGit("fetch", "--quiet"); err != nil {
+		return nil, err
+	}
+	return withStore(dir, func(s *Store) (any, error) {
+		mergeCtx, mergeCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer mergeCancel()
+		mergeGit := newGitRunner(mergeCtx, s.Dir)
+		if err := verifyGitRepoRoot(s.Dir, mergeGit); err != nil {
+			return nil, err
+		}
+		return gitSyncAutoPullApply(mergeGit)
+	})
+}
+
+func gitSyncAutoPull(dir string, git func(args ...string) (string, error)) (any, error) {
+	if dirty, err := countGitDirty(git); err != nil {
+		return nil, err
+	} else if dirty > 0 {
 		return map[string]any{
 			"status":  "skipped_dirty",
 			"pulled":  false,
@@ -264,6 +337,28 @@ func gitSyncAutoPull(dir string, git func(args ...string) (string, error)) (any,
 	}
 	if _, err := git("fetch", "--quiet"); err != nil {
 		return nil, err
+	}
+	return gitSyncAutoPullApply(git)
+}
+
+func gitSyncAutoPullApply(git func(args ...string) (string, error)) (any, error) {
+	if dirty, err := countGitDirty(git); err != nil {
+		return nil, err
+	} else if dirty > 0 {
+		return map[string]any{
+			"status":  "skipped_dirty",
+			"pulled":  false,
+			"dirty":   dirty,
+			"message": "工作区有未提交改动，已跳过自动拉取（不自动提交或推送）",
+		}, nil
+	}
+	if _, err := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); err != nil {
+		return map[string]any{
+			"status":  "skipped_no_upstream",
+			"pulled":  false,
+			"dirty":   0,
+			"message": "当前分支未配置远端上游，已跳过自动拉取",
+		}, nil
 	}
 	countsRaw, err := git("rev-list", "--left-right", "--count", "HEAD...@{u}")
 	if err != nil {
