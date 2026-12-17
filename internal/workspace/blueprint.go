@@ -27,6 +27,7 @@ var workspaceBlueprintFiles = []blueprintFile{
 coordinator-thread
 coordinator-provider
 catalog-index.json
+.runtime/
 `,
 	},
 	{
@@ -64,7 +65,7 @@ fi
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordinator-provider catalog-index.json; do
+for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordinator-provider catalog-index.json .runtime; do
   if [ -n "$(git ls-files "$f")" ]; then
     echo "pre-push: runtime file must not be tracked in Git: $f" >&2
     exit 1
@@ -161,7 +162,7 @@ jobs:
         uses: actions/checkout@v4
       - name: Reject local runtime artifacts
         run: |
-          for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordinator-provider catalog-index.json; do
+          for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordinator-provider catalog-index.json .runtime; do
             if [ -e "$f" ] || [ -n "$(git ls-files "$f")" ]; then
               echo "Runtime file must not be committed: $f" >&2
               exit 1

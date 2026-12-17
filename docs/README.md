@@ -30,3 +30,4 @@
 - [`desktop-web-parity.md`](./desktop-web-parity.md)：macOS 桌面端（SwiftUI）与网页端（Web UI）代码统一与混合分层架构方案。
 - [`product-roadmap-v2.md`](./product-roadmap-v2.md)：V2 演进方案——10 秒验收闭环、多 Agent MCP 底座与 UI/架构/性能深度审计（Phase A、Go 分层重构与 Phase B 已合入 `develop`）。
 - [`architecture-v3.md`](./architecture-v3.md)：V3 演进方案——`WorkDeck Bot`（可自定义）多引擎 ACP 底座、三概念边界、精简需求单与 Workflow 流水线、远程 GitHub Issue 单向协作。
+- [`notice-and-notifiers-rfc.md`](./notice-and-notifiers-rfc.md)：轻量通用信号与通知层（`Notice & Notifier`）设计方案——零 Git 心跳噪音的 `.runtime/probes.json`、去重防抖状态机、Bark / Webhook / macOS 多通道边沿推送与一键升级 TODO/TASK。

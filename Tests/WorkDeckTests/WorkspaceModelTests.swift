@@ -75,4 +75,58 @@ final class WorkspaceModelTests: XCTestCase {
     XCTAssertEqual(diverged.status, "skipped_diverged")
     XCTAssertFalse(diverged.pulled)
   }
+
+  func testWorkRecordDecodesNoticeAndBriefOpenNotices() throws {
+    let json = """
+      {
+        "snapshot": "snap-1",
+        "records": [
+          {
+            "id": "NOTICE-0123456789abcdef",
+            "title": "blog.aimake.cc HTTP 502",
+            "state": "open",
+            "body": "Edge timeout",
+            "created": "2026-12-16T10:00:00Z",
+            "updated": "2026-12-16T10:05:00Z",
+            "revision": 2,
+            "product": "blog",
+            "notice_key": "site:blog.aimake.cc",
+            "severity": "critical",
+            "source_kind": "probe",
+            "occurrences": 3,
+            "failure_threshold": 2,
+            "first_seen_at": "2026-12-16T10:00:00Z",
+            "last_seen_at": "2026-12-16T10:05:00Z",
+            "notified_at": "2026-12-16T10:05:00Z"
+          }
+        ],
+        "open_notices": [
+          {
+            "id": "NOTICE-0123456789abcdef",
+            "title": "blog.aimake.cc HTTP 502",
+            "state": "open",
+            "body": "Edge timeout",
+            "created": "2026-12-16T10:00:00Z",
+            "updated": "2026-12-16T10:05:00Z",
+            "revision": 2,
+            "notice_key": "site:blog.aimake.cc",
+            "severity": "critical",
+            "occurrences": 3
+          }
+        ]
+      }
+      """.data(using: .utf8)!
+
+    let brief = try JSONDecoder().decode(Brief.self, from: json)
+    XCTAssertEqual(brief.openNotices?.count, 1)
+    let notice = try XCTUnwrap(brief.records?.first)
+    XCTAssertTrue(notice.isNotice)
+    XCTAssertEqual(notice.noticeKey, "site:blog.aimake.cc")
+    XCTAssertEqual(notice.severity, "critical")
+    XCTAssertEqual(notice.sourceKind, "probe")
+    XCTAssertEqual(notice.occurrences, 3)
+    XCTAssertEqual(notice.failureThreshold, 2)
+    XCTAssertEqual(notice.stateName, "待处理")
+    XCTAssertEqual(eventNames["notice.promote"], "升级为待办")
+  }
 }

@@ -59,6 +59,12 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck schedule tick [--now RFC3339] [--host TAG] [--dry-run] [--actor NAME]
   workdeck schedule install-daemon [--interval 900] [--host TAG] [--dry-run] | uninstall-daemon | daemon-status
 
+[信号与通知]
+  workdeck notice report --key KEY [--status ok|fail] [--severity info|warn|critical] [--title 标题] [--body 详情] [--threshold N] [--source-kind probe] [--product 产品]
+  workdeck notice list [--state open|snoozed|resolved|promoted] [--severity info|warn|critical] [--key KEY] [--product 产品]
+  workdeck notice show|snooze|resolve|dismiss|promote NOTICE [--for 24h] [--target todo|task] [--priority P1] [--note 说明]
+  workdeck notifier status | notifier test [--channel NAME] [--severity info|warn|critical]
+
 [扩展与视图]
   workdeck extensions list | extensions init [--title annual-review]
   workdeck views list | views show VIEW_ID | taxonomy
@@ -243,6 +249,24 @@ func Run(args []string) error {
 			in.OlderThan = v
 		case "--quarter":
 			in.Quarter = v
+		case "--key":
+			in.NoticeKey = v
+		case "--status":
+			in.Status = v
+		case "--severity":
+			in.Severity = v
+		case "--source-kind":
+			in.SourceKind = v
+		case "--for":
+			in.SnoozeFor = v
+		case "--channel":
+			in.Channel = v
+		case "--threshold":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 1 {
+				return fmt.Errorf("%s 需要正整数", k)
+			}
+			in.FailureThreshold = x
 		case "--interval":
 			x, e := strconv.Atoi(v)
 			if e != nil || x < 1 {
@@ -318,6 +342,25 @@ func Run(args []string) error {
 			pos = pos[1:]
 		} else {
 			in.Action = "schedule.list"
+		}
+	case "notice", "notices":
+		if len(pos) > 0 {
+			sub := pos[0]
+			pos = pos[1:]
+			if sub == "show" {
+				in.Action = "show"
+			} else {
+				in.Action = "notice." + sub
+			}
+		} else {
+			in.Action = "notice.list"
+		}
+	case "notifier", "notifiers":
+		if len(pos) > 0 {
+			in.Action = "notifier." + pos[0]
+			pos = pos[1:]
+		} else {
+			in.Action = "notifier.status"
 		}
 	case "extensions":
 		if len(pos) > 0 {

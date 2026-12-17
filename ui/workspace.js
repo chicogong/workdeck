@@ -257,8 +257,29 @@ function recordKindLabel(r) {
   if (r.id.startsWith("TODO-")) return "待办";
   if (r.id.startsWith("IDEA-")) return r.kind === "suggestion" ? "建议" : "想法";
   if (r.id.startsWith("SCHED-")) return "周期";
+  if (r.id.startsWith("NOTICE-")) return "信号";
   if (r.id.startsWith("TASK-")) return states[r.state] || "任务";
   return "记录";
+}
+function noticeBanner() {
+  if (!openNotices.length) return "";
+  const items = openNotices
+    .slice(0, 5)
+    .map((n) => {
+      const sev = (n.severity || "info").toLowerCase();
+      const sevLabel = sev === "critical" ? "CRITICAL" : sev === "warning" ? "WARN" : "INFO";
+      const meta = [
+        n.product,
+        n.occurrences > 1 ? `×${n.occurrences}` : "",
+        relTime(n.last_seen_at || n.updated || n.created),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `<div class="notice-item sev-${esc(sev)}"><button type="button" class="notice-item-main" data-act="show" data-arg="${esc(n.id)}"><span class="pill sev-${esc(sev)}">${esc(sevLabel)}</span><span class="grow"><strong>${esc(n.title)}</strong>${meta ? `<small>${esc(meta)}</small>` : ""}</span></button><div class="notice-item-actions">${btn(t("转待办", "→ TODO"), "notice.promote", n.id, "secondary small")}${btn(t("静默 24h", "Snooze 24h"), "notice.snooze", n.id, "text-btn")}${btn(t("忽略", "Dismiss"), "notice.dismiss", n.id, "text-btn")}</div></div>`;
+    })
+    .join("");
+  const more = openNotices.length > 5 ? `<small>${esc(t(`共 ${openNotices.length} 条待处理异常信号`, `${openNotices.length} open notices`))}</small>` : "";
+  return `<section class="notice-banner" role="status" aria-label="${esc(t("待处理异常信号", "Open notices"))}"><div class="notice-banner-head"><strong>${esc(t(`异常信号 · ${openNotices.length}`, `Open Notices · ${openNotices.length}`))}</strong>${more}</div><div class="notice-list">${items}</div></section>`;
 }
 
 function ideaRow(r) {
@@ -477,6 +498,7 @@ function missionBoard() {
       `<div class="head-buttons">${deliveryWeek()}${btn(t("使用指南", "Guide"), "userguide", "", "secondary small")}${exampleToggle}</div>`,
       t("只读观测视图 · 聚焦最新接入、运行进度与最后一公里验收", "Read-only overview · recent intake, live runs & final verification"),
     ) +
+    noticeBanner() +
     exampleBanner +
     kpis +
     region(t("刚接入动态", "Recent Intake"), freshFeed, `<small>${esc(t(`按创建时间倒序 · 最近 ${recentItems.length} 项`, `Latest ${recentItems.length} items`))}</small>`) +
@@ -662,6 +684,7 @@ function dashboard() {
         weekday: "long",
       }),
     ) +
+    noticeBanner() +
     composer() +
     workflowBar();
   const activeStage = workflowStages.find((s) => s.id === workflowStage) || workflowStages[0];

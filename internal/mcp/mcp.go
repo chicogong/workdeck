@@ -447,6 +447,95 @@ func mcpTools() []mcpTool {
 				},
 			},
 		},
+		{
+			Name:        "workdeck_report_notice",
+			Description: "Report an external probe/healthcheck or signal to WorkDeck Notice layer. Healthy 'ok' reports update local .runtime/probes.json with zero Git noise and auto-resolve active notices; 'fail' reports deduplicate by key and respect failure_threshold before opening a NOTICE-* record and firing edge-triggered notifiers.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"key"},
+				"properties": map[string]any{
+					"key":               map[string]any{"type": "string", "description": "Stable deduplication key (e.g. site:example, ci:workdeck)."},
+					"status":            map[string]any{"type": "string", "enum": []string{"ok", "fail"}, "description": "Probe status (defaults to fail)."},
+					"severity":          map[string]any{"type": "string", "enum": []string{"info", "warn", "critical"}, "description": "Signal severity (defaults to warn)."},
+					"title":             map[string]any{"type": "string", "description": "Short single-line notice title."},
+					"body":              map[string]any{"type": "string", "description": "Detailed diagnostic context."},
+					"source_kind":       map[string]any{"type": "string", "description": "Signal origin (e.g. probe, ci, agent, manual)."},
+					"product":           map[string]any{"type": "string", "description": "Related product or repository name."},
+					"source_url":        map[string]any{"type": "string", "description": "Optional related HTTP(S) URL."},
+					"failure_threshold": map[string]any{"type": "integer", "minimum": 1, "description": "Consecutive failures required before opening a notice (default 1)."},
+					"note":              map[string]any{"type": "string", "description": "Optional note (e.g. recovery message)."},
+					"actor":             map[string]any{"type": "string", "description": "Reporter actor identifier."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_list_notices",
+			Description: "List WorkDeck notices (NOTICE-*), optionally filtered by state, severity, key, source_kind, or product.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"state":       map[string]any{"type": "string", "enum": []string{"open", "snoozed", "resolved", "promoted"}, "description": "Filter by notice state."},
+					"severity":    map[string]any{"type": "string", "enum": []string{"info", "warn", "critical"}, "description": "Filter by severity."},
+					"key":         map[string]any{"type": "string", "description": "Filter by notice key."},
+					"source_kind": map[string]any{"type": "string", "description": "Filter by source kind."},
+					"product":     map[string]any{"type": "string", "description": "Filter by product name."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_snooze_notice",
+			Description: "Temporarily snooze an open notice for a duration (e.g. 2h, 24h, 7d).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":         map[string]any{"type": "string", "description": "Notice ID (NOTICE-*)."},
+					"snooze_for": map[string]any{"type": "string", "description": "Snooze duration such as 2h, 24h, 7d (default 24h)."},
+					"note":       map[string]any{"type": "string", "description": "Optional snooze reason."},
+					"actor":      map[string]any{"type": "string", "description": "Actor identifier."},
+					"revision":   map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_resolve_notice",
+			Description: "Resolve or dismiss an active notice (NOTICE-*).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Notice ID (NOTICE-*)."},
+					"note":     map[string]any{"type": "string", "description": "Optional resolution note."},
+					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_promote_notice",
+			Description: "Promote an active notice (NOTICE-*) into an actionable TODO (default) or TASK while marking the notice as promoted.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Notice ID (NOTICE-*)."},
+					"target":   map[string]any{"type": "string", "enum": []string{"todo", "task"}, "description": "Target record type (defaults to todo)."},
+					"priority": prioritySchema,
+					"product":  map[string]any{"type": "string", "description": "Optional product override."},
+					"note":     map[string]any{"type": "string", "description": "Optional note appended to promoted record."},
+					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_notifier_status",
+			Description: "Inspect local notifier configuration status (Bark, Webhook, macOS) with masked endpoints and quiet hours.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
 	}
 }
 
@@ -572,6 +661,14 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Due              bool     `json:"due"`
 		DryRun           bool     `json:"dry_run"`
 		Now              string   `json:"now"`
+		Key              string   `json:"key"`
+		NoticeKey        string   `json:"notice_key"`
+		Status           string   `json:"status"`
+		Severity         string   `json:"severity"`
+		SourceKind       string   `json:"source_kind"`
+		FailureThreshold int      `json:"failure_threshold"`
+		SnoozeFor        string   `json:"snooze_for"`
+		Channel          string   `json:"channel"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -599,10 +696,17 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		MissPolicy:      args.MissPolicy,
 		DispatchMode:    args.DispatchMode,
 		HostTag:         args.HostTag,
-		AutoReady:       args.AutoReady,
-		DueOnly:         args.Due,
-		DryRun:          args.DryRun,
-		Now:             args.Now,
+		AutoReady:        args.AutoReady,
+		DueOnly:          args.Due,
+		DryRun:           args.DryRun,
+		Now:              args.Now,
+		NoticeKey:        firstNonEmpty(args.Key, args.NoticeKey),
+		Status:           args.Status,
+		Severity:         args.Severity,
+		SourceKind:       args.SourceKind,
+		FailureThreshold: args.FailureThreshold,
+		SnoozeFor:        args.SnoozeFor,
+		Channel:          args.Channel,
 		Proposal: workspace.Proposal{
 			Title:            args.Title,
 			Body:             args.Body,
@@ -673,10 +777,31 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "schedule.tick"
 	case "workdeck_run_schedule":
 		in.Action = "schedule.run"
+	case "workdeck_report_notice":
+		in.Action = "notice.report"
+	case "workdeck_list_notices":
+		in.Action = "notice.list"
+	case "workdeck_snooze_notice":
+		in.Action = "notice.snooze"
+	case "workdeck_resolve_notice":
+		in.Action = "notice.resolve"
+	case "workdeck_promote_notice":
+		in.Action = "notice.promote"
+	case "workdeck_notifier_status":
+		in.Action = "notifier.status"
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}
 	return workspace.Dispatch(m.dir, m.root, in)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // Serve runs the WorkDeck MCP server over stdio or Streamable HTTP.

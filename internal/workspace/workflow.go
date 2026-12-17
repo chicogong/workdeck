@@ -88,10 +88,17 @@ type Input struct {
 	DryRun          bool   `json:"dry_run,omitempty"`
 	Now             string `json:"now,omitempty"`
 	Interval        int    `json:"interval,omitempty"`
-	OlderThan       string `json:"older_than,omitempty"`
-	Quarter         string `json:"quarter,omitempty"`
-	IncludeArchived bool   `json:"include_archived,omitempty"`
-	SupersededBy    string `json:"superseded_by,omitempty"`
+	OlderThan        string `json:"older_than,omitempty"`
+	Quarter          string `json:"quarter,omitempty"`
+	IncludeArchived  bool   `json:"include_archived,omitempty"`
+	SupersededBy     string `json:"superseded_by,omitempty"`
+	NoticeKey        string `json:"notice_key,omitempty"`
+	Status           string `json:"status,omitempty"`
+	Severity         string `json:"severity,omitempty"`
+	SourceKind       string `json:"source_kind,omitempty"`
+	FailureThreshold int    `json:"failure_threshold,omitempty"`
+	SnoozeFor        string `json:"snooze_for,omitempty"`
+	Channel          string `json:"channel,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
@@ -758,6 +765,10 @@ func (s *Store) run(in Input) (any, error) {
 		return s.scheduleList(in)
 	case "schedule.tick":
 		return s.scheduleTick(in)
+	case "notice.report":
+		return s.noticeReport(in)
+	case "notice.list":
+		return s.noticeList(in)
 	case "add":
 		p, e := normalize(in.Proposal)
 		if e != nil {
@@ -931,6 +942,18 @@ func (s *Store) run(in Input) (any, error) {
 			return s.scheduleRun(in, r)
 		default:
 			return nil, errors.New("周期任务仅支持 schedule.update / run / pause / resume / archive / set")
+		}
+	}
+	if folder(r.ID) == "notices" {
+		switch in.Action {
+		case "notice.snooze":
+			return s.noticeSnooze(in, r)
+		case "notice.resolve", "notice.dismiss":
+			return s.noticeResolve(in, r)
+		case "notice.promote":
+			return s.noticePromote(in, r)
+		default:
+			return nil, errors.New("信号记录仅支持 notice.snooze / resolve / dismiss / promote")
 		}
 	}
 	if folder(r.ID) == "catalog" {
@@ -1545,6 +1568,9 @@ func (s *Store) run(in Input) (any, error) {
 	if err := s.save(r); err != nil {
 		return r, err
 	}
+	if in.Action == "report" || in.Action == "block" {
+		emitTaskHookNotification(r, in.Action)
+	}
 	if in.Action == "claim" {
 		r.Upstream = s.upstreamContext(r)
 	}
@@ -1599,6 +1625,7 @@ func isRecordAction(action string) bool {
 	case "show",
 		"todo.move", "todo.claim", "todo.release", "todo.append", "todo.update", "todo.set",
 		"schedule.set", "schedule.pause", "schedule.resume", "schedule.archive", "schedule.update", "schedule.run",
+		"notice.snooze", "notice.resolve", "notice.dismiss", "notice.promote",
 		"inbox.todo", "inbox.adopt", "inbox.decline", "inbox.update", "inbox.append", "inbox.prompt", "inbox.preview", "inbox.apply",
 		"update", "ready", "claim", "reclaim", "supersede", "progress", "release", "block", "plan", "approve", "check", "report", "accept", "reopen", "delegate":
 		return true
@@ -1612,10 +1639,12 @@ func (s *Store) brief() map[string]any {
 	for _, r := range records {
 		counts[r.State]++
 	}
+	nowTime := time.Now()
 	return map[string]any{
 		"counts":        counts,
 		"records":       records,
-		"schedules_due": s.dueSchedules(time.Now()),
+		"schedules_due": s.dueSchedules(nowTime),
+		"open_notices":  s.openNotices(nowTime),
 		"workspace":     s.Dir,
 		"version":       strings.TrimSpace(workdeck.Version),
 		"catalogStamp":  catalogStamp(s.Dir),

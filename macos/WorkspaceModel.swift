@@ -44,6 +44,9 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     suggestReason: String?
   let scheduleMode, scheduleSpec, timezone, missPolicy, scheduleTarget, dispatchMode, hostTag,
     nextRunAt, lastRunAt, lastPeriodKey, activeInstanceID, scheduleID, periodKey: String?
+  let noticeKey, severity, sourceKind, firstSeenAt, lastSeenAt, resolvedAt, snoozedUntil,
+    notifiedAt: String?
+  let occurrences, failureThreshold: Int?
   let autoReady: Bool?
   let needDecision: Bool?
   let lastPoll: String?
@@ -56,7 +59,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case product, priority, kind, doc, reporter, reviewer, verifier, owner, assignee, plan, report,
       evidence, steps, issues, planBy, reportBy
     case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history
-    case timezone
+    case timezone, severity, occurrences
     case sourceChannel = "source_channel"
     case issueURL = "issue_url"
     case needDecision = "need_decision"
@@ -82,11 +85,20 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case activeInstanceID = "active_instance_id"
     case scheduleID = "schedule_id"
     case periodKey = "period_key"
+    case noticeKey = "notice_key"
+    case sourceKind = "source_kind"
+    case failureThreshold = "failure_threshold"
+    case firstSeenAt = "first_seen_at"
+    case lastSeenAt = "last_seen_at"
+    case resolvedAt = "resolved_at"
+    case snoozedUntil = "snoozed_until"
+    case notifiedAt = "notified_at"
   }
   var isIdea: Bool { id.hasPrefix("IDEA-") }
   var isTodo: Bool { id.hasPrefix("TODO-") }
   var isTask: Bool { id.hasPrefix("TASK-") }
   var isSchedule: Bool { id.hasPrefix("SCHED-") }
+  var isNotice: Bool { id.hasPrefix("NOTICE-") }
   var isSuggestion: Bool { isIdea && kind == "suggestion" }
   var isUrgentDecision: Bool { isTask && (state == "blocked" || needDecision == true) }
   var kindLabel: String? {
@@ -165,6 +177,7 @@ let stateNames = [
   "blocked": "受阻", "done": "已验收", "todo": "个人待办", "completed": "已完成", "canceled": "已取消",
   "inbox": "待整理", "organized": "已整理", "resource": "资源",
   "active": "启用中", "paused": "已暂停", "archived": "已归档",
+  "open": "待处理", "snoozed": "已静默", "resolved": "已解决", "promoted": "已升级",
 ]
 let eventNames = [
   "progress": "更新进度", "claim": "领取", "report": "提交交付", "plan": "提交方案", "approve": "批准方案",
@@ -172,6 +185,8 @@ let eventNames = [
   "release": "释放任务", "delegate": "委派验收", "capture": "记录", "reclaim": "收回", "link": "关联想法",
   "update": "调整任务", "todo.set": "更新状态", "todo.update": "更新待办",
   "inbox.adopt": "采纳建议", "inbox.decline": "不采纳建议", "supersede": "替代",
+  "notice.open": "触发信号", "notice.seen": "复现信号", "notice.snooze": "静默信号",
+  "notice.resolve": "解决信号", "notice.dismiss": "忽略信号", "notice.promote": "升级为待办",
 ]
 struct ProductInfo: Decodable, Equatable {
   var name, summary: String
@@ -198,6 +213,11 @@ struct Brief: Decodable {
   let snapshot: String
   let catalogStamp: String?
   let records: [WorkRecord]?
+  let openNotices: [WorkRecord]?
+  enum CodingKeys: String, CodingKey {
+    case snapshot, catalogStamp, records
+    case openNotices = "open_notices"
+  }
 }
 struct SkillInfo: Decodable, Identifiable {
   let name, scope: String

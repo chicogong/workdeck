@@ -23,6 +23,10 @@ const states = {
   active: "启用中",
   paused: "已暂停",
   archived: "已归档",
+  open: "待处理",
+  snoozed: "已静默",
+  resolved: "已解决",
+  promoted: "已升级",
 };
 const eventNames = {
   progress: "进展",
@@ -54,6 +58,12 @@ const eventNames = {
   "schedule.complete": "周期实例闭环",
   "schedule.skip": "跳过过期窗口",
   "schedule.reconcile": "校准周期状态",
+  "notice.open": "触发信号",
+  "notice.seen": "复现信号",
+  "notice.snooze": "静默信号",
+  "notice.resolve": "解决信号",
+  "notice.dismiss": "忽略信号",
+  "notice.promote": "升级为待办",
   delegate: "委派验收",
   restore: "恢复",
   register: "登记",
@@ -69,6 +79,7 @@ if (location.hash) {
 }
 let records = [],
   schedulesDue = [],
+  openNotices = [],
   catalog = { repos: [], resources: [], legacy: [], notices: [] },
   page = "today",
   current = "",
@@ -189,6 +200,10 @@ const stateLabel = (state) => {
     active: "Active",
     paused: "Paused",
     archived: "Archived",
+    open: "Open",
+    snoozed: "Snoozed",
+    resolved: "Resolved",
+    promoted: "Promoted",
   };
   return getLang() === "en" ? en[state] || state : states[state] || state;
 };
@@ -307,6 +322,7 @@ async function refresh(force = false) {
   snapshot = data.snapshot;
   records = data.records;
   schedulesDue = Array.isArray(data.schedules_due) ? data.schedules_due : [];
+  openNotices = Array.isArray(data.open_notices) ? data.open_notices : [];
   if (typeof data.catalogStamp === "string") {
     const changed = lastCatalogStamp !== null && lastCatalogStamp !== data.catalogStamp;
     lastCatalogStamp = data.catalogStamp;
@@ -468,6 +484,33 @@ function recordDetail(id) {
       .filter((x) => x.schedule_id === r.id)
       .sort((a, b) => (b.created || "").localeCompare(a.created || ""));
     body += panel(t("已派生实例", "Derived Runs"), rows(instances, t("尚未触发生成实例。", "No runs created yet.")));
+  } else if (r.id.startsWith("NOTICE-")) {
+    const noticeMeta = [
+      r.notice_key ? `Key: ${r.notice_key}` : "",
+      r.severity ? `${t("级别", "Severity")}: ${r.severity}` : "",
+      r.source_kind ? `${t("来源", "Source")}: ${r.source_kind}` : "",
+      r.occurrences ? `${t("累计触发", "Occurrences")}: ${r.occurrences} 次` : "",
+      r.first_seen_at ? `${t("首次发现", "First seen")}: ${stamp(r.first_seen_at)}` : "",
+      r.last_seen_at ? `${t("最近复现", "Last seen")}: ${stamp(r.last_seen_at)}` : "",
+      r.snoozed_until ? `${t("静默至", "Snoozed until")}: ${stamp(r.snoozed_until)}` : "",
+    ].filter(Boolean);
+    const acts = [];
+    if (r.state === "open" || r.state === "snoozed") {
+      acts.push(btn(t("转为待办", "Promote to TODO"), "notice.promote", r.id, "primary"));
+      if (r.state === "open") acts.push(btn(t("静默 24h", "Snooze 24h"), "notice.snooze", r.id));
+      acts.push(btn(t("标记已解决", "Resolve"), "notice.resolve", r.id));
+      acts.push(btn(t("忽略", "Dismiss"), "notice.dismiss", r.id));
+    }
+    body +=
+      `<div class="actions detail-action-bar"><span class="pill sev-${esc(r.severity || "info")}">${esc((r.severity || "info").toUpperCase())}</span>${acts.join("")}</div>` +
+      `<div class="meta-strip">${noticeMeta.map((m) => `<span>${esc(m)}</span>`).join("")}</div>` +
+      markdownSection(t("信号详情", "Signal Details"), r.body);
+    if (r.converted_to?.length) {
+      const convChips = r.converted_to
+        .map((cid) => btn(records.find((y) => y.id === cid)?.title || cid, "show", cid, "chip"))
+        .join("");
+      body += `<div class="section"><h3>${esc(t("已升级记录", "Promoted Records"))}</h3><div class="actions">${convChips}</div></div>`;
+    }
   } else if (r.id.startsWith("TODO-")) {
     const exp = experienceBar(r);
     const docInExp = r.doc && exp.includes(`data-arg="${esc(r.doc)}"`);
@@ -917,6 +960,45 @@ async function dispatch(a, arg, el) {
           `Started run: ${inst?.title || arg}`,
         ),
       );
+      return;
+    }
+    case "notice.promote": {
+      const target = records.find((x) => x.id === arg) || openNotices.find((x) => x.id === arg);
+      const created = await api("notice.promote", {
+        id: arg,
+        target: "todo",
+        priority: target?.severity === "critical" ? "P1" : "P2",
+        revision: target?.revision || 0,
+        actor: "human",
+      });
+      await saved(created);
+      toast(t("已升级为个人待办", "Promoted notice to TODO"));
+      return;
+    }
+    case "notice.snooze": {
+      const target = records.find((x) => x.id === arg) || openNotices.find((x) => x.id === arg);
+      await api("notice.snooze", {
+        id: arg,
+        for: "24h",
+        revision: target?.revision || 0,
+        actor: "human",
+      });
+      await refresh(true);
+      if (current === arg && !detail.hidden) recordDetail(arg);
+      toast(t("已静默该信号 24 小时", "Snoozed notice for 24h"));
+      return;
+    }
+    case "notice.resolve":
+    case "notice.dismiss": {
+      const target = records.find((x) => x.id === arg) || openNotices.find((x) => x.id === arg);
+      await api(a, {
+        id: arg,
+        revision: target?.revision || 0,
+        actor: "human",
+      });
+      await refresh(true);
+      if (current === arg && !detail.hidden) recordDetail(arg);
+      toast(a === "notice.resolve" ? t("已标记信号已解决", "Notice resolved") : t("已忽略该信号", "Notice dismissed"));
       return;
     }
     case "newproduct":

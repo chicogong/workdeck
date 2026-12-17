@@ -130,7 +130,11 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return scheduleUninstallDaemon(in)
 	case "schedule.daemon-status":
 		return scheduleDaemonStatus(in)
-	case "brief", "list", "inbox.list", "todo.list", "schedule.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
+	case "notifier.status":
+		return notifierStatus()
+	case "notifier.test":
+		return notifierTest(in)
+	case "brief", "list", "inbox.list", "todo.list", "schedule.list", "notice.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.run(in) })
 	case "ready":
 		if in.ID == "" {
