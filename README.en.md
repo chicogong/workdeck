@@ -110,7 +110,7 @@ See [`docs/recurring-schedules-rfc.md`](docs/recurring-schedules-rfc.md) for the
 High-frequency health checks and transient alerts stay separate from actionable `TODO` / `TASK` records, keeping Git history quiet on healthy ticks while alerting on real transitions:
 
 - **Zero Git noise on healthy heartbeats**: `status=ok` only updates local `.runtime/probes.json` (excluded from Git via `.git/info/exclude`, or `.gitignore` on `syncInit`).
-- **Deduplication & threshold debouncing**: `status=fail` aggregates by `key` and writes `notices/NOTICE-<16-hex>.md` only after consecutive failures hit `--threshold`. When open notices exist, the Web and macOS UIs show a compact top banner with one-click **Promote to TODO**, **Snooze 24h**, and **Dismiss**.
+- **Deduplication & threshold debouncing**: `status=fail` aggregates by `key` and writes `notices/NOTICE-<16-hex>.md` only after consecutive failures hit `--threshold`. When open notices exist, the Web UI shows a compact top banner with one-click **Promote to TODO**, **Snooze 24h**, and **Dismiss**.
 - **Local multi-channel delivery**: Channel secrets live outside Git in `~/.config/workdeck/notifiers.yaml` (override with `WORKDECK_NOTIFIERS_CONFIG`), supporting **Bark**, **Webhook**, and **macOS notifications** with quiet hours and optional `critical` bypass.
 - **Internal task hooks**: `report` (entering `verify`) and `block` (`blocked` / `need_decision`) dispatch lightweight edge notifications directly without writing `NOTICE-*.md` files (disable with `WORKDECK_DISABLE_INTERNAL_NOTICES=1`).
 

@@ -131,7 +131,7 @@ workdeck schedule install-daemon   # macOS 单心跳 launchd（com.aimake.workde
 站点巡检、CI 告警等高频信号与可执行任务分层解耦，正常心跳零 Git 噪音，只在异常边沿触发提醒：
 
 - **正常心跳不污染仓库**：`status=ok` 仅更新本地 `.runtime/probes.json`（自动加入 `.git/info/exclude`，`syncInit` 写入 `.gitignore`），不生成 Markdown。
-- **异常去重与防抖**：`status=fail` 按 `key` 聚合，连续失败达到阈值才写入 `notices/NOTICE-<16-hex>.md`；Web 端与桌面端在有活跃告警时于顶部展示紧凑横幅，支持一键 **升级待办**、**暂缓 24h**、**关闭**。
+- **异常去重与防抖**：`status=fail` 按 `key` 聚合，连续失败达到阈值才写入 `notices/NOTICE-<16-hex>.md`；Web 端在有活跃告警时于顶部展示紧凑横幅，支持一键 **升级待办**、**暂缓 24h**、**关闭**。
 - **本地多通道推送**：通道配置存放在 `~/.config/workdeck/notifiers.yaml`（可用 `WORKDECK_NOTIFIERS_CONFIG` 覆盖），支持 **Bark**、**Webhook** 与 **macOS 系统通知**，密钥永不入 Git；支持静默时段与 `critical` 穿透。
 - **内部任务流转提醒**：任务 `report`（待验收）或 `block`（受阻/急需拍板）时直接发送边沿通知，不落盘 `NOTICE-*.md`（设 `WORKDECK_DISABLE_INTERNAL_NOTICES=1` 可关闭）。
 
