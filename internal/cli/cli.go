@@ -18,12 +18,13 @@ import (
 const usage = `WorkDeck · 人与 Agent 的共享工作区
 
 [查看]
-  workdeck brief | catalog | show ID | search 词 | version
-  workdeck task list [--state ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] (兼容: list)
-  workdeck idea list [--kind idea|suggestion] [--suggestion-state pending|adopted|declined]            (兼容: inbox list)
-  workdeck suggestion list [--suggestion-state pending|adopted|declined] [--product 产品]
-  workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品] [--include-archived]
-  workdeck ready [--product 产品] [--priority P1] [--actor NAME]  (无 ID 时返回未阻塞的活跃待办与任务队列)
+  workdeck status                                                (工作区精简总览：计数、活跃焦点与 Git 同步摘要)
+  workdeck brief [--compact] | catalog | show ID | search 词 | version
+  workdeck task list [--state ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--compact] (兼容: list)
+  workdeck idea list [--kind idea|suggestion] [--suggestion-state pending|adopted|declined] [--pending] [--compact] (兼容: inbox list)
+  workdeck suggestion list [--suggestion-state pending|adopted|declined] [--pending] [--product 产品] [--compact]
+  workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品] [--include-archived] [--compact]
+  workdeck ready [--product 产品] [--priority P1] [--actor NAME] [--compact] (无 ID 时返回未阻塞的活跃待办与任务队列)
   workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
 
 [记录与编辑]
@@ -81,7 +82,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck serve [--open]                        启动本机 Web 控制台（随机端口，输出带 #token 的访问链接）
   workdeck open | mcp [--http 127.0.0.1:8787] [--token SECRET]  启动桌面端或 MCP 服务（--http 固定端口）
 
-通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --id-only
+通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --compact  --id-only
 环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_MCP_TOKEN
 说明：兼容 todo.add / todo.list / todo.update / todo.set / todo.move / inbox.* / add / list / delegate 等旧写法。
 查询与写入默认输出 JSON。idea prompt / inbox prompt 默认输出可复制的纯文本。`
@@ -132,6 +133,12 @@ func Run(args []string) error {
 			continue
 		case "--include-archived":
 			in.IncludeArchived = true
+			continue
+		case "--compact":
+			in.Compact = true
+			continue
+		case "--pending":
+			in.Pending = true
 			continue
 		case "--ready", "--auto-ready", "--no-auto-ready":
 			in.AutoReadySet = true
@@ -559,6 +566,7 @@ func isBoolFlag(k string) bool {
 	case "--review", "--no-review",
 		"--need-decision", "--no-need-decision",
 		"--idle", "--due", "--dry-run", "--include-archived",
+		"--compact", "--pending",
 		"--ready", "--auto-ready", "--no-auto-ready",
 		"--parent", "--open", "--json", "--id-only",
 		"--help", "-h", "--version":
@@ -598,7 +606,7 @@ func helpTextForArgs(args []string) string {
 	if len(matched) == 0 {
 		return usage
 	}
-	return fmt.Sprintf("WorkDeck · %s 用法\n%s\n\n通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --id-only", topic, strings.Join(matched, "\n"))
+	return fmt.Sprintf("WorkDeck · %s 用法\n%s\n\n通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --compact  --id-only", topic, strings.Join(matched, "\n"))
 }
 
 func normalizeDocArg(raw, dir, root string) string {

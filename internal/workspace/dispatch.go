@@ -134,7 +134,7 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return notifierStatus()
 	case "notifier.test":
 		return notifierTest(in)
-	case "brief", "list", "inbox.list", "todo.list", "schedule.list", "notice.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
+	case "status", "brief", "list", "inbox.list", "todo.list", "schedule.list", "notice.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.run(in) })
 	case "ready":
 		if in.ID == "" {
