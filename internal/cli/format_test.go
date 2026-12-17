@@ -289,3 +289,54 @@ func TestRenderPollAndAuxViews(t *testing.T) {
 		t.Fatalf("unexpected memory list table:\n%s", buf.String())
 	}
 }
+
+func TestStatusAndPendingReadableFormats(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	t.Setenv("WORKDECK_FORMAT", "")
+
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+	if err := Run([]string{"--dir", dir, "todo", "add", "--title", "高优待办", "--body", "处理 P1", "--priority", "P1", "--product", "workdeck"}); err != nil {
+		t.Fatalf("todo add failed: %v", err)
+	}
+	if err := Run([]string{"--dir", dir, "suggestion", "add", "--title", "待审建议", "--body", "建议详情", "--product", "workdeck"}); err != nil {
+		t.Fatalf("suggestion add failed: %v", err)
+	}
+
+	stTable, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "status", "--format", "table"})
+	})
+	if err != nil {
+		t.Fatalf("status --format table failed: %v", err)
+	}
+	for _, want := range []string{"WorkDeck Status", "[高优 P0/P1]", "高优待办", "待审建议 1"} {
+		if !strings.Contains(stTable, want) {
+			t.Fatalf("status table missing %q:\n%s", want, stTable)
+		}
+	}
+
+	stMD, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "status", "--format", "md"})
+	})
+	if err != nil {
+		t.Fatalf("status --format md failed: %v", err)
+	}
+	for _, want := range []string{"# WorkDeck Status", "pending_suggestions=1", "## High Priority P0/P1", "高优待办"} {
+		if !strings.Contains(stMD, want) {
+			t.Fatalf("status md missing %q:\n%s", want, stMD)
+		}
+	}
+
+	pendMD, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "idea", "list", "--pending", "--format", "md"})
+	})
+	if err != nil {
+		t.Fatalf("idea list --pending --format md failed: %v", err)
+	}
+	if !strings.Contains(pendMD, "待审建议") || !strings.Contains(pendMD, "sug:pending") {
+		t.Fatalf("unexpected pending md:\n%s", pendMD)
+	}
+}

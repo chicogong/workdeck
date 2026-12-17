@@ -18,12 +18,13 @@ import (
 const usage = `WorkDeck · 人与 Agent 的共享工作区
 
 [查看]
-  workdeck brief | catalog | show ID | search 词 | version
-  workdeck task list [--state ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] (兼容: list)
-  workdeck idea list [--kind idea|suggestion] [--suggestion-state pending|adopted|declined]            (兼容: inbox list)
-  workdeck suggestion list [--suggestion-state pending|adopted|declined] [--product 产品]
-  workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品] [--include-archived]
-  workdeck ready [--product 产品] [--priority P1] [--actor NAME]  (无 ID 时返回未阻塞的活跃待办与任务队列)
+  workdeck status                                                (工作区精简总览：计数、活跃焦点与 Git 同步摘要)
+  workdeck brief [--compact] | catalog | show ID | search 词 | version
+  workdeck task list [--state ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--compact] (兼容: list)
+  workdeck idea list [--kind idea|suggestion] [--suggestion-state pending|adopted|declined] [--pending] [--compact] (兼容: inbox list)
+  workdeck suggestion list [--suggestion-state pending|adopted|declined] [--pending] [--product 产品] [--compact]
+  workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品] [--include-archived] [--compact]
+  workdeck ready [--product 产品] [--priority P1] [--actor NAME] [--compact] (无 ID 时返回未阻塞的活跃待办与任务队列)
   workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
 
 [记录与编辑]
@@ -102,7 +103,7 @@ func Run(args []string) error {
 	var pos []string
 	var file, mcpHTTP, formatFlag string
 	mcpToken := os.Getenv("WORKDECK_MCP_TOKEN")
-	var parent, openBrowser, explicitJSON, compact, idOnly, showVersion bool
+	var parent, openBrowser, explicitJSON, idOnly, showVersion bool
 	limit := -1
 	for i := 0; i < len(args); i++ {
 		k := args[i]
@@ -134,6 +135,12 @@ func Run(args []string) error {
 		case "--include-archived":
 			in.IncludeArchived = true
 			continue
+		case "--compact":
+			in.Compact = true
+			continue
+		case "--pending":
+			in.Pending = true
+			continue
 		case "--ready", "--auto-ready", "--no-auto-ready":
 			in.AutoReadySet = true
 			in.AutoReady = k != "--no-auto-ready"
@@ -146,9 +153,6 @@ func Run(args []string) error {
 			continue
 		case "--json":
 			explicitJSON = true
-			continue
-		case "--compact":
-			compact = true
 			continue
 		case "--id-only":
 			idOnly = true
@@ -534,7 +538,7 @@ func Run(args []string) error {
 	}
 	return renderOutput(os.Stdout, out, formatOptions{
 		Format:   outFormat,
-		Compact:  compact,
+		Compact:  in.Compact,
 		Limit:    limit,
 		UseColor: colorEnabled(isTTY && outFormat == formatTable),
 		Action:   in.Action,
@@ -580,8 +584,9 @@ func isBoolFlag(k string) bool {
 	case "--review", "--no-review",
 		"--need-decision", "--no-need-decision",
 		"--idle", "--due", "--dry-run", "--include-archived",
+		"--compact", "--pending",
 		"--ready", "--auto-ready", "--no-auto-ready",
-		"--parent", "--open", "--json", "--compact", "--id-only",
+		"--parent", "--open", "--json", "--id-only",
 		"--help", "-h", "--version":
 		return true
 	}

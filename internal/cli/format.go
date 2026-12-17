@@ -96,8 +96,15 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 	if opts.Format == formatJSON {
 		payload := out
 		if opts.Limit > 0 {
-			if recs, ok := payload.([]workspace.Record); ok && len(recs) > opts.Limit {
-				payload = recs[:opts.Limit]
+			switch recs := payload.(type) {
+			case []workspace.Record:
+				if len(recs) > opts.Limit {
+					payload = recs[:opts.Limit]
+				}
+			case []workspace.CompactRecord:
+				if len(recs) > opts.Limit {
+					payload = recs[:opts.Limit]
+				}
 			}
 		}
 		if opts.Compact {
@@ -131,6 +138,17 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 			return renderRecordListMD(w, v, opts)
 		}
 		return renderRecordListTable(w, v, opts)
+	case []workspace.CompactRecord:
+		recs := compactToRecords(v)
+		if opts.Format == formatMD {
+			return renderRecordListMD(w, recs, opts)
+		}
+		return renderRecordListTable(w, recs, opts)
+	case workspace.WorkspaceStatus:
+		if opts.Format == formatMD {
+			return renderStatusMD(w, v)
+		}
+		return renderStatusTable(w, v, opts.UseColor)
 	case workspace.MemoryListResult:
 		if opts.Format == formatMD {
 			return renderMemoryListMD(w, v)
@@ -1089,9 +1107,15 @@ func extractBriefData(m map[string]any) (wsPath, ver string, counts map[string]i
 	}
 	if c, ok := m["counts"].(map[string]int); ok {
 		counts = c
+	} else if sc, ok := m["counts"].(map[string]any); ok {
+		if bs, ok := sc["by_state"].(map[string]int); ok {
+			counts = bs
+		}
 	}
 	if r, ok := m["records"].([]workspace.Record); ok {
 		records = r
+	} else if cr, ok := m["records"].([]workspace.CompactRecord); ok {
+		records = compactToRecords(cr)
 	}
 	if n, ok := m["open_notices"].([]workspace.Record); ok {
 		notices = n
@@ -1423,4 +1447,136 @@ func renderSyncMD(w io.Writer, m map[string]any) error {
 	}
 	_, err := fmt.Fprintf(w, "sync: %s\n", strings.Join(parts, " | "))
 	return err
+}
+
+func compactToRecords(items []workspace.CompactRecord) []workspace.Record {
+	out := make([]workspace.Record, 0, len(items))
+	for _, c := range items {
+		checks := make([]workspace.Check, c.ChecksTotal)
+		for i := 0; i < c.ChecksDone && i < c.ChecksTotal; i++ {
+			checks[i].Done = true
+		}
+		out = append(out, workspace.Record{
+			ID:              c.ID,
+			Title:           c.Title,
+			State:           c.State,
+			Priority:        c.Priority,
+			Product:         c.Product,
+			Owner:           c.Owner,
+			Kind:            c.Kind,
+			SuggestionState: c.SuggestionState,
+			Created:         c.Created,
+			Updated:         c.Updated,
+			Revision:        c.Revision,
+			Checks:          checks,
+		})
+	}
+	return out
+}
+
+func renderStatusTable(w io.Writer, st workspace.WorkspaceStatus, useColor bool) error {
+	header := "WorkDeck Status"
+	if st.Version != "" {
+		header += " v" + st.Version
+	}
+	if st.Workspace != "" {
+		header += " · " + st.Workspace
+	}
+	fmt.Fprintln(w, paint(header, ansiBold, useColor))
+
+	if st.Sync.Git {
+		syncLine := fmt.Sprintf("Git 同步: branch=%s · dirty=%d (mod %d / untracked %d)",
+			dashIfEmpty(st.Sync.Branch), st.Sync.Dirty, st.Sync.Modified, st.Sync.Untracked)
+		if st.Sync.Ahead > 0 {
+			syncLine += fmt.Sprintf(" · ahead=%d", st.Sync.Ahead)
+		}
+		if st.Sync.RecommendSync {
+			fmt.Fprintln(w, paint("⚠ "+syncLine, ansiYellow, useColor))
+			if st.Sync.Recommendation != "" {
+				fmt.Fprintln(w, paint("  建议: "+st.Sync.Recommendation, ansiYellow, useColor))
+			}
+		} else {
+			fmt.Fprintln(w, paint("✓ "+syncLine, ansiGreen, useColor))
+		}
+	}
+
+	bs := st.Counts.ByState
+	fmt.Fprintf(w, "总计 %d 条  |  任务: doing %d · verify %d · blocked %d · ready %d · backlog %d · done %d\n",
+		st.Counts.Total, bs["doing"], bs["verify"], bs["blocked"], bs["ready"], bs["backlog"], bs["done"])
+	fmt.Fprintf(w, "待办: todo %d · completed %d  |  收集箱: inbox %d (待审建议 %d)  |  到期周期: %d  |  信号: %d\n",
+		bs["todo"], bs["completed"], bs["inbox"], st.Counts.PendingSuggestions, st.Counts.SchedulesDue, st.Counts.OpenNotices)
+
+	if len(st.OpenNotices) > 0 {
+		fmt.Fprintf(w, "\n%s (%d)\n", paint("[未关闭信号]", ansiBold+ansiRed, useColor), len(st.OpenNotices))
+		_ = renderRecordListTable(w, compactToRecords(st.OpenNotices), formatOptions{Format: formatTable, UseColor: useColor, Action: "notice.list"})
+	}
+	if len(st.SchedulesDue) > 0 {
+		fmt.Fprintf(w, "\n%s (%d)\n", paint("[到期周期任务]", ansiBold+ansiYellow, useColor), len(st.SchedulesDue))
+		for _, d := range st.SchedulesDue {
+			fmt.Fprintf(w, "  - %s  %s  (%s · %s)\n", d.ID, d.Title, d.Mode, shortTime(d.NextRunAt))
+		}
+	}
+	if len(st.Highlights.Doing) > 0 {
+		fmt.Fprintf(w, "\n%s (%d)\n", paint("[进行中 Doing]", ansiBold+ansiCyan, useColor), len(st.Highlights.Doing))
+		_ = renderRecordListTable(w, compactToRecords(st.Highlights.Doing), formatOptions{Format: formatTable, UseColor: useColor, Action: "list"})
+	}
+	if len(st.Highlights.Verify) > 0 {
+		fmt.Fprintf(w, "\n%s (%d)\n", paint("[待验收 Verify]", ansiBold+ansiYellow, useColor), len(st.Highlights.Verify))
+		_ = renderRecordListTable(w, compactToRecords(st.Highlights.Verify), formatOptions{Format: formatTable, UseColor: useColor, Action: "list"})
+	}
+	if len(st.Highlights.HighPriority) > 0 {
+		fmt.Fprintf(w, "\n%s (%d)\n", paint("[高优 P0/P1]", ansiBold, useColor), len(st.Highlights.HighPriority))
+		_ = renderRecordListTable(w, compactToRecords(st.Highlights.HighPriority), formatOptions{Format: formatTable, UseColor: useColor, Action: "ready"})
+	}
+	return nil
+}
+
+func renderStatusMD(w io.Writer, st workspace.WorkspaceStatus) error {
+	fmt.Fprintf(w, "# WorkDeck Status (v%s)\n", st.Version)
+	if st.Workspace != "" {
+		fmt.Fprintf(w, "workspace: `%s`\n", st.Workspace)
+	}
+	bs := st.Counts.ByState
+	fmt.Fprintf(w, "counts: total=%d | doing=%d verify=%d blocked=%d ready=%d backlog=%d done=%d | todo=%d | inbox=%d pending_suggestions=%d | due=%d notices=%d\n",
+		st.Counts.Total, bs["doing"], bs["verify"], bs["blocked"], bs["ready"], bs["backlog"], bs["done"],
+		bs["todo"], bs["inbox"], st.Counts.PendingSuggestions, st.Counts.SchedulesDue, st.Counts.OpenNotices)
+	if st.Sync.Git {
+		line := fmt.Sprintf("sync: branch=%s dirty=%d (mod=%d untracked=%d) ahead=%d",
+			dashIfEmpty(st.Sync.Branch), st.Sync.Dirty, st.Sync.Modified, st.Sync.Untracked, st.Sync.Ahead)
+		if st.Sync.RecommendSync && st.Sync.Recommendation != "" {
+			line += " | ⚠ " + st.Sync.Recommendation
+		}
+		fmt.Fprintln(w, line)
+	}
+	if len(st.OpenNotices) > 0 {
+		fmt.Fprintf(w, "\n## Open Notices (%d)\n", len(st.OpenNotices))
+		for _, r := range compactToRecords(st.OpenNotices) {
+			fmt.Fprintln(w, formatRecordBulletMD(r))
+		}
+	}
+	if len(st.SchedulesDue) > 0 {
+		fmt.Fprintf(w, "\n## Due Schedules (%d)\n", len(st.SchedulesDue))
+		for _, d := range st.SchedulesDue {
+			fmt.Fprintf(w, "- `%s` [%s | next:%s] %s\n", d.ID, d.Mode, shortTime(d.NextRunAt), d.Title)
+		}
+	}
+	if len(st.Highlights.Doing) > 0 {
+		fmt.Fprintf(w, "\n## Doing (%d)\n", len(st.Highlights.Doing))
+		for _, r := range compactToRecords(st.Highlights.Doing) {
+			fmt.Fprintln(w, formatRecordBulletMD(r))
+		}
+	}
+	if len(st.Highlights.Verify) > 0 {
+		fmt.Fprintf(w, "\n## Verify (%d)\n", len(st.Highlights.Verify))
+		for _, r := range compactToRecords(st.Highlights.Verify) {
+			fmt.Fprintln(w, formatRecordBulletMD(r))
+		}
+	}
+	if len(st.Highlights.HighPriority) > 0 {
+		fmt.Fprintf(w, "\n## High Priority P0/P1 (%d)\n", len(st.Highlights.HighPriority))
+		for _, r := range compactToRecords(st.Highlights.HighPriority) {
+			fmt.Fprintln(w, formatRecordBulletMD(r))
+		}
+	}
+	return nil
 }

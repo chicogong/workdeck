@@ -99,6 +99,8 @@ type Input struct {
 	FailureThreshold int    `json:"failure_threshold,omitempty"`
 	SnoozeFor        string `json:"snooze_for,omitempty"`
 	Channel          string `json:"channel,omitempty"`
+	Compact          bool   `json:"compact,omitempty"`
+	Pending          bool   `json:"pending,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
@@ -493,6 +495,9 @@ func (s *Store) triage(in Input, idea Record) (any, error) {
 func (s *Store) run(in Input) (any, error) {
 	in.Note = strings.TrimSpace(in.Note)
 	in.Actor = strings.TrimSpace(in.Actor)
+	if in.Pending && in.Action != "inbox.list" {
+		return nil, errors.New("--pending 仅支持用于 idea list / suggestion list")
+	}
 	switch in.Action {
 	case "poll":
 		return s.poll(in)
@@ -503,11 +508,20 @@ func (s *Store) run(in Input) (any, error) {
 		return s.queue(in), nil
 	case "ready":
 		if in.ID == "" {
-			return s.readyQueue(in), nil
+			q := s.readyQueue(in)
+			if in.Compact {
+				return compactRecords(q), nil
+			}
+			return q, nil
 		}
 	case "todo.archive":
 		return s.archiveTodos(in)
+	case "status":
+		return s.status(), nil
 	case "brief":
+		if in.Compact {
+			return s.compactBrief(), nil
+		}
 		return s.brief(), nil
 	case "list", "inbox.list", "todo.list", "search":
 		if in.Action == "search" && strings.TrimSpace(in.Query) == "" {
@@ -534,6 +548,10 @@ func (s *Store) run(in Input) (any, error) {
 		sugStateFilter, err := cleanSuggestionState(in.SuggestionState)
 		if err != nil {
 			return nil, err
+		}
+		if in.Pending {
+			kindFilter = "suggestion"
+			sugStateFilter = "pending"
 		}
 		harnessFilter := strings.TrimSpace(in.SuggestedHarness)
 		modelFilter := strings.TrimSpace(in.SuggestedModel)
@@ -594,6 +612,9 @@ func (s *Store) run(in Input) (any, error) {
 				}
 			}
 			out = append(out, r)
+		}
+		if in.Compact {
+			return compactRecords(out), nil
 		}
 		return out, nil
 	case "agent.bind":
