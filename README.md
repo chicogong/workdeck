@@ -126,13 +126,33 @@ workdeck schedule install-daemon   # macOS 单心跳 launchd（com.aimake.workde
 
 完整架构与跨设备防重复设计见 [`docs/recurring-schedules-rfc.md`](docs/recurring-schedules-rfc.md)。
 
+### 异常信号与本地通知（`NOTICE-*` · `Notifier`）
+
+站点巡检、CI 告警等高频信号与可执行任务分层解耦，正常心跳零 Git 噪音，只在异常边沿触发提醒：
+
+- **正常心跳不污染仓库**：`status=ok` 仅更新本地 `.runtime/probes.json`（自动加入 `.git/info/exclude`，`syncInit` 写入 `.gitignore`），不生成 Markdown。
+- **异常去重与防抖**：`status=fail` 按 `key` 聚合，连续失败达到阈值才写入 `notices/NOTICE-<16-hex>.md`；Web 端在有活跃告警时于顶部展示紧凑横幅，支持一键 **升级待办**、**暂缓 24h**、**关闭**。
+- **本地多通道推送**：通道配置存放在 `~/.config/workdeck/notifiers.yaml`（可用 `WORKDECK_NOTIFIERS_CONFIG` 覆盖），支持 **Bark**、**Webhook** 与 **macOS 系统通知**，密钥永不入 Git；支持静默时段与 `critical` 穿透。
+- **内部任务流转提醒**：任务 `report`（待验收）或 `block`（受阻/急需拍板）时直接发送边沿通知，不落盘 `NOTICE-*.md`（设 `WORKDECK_DISABLE_INTERNAL_NOTICES=1` 可关闭）。
+
+```sh
+workdeck notice report --key site:example --status fail --severity critical --title 'example HTTP 502' --threshold 2
+workdeck notice report --key site:example --status ok    # 自动恢复并触发恢复通知
+workdeck notice list --state open
+workdeck notice promote NOTICE编号 --target todo --priority P1
+workdeck notifier status
+workdeck notifier test --channel bark --severity info
+```
+
+完整设计与配置示例见 [`docs/notice-and-notifiers-rfc.md`](docs/notice-and-notifiers-rfc.md)。
+
 ### 工作区来源
 
 目录与 App 共用当前根目录，可用 `WORKDECK_CATALOG` 或 `--catalog-root` 覆盖。首次初始化从工作区发现仓库与 Markdown，索引写在数据目录的 `catalog-index.json`。设置中的「重新扫描工作区」和 `workdeck catalog.scan` 都能刷新。手工指定的来源单独保存在 `.workdeck/catalog.json`。示例见[目录来源配置](docs/catalog.md)。查看远端 PR 和 Issue 需要已登录的 `gh`，各返回最多 20 条。云盘、部署和其他资源可登记为 HTTPS 指针。
 
 ## 保存、同步与恢复
 
-`workdeck.version` 标识专用工作区。`inbox/`、`todos/`、`tasks/`、`catalog/` 保存每条记录的 Markdown。YAML 文件头保存稳定编号、状态、修订和事件，正文保存需求、复选框、方案、报告和体验步骤。可以查看 Git 差异；手工编辑请保留段落标记，并避开正在写入的 Agent。App 与 CLI 通过同一个目录锁串行化读写，未完成的批量写入会在下一次访问时重放。
+`workdeck.version` 标识专用工作区。`inbox/`、`todos/`、`tasks/`、`schedules/`、`notices/`、`catalog/` 保存每条记录的 Markdown。YAML 文件头保存稳定编号、状态、修订和事件，正文保存需求、复选框、方案、报告和体验步骤。可以查看 Git 差异；手工编辑请保留段落标记，并避开正在写入的 Agent。App 与 CLI 通过同一个目录锁串行化读写，未完成的批量写入会在下一次访问时重放。
 
 通过「文件 → 导出工作区备份」保存 ZIP，或在 CLI 中运行：
 
@@ -146,7 +166,7 @@ workdeck --dir /path/to/new-workspace import --path workdeck-backup.zip
 
 电脑在线时可连接原有 AI 会话，电脑关机时可选已配置 WorkDeck 的云环境。让 AI 用 CLI 查重、写入并返回编号。跨设备共享时，把数据目录单独放入私有 Git 仓库，或从 [workdeck-workspace-template](https://github.com/chicogong/workdeck-workspace-template) 创建私有副本。检查模板自带的工作流，日常记待办和同步无需 Issue 或 GitHub Actions。
 
-WorkDeck 1.2 自动刷新本机数据。启动或点刷新不会从远端拉取。确认数据分支和上游正确后，在干净的工作区运行 `workdeck sync pull`。核对本次改动后用 `workdeck sync auto` 自动提交并推送，再从另一端拉取并按 ID 回读。没有上游时可能只完成本地提交。详见[多机同步验收清单](docs/cross-device-remote-collab-plan.md)和[本地 MCP 与 GitHub 模板设计](docs/github-backed-workspace.md)。
+WorkDeck 默认自动刷新本机数据，并可在桌面端设置中按需开启可选的 fast-forward 自动 pull（远端有冲突或本地工作区不干净时自动跳过）。手动拉取时，确认数据分支和上游正确后，在干净的工作区运行 `workdeck sync pull`。核对本次改动后用 `workdeck sync auto` 自动提交并推送，再从另一端拉取并按 ID 回读。没有上游时可能只完成本地提交。详见[多机同步验收清单](docs/cross-device-remote-collab-plan.md)和[本地 MCP 与 GitHub 模板设计](docs/github-backed-workspace.md)。
 
 ## 验证
 

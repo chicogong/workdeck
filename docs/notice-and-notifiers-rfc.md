@@ -129,11 +129,10 @@ channels:
 
 ## 5. WorkDeck 内部事件联动
 
-无需额外配置，WorkDeck 在核心任务流转时自动产生轻量信号（可通过 `WORKDECK_DISABLE_INTERNAL_NOTICES=1` 关闭）：
+无需额外配置，WorkDeck 在核心任务流转时直接调用本地 `dispatchNotifiers` 发送一次性边沿通知（不落盘 `NOTICE-*.md`，可通过 `WORKDECK_DISABLE_INTERNAL_NOTICES=1` 关闭）：
 
-- `report`（任务进入 `verify`）：发射 `key=task:<ID>:verify`、`severity=info`、`source_kind=task`。
-- `block`（任务进入 `blocked`）：发射 `key=task:<ID>:blocked`、`severity=warn`（若 `need_decision=true` 则为 `critical`）、`source_kind=task`。
-- `accept` / `ready` / `reopen`：自动将对应的 `task:<ID>:verify` 或 `task:<ID>:blocked` Notice 静默标记为 `resolved`。
+- `report`（任务进入 `verify`）：发送 `key=task:<ID>:verify`、`severity=info`、`source_kind=task`。
+- `block`（任务进入 `blocked`）：发送 `key=task:<ID>:blocked`、`severity=warn`（若 `need_decision=true` 则为 `critical`）、`source_kind=task`。
 
 ## 6. UI 呈现原则
 
