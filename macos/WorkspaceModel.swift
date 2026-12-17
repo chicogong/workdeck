@@ -99,6 +99,27 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   var isTask: Bool { id.hasPrefix("TASK-") }
   var isSchedule: Bool { id.hasPrefix("SCHED-") }
   var isNotice: Bool { id.hasPrefix("NOTICE-") }
+  var normalizedSeverity: String {
+    switch (severity ?? "info").lowercased() {
+    case "critical": return "critical"
+    case "warn", "warning": return "warn"
+    default: return "info"
+    }
+  }
+  var severityRank: Int {
+    switch normalizedSeverity {
+    case "critical": return 3
+    case "warn": return 2
+    default: return 1
+    }
+  }
+  var severityLabel: String {
+    switch normalizedSeverity {
+    case "critical": return "CRITICAL"
+    case "warn": return "WARN"
+    default: return "INFO"
+    }
+  }
   var isSuggestion: Bool { isIdea && kind == "suggestion" }
   var isUrgentDecision: Bool { isTask && (state == "blocked" || needDecision == true) }
   var kindLabel: String? {
@@ -385,6 +406,14 @@ struct AgentInfo: Identifiable {
   var recent: [(WorkRecord, WorkEvent)] = []
 }
 
+func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
+  notices.sorted { a, b in
+    if a.severityRank != b.severityRank { return a.severityRank > b.severityRank }
+    if a.updated != b.updated { return a.updated > b.updated }
+    return a.id < b.id
+  }
+}
+
 @MainActor final class WorkspaceModel: ObservableObject {
   let api: WorkspaceAPI
   let root, directory: URL
@@ -417,6 +446,7 @@ struct AgentInfo: Identifiable {
   }
   private(set) var agents: [AgentInfo] = []
   private(set) var recentDeliveryCount = 0
+  @Published private(set) var openNotices: [WorkRecord] = []
   @Published var catalog = DirectoryInfo() {
     didSet { catalogVersion += 1 }
   }
@@ -932,6 +962,8 @@ struct AgentInfo: Identifiable {
   func reveal(_ record: WorkRecord) {
     if area == .agent && rows().contains(where: { $0.id == record.id }) {
       select(record.id)
+    } else if record.isNotice {
+      select(record.id)
     } else if record.isSchedule {
       navigate(.schedules)
       selected = record.id
@@ -1161,6 +1193,11 @@ struct AgentInfo: Identifiable {
         records = updated
         chooseFirst()
       }
+      if let notices = data.openNotices {
+        openNotices = sortedOpenNotices(notices)
+      } else if data.records != nil {
+        openNotices = []
+      }
       if let stamp = data.catalogStamp {
         let changed = lastCatalogStamp != nil && lastCatalogStamp != stamp
         lastCatalogStamp = stamp
@@ -1258,6 +1295,100 @@ struct AgentInfo: Identifiable {
     else { return }
     let before = delta < 0 ? items[i - 1].id : (i + 2 < items.count ? items[i + 2].id : "")
     act("todo.move", r, ["before": before])
+  }
+  func promoteNotice(_ notice: WorkRecord, target: String = "todo") {
+    guard !inFlightIDs.contains(notice.id) else { return }
+    let normalizedTarget = target == "task" ? "task" : "todo"
+    inFlightIDs.insert(notice.id)
+    Task {
+      defer { inFlightIDs.remove(notice.id) }
+      do {
+        let created = try await api.get(
+          WorkRecord.self, "notice.promote",
+          [
+            "id": notice.id,
+            "target": normalizedTarget,
+            "revision": notice.revision,
+            "actor": "human",
+          ])
+        await refresh()
+        if selected == notice.id {
+          reveal(created)
+        }
+        notify(
+          normalizedTarget == "task"
+            ? L("已升级为 Agent 任务：\(created.title)", "Promoted to Agent Task: \(created.title)")
+            : L("已升级为个人待办：\(created.title)", "Promoted to TODO: \(created.title)")
+        )
+      } catch {
+        notify(error.localizedDescription)
+        await refresh()
+      }
+    }
+  }
+  func snoozeNotice(_ notice: WorkRecord, duration: String = "24h") {
+    guard !inFlightIDs.contains(notice.id) else { return }
+    inFlightIDs.insert(notice.id)
+    Task {
+      defer { inFlightIDs.remove(notice.id) }
+      do {
+        _ = try await api.get(
+          WorkRecord.self, "notice.snooze",
+          [
+            "id": notice.id,
+            "snooze_for": duration,
+            "revision": notice.revision,
+            "actor": "human",
+          ])
+        await refresh()
+        notify(L("已静默该信号 \(duration)", "Snoozed notice for \(duration)"))
+      } catch {
+        notify(error.localizedDescription)
+        await refresh()
+      }
+    }
+  }
+  func dismissNotice(_ notice: WorkRecord) {
+    guard !inFlightIDs.contains(notice.id) else { return }
+    inFlightIDs.insert(notice.id)
+    Task {
+      defer { inFlightIDs.remove(notice.id) }
+      do {
+        _ = try await api.get(
+          WorkRecord.self, "notice.dismiss",
+          [
+            "id": notice.id,
+            "revision": notice.revision,
+            "actor": "human",
+          ])
+        await refresh()
+        notify(L("已忽略该信号", "Notice dismissed"))
+      } catch {
+        notify(error.localizedDescription)
+        await refresh()
+      }
+    }
+  }
+  func resolveNotice(_ notice: WorkRecord) {
+    guard !inFlightIDs.contains(notice.id) else { return }
+    inFlightIDs.insert(notice.id)
+    Task {
+      defer { inFlightIDs.remove(notice.id) }
+      do {
+        _ = try await api.get(
+          WorkRecord.self, "notice.resolve",
+          [
+            "id": notice.id,
+            "revision": notice.revision,
+            "actor": "human",
+          ])
+        await refresh()
+        notify(L("已标记信号已解决", "Notice resolved"))
+      } catch {
+        notify(error.localizedDescription)
+        await refresh()
+      }
+    }
   }
   func openChat(_ name: String, record: WorkRecord? = nil) {
     if name == "coordinator" {

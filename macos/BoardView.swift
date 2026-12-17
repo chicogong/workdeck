@@ -519,6 +519,7 @@ struct BoardOverview: View {
           }
         }
 
+        NoticeBannerStrip(model: model)
         exampleBanner
         kpiGrid
         recurringSchedulesSection
