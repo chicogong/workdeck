@@ -553,11 +553,14 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_list_memories",
-			Description: "List pointer-first memory links from .workdeck/memories/links.yaml with resolved path status and staging inbox count, optionally filtered by domain.",
+			Description: "List pointer-first memory links from .workdeck/memories/links.yaml with resolved path status and staging inbox count, optionally filtered by domain, tag, keyword query, or broken local_file status.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"domain": memoryDomainFilterSchema,
+					"tag":    map[string]any{"type": "string", "description": "Optional tag filter (case-insensitive exact match)."},
+					"q":      map[string]any{"type": "string", "description": "Optional case-insensitive search query matching id, title, summary, path, url, or tags."},
+					"broken": map[string]any{"type": "boolean", "description": "If true, return only local_file links whose target file does not exist."},
 				},
 			},
 		},
@@ -587,6 +590,7 @@ func mcpTools() []mcpTool {
 					"path":        map[string]any{"type": "string", "description": "Local file path for local_file links (supports $WORKSPACE_ROOT/... and ~/...)."},
 					"source_url":  map[string]any{"type": "string", "description": "HTTP(S) URL for web_url links (never auto-fetched)."},
 					"body":        map[string]any{"type": "string", "description": "Summary description or inline memory content."},
+					"tags":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional tags for progressive filtering."},
 				},
 			},
 		},
@@ -641,7 +645,54 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_memory_inbox",
-			Description: "Inspect the memory staging inbox (.workdeck/memories/_inbox.md) and return its path, entry count, and Markdown body.",
+			Description: "Inspect the memory staging inbox (.workdeck/memories/_inbox.md) and return structured items (with deterministic 8-hex IDs), entry count, path, and raw Markdown body.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:        "workdeck_promote_memory",
+			Description: "Promote a staged entry from .workdeck/memories/_inbox.md into .workdeck/memories/links.yaml (inline by default, or local_file/web_url when path/source_url is given) and remove it from _inbox.md.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"inbox_id"},
+				"properties": map[string]any{
+					"inbox_id":    map[string]any{"type": "string", "description": "Inbox item ID returned by workdeck_memory_inbox."},
+					"id":          map[string]any{"type": "string", "description": "Optional custom link ID in links.yaml (auto-slugged if omitted)."},
+					"title":       map[string]any{"type": "string", "description": "Optional title override (defaults to inbox entry title)."},
+					"domain":      memoryDomainSchema,
+					"inject_mode": memoryInjectModeSchema,
+					"source_type": map[string]any{"type": "string", "enum": []string{"local_file", "web_url", "inline"}, "description": "Optional source type (auto-inferred from path/source_url, defaulting to inline)."},
+					"path":        map[string]any{"type": "string", "description": "Optional local file path (switches source_type to local_file)."},
+					"source_url":  map[string]any{"type": "string", "description": "Optional HTTP(S) URL (switches source_type to web_url)."},
+					"body":        map[string]any{"type": "string", "description": "Optional summary or inline body override (defaults to inbox entry body)."},
+					"tags":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional tags for the promoted memory link."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_drop_memory_inbox",
+			Description: "Drop a single reviewed or rejected entry from .workdeck/memories/_inbox.md by inbox item ID without touching links.yaml or original files.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{"type": "string", "description": "Inbox item ID returned by workdeck_memory_inbox."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_clear_memory_inbox",
+			Description: "Clear all staged entries from .workdeck/memories/_inbox.md without touching links.yaml or original files.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:        "workdeck_memory_doctor",
+			Description: "Audit .workdeck/memories/links.yaml (strictly read-only) for missing files, empty paths/URLs, invalid domains or inject_modes, and duplicate IDs, returning structured diagnostics and summary counts.",
 			InputSchema: map[string]any{
 				"type":       "object",
 				"properties": map[string]any{},
@@ -789,6 +840,12 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Summary          string   `json:"summary"`
 		Source           string   `json:"source"`
 		IDs              []string `json:"ids"`
+		InboxID          string   `json:"inbox_id"`
+		LinkID           string   `json:"link_id"`
+		Tag              string   `json:"tag"`
+		Tags             []string `json:"tags"`
+		Q                string   `json:"q"`
+		Broken           bool     `json:"broken"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -912,6 +969,9 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 	case "workdeck_list_memories":
 		in.Action = "memory.list"
 		in.Target = firstNonEmpty(args.Domain, args.Target)
+		in.Tag = args.Tag
+		in.Query = firstNonEmpty(args.Q, args.Query)
+		in.BrokenOnly = args.Broken
 	case "workdeck_show_memory":
 		in.Action = "memory.show"
 	case "workdeck_add_memory":
@@ -922,6 +982,7 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Path = args.Path
 		in.SourceURL = firstNonEmpty(args.SourceURL, args.URL)
 		in.Body = firstNonEmpty(args.Body, args.Summary)
+		in.Tags = args.Tags
 	case "workdeck_remove_memory":
 		in.Action = "memory.remove"
 	case "workdeck_set_memory":
@@ -939,6 +1000,29 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		}
 	case "workdeck_memory_inbox":
 		in.Action = "memory.inbox"
+	case "workdeck_promote_memory":
+		in.Action = "memory.promote"
+		in.InboxID = args.InboxID
+		if in.InboxID != "" {
+			in.LinkID = firstNonEmpty(args.LinkID, args.ID)
+			in.ID = ""
+		} else {
+			in.LinkID = args.LinkID
+		}
+		in.Target = firstNonEmpty(args.Domain, args.Target)
+		in.State = firstNonEmpty(args.InjectMode, args.Mode, args.State)
+		in.Kind = firstNonEmpty(args.SourceType, args.Kind)
+		in.Path = args.Path
+		in.SourceURL = firstNonEmpty(args.SourceURL, args.URL)
+		in.Body = firstNonEmpty(args.Body, args.Summary)
+		in.Tags = args.Tags
+	case "workdeck_drop_memory_inbox":
+		in.Action = "memory.inbox.drop"
+		in.ID = firstNonEmpty(args.InboxID, args.ID)
+	case "workdeck_clear_memory_inbox":
+		in.Action = "memory.inbox.clear"
+	case "workdeck_memory_doctor":
+		in.Action = "memory.doctor"
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}

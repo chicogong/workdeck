@@ -301,3 +301,297 @@ links:
 		t.Fatalf("unexpected ~/ resolution: %+v", shownHome)
 	}
 }
+
+func TestMemoryInboxStructuredLifecycleAndPromote(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".workdeck")
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	userFile := filepath.Join(root, "GUIDE.md")
+	userOrig := "# Guide\nNever mutate me.\n"
+	if err := os.WriteFile(userFile, []byte(userOrig), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Stage 3 entries via memory.propose (including multiline note).
+	p1Any, err := Dispatch(dir, root, Input{
+		Action:   "memory.propose",
+		ID:       "TASK-101",
+		Proposal: Proposal{Title: "Table-driven Go tests", Body: "Prefer subtests with t.Parallel().\nAlways run go test -race."},
+		Target:   "open-source",
+		Actor:    "cursor",
+	})
+	if err != nil {
+		t.Fatalf("propose 1 failed: %v", err)
+	}
+	p2Any, err := Dispatch(dir, root, Input{
+		Action:   "memory.propose",
+		ID:       "TASK-102",
+		Proposal: Proposal{Title: "Guide pointer candidate", Body: "Link to GUIDE.md for onboarding"},
+		Target:   "global",
+		Actor:    "gemini",
+	})
+	if err != nil {
+		t.Fatalf("propose 2 failed: %v", err)
+	}
+	p3Any, err := Dispatch(dir, root, Input{
+		Action:   "memory.propose",
+		Proposal: Proposal{Title: "Stale scratch note", Body: "Drop this entry later"},
+		Target:   "personal",
+		Actor:    "codex",
+	})
+	if err != nil {
+		t.Fatalf("propose 3 failed: %v", err)
+	}
+
+	id1 := p1Any.(map[string]any)["inbox_id"].(string)
+	id2 := p2Any.(map[string]any)["inbox_id"].(string)
+	id3 := p3Any.(map[string]any)["inbox_id"].(string)
+	if len(id1) != 8 || len(id2) != 8 || len(id3) != 8 || id1 == id2 || id2 == id3 {
+		t.Fatalf("expected distinct 8-hex deterministic inbox IDs, got %q, %q, %q", id1, id2, id3)
+	}
+
+	// Inspect structured items alongside backward-compatible fields.
+	inbox1 := DispatchOrFatal(t, dir, root, Input{Action: "memory.inbox"}).(map[string]any)
+	if inbox1["inbox_count"] != 3 {
+		t.Fatalf("expected inbox_count=3, got %v", inbox1["inbox_count"])
+	}
+	items := inbox1["items"].([]MemoryInboxItem)
+	if len(items) != 3 {
+		t.Fatalf("expected 3 structured items, got %d", len(items))
+	}
+	if items[0].ID != id1 || items[0].Title != "Table-driven Go tests" || items[0].Domain != "open-source" || items[0].Actor != "cursor" || items[0].Source != "TASK-101" || !strings.Contains(items[0].Body, "Always run go test -race.") {
+		t.Fatalf("unexpected parsed item[0]: %+v", items[0])
+	}
+	// Deterministic parsing: second read yields exact same IDs.
+	inboxAgain := DispatchOrFatal(t, dir, root, Input{Action: "memory.inbox"}).(map[string]any)
+	itemsAgain := inboxAgain["items"].([]MemoryInboxItem)
+	for i := range items {
+		if items[i].ID != itemsAgain[i].ID {
+			t.Fatalf("inbox ID not deterministic at index %d: %s vs %s", i, items[i].ID, itemsAgain[i].ID)
+		}
+	}
+
+	// 1. Promote item 1 as default inline with custom ID, mode, domain override, and tags.
+	prom1 := DispatchOrFatal(t, dir, root, Input{
+		Action: "memory.promote",
+		ID:     id1,
+		LinkID: "go-test-rules",
+		Target: "open-source",
+		State:  "always",
+		Tags:   []string{"go, testing", "Testing"},
+	}).(map[string]any)
+	if prom1["id"] != "go-test-rules" || prom1["inbox_count"] != 2 {
+		t.Fatalf("unexpected promote 1 result: %+v", prom1)
+	}
+	promotedView := prom1["promoted"].(MemoryLinkView)
+	if promotedView.SourceType != "inline" || promotedView.InjectMode != "always" || !promotedView.Exists || len(promotedView.Tags) != 2 {
+		t.Fatalf("unexpected promoted inline link: %+v", promotedView)
+	}
+	// Remaining items keep their deterministic IDs unchanged.
+	remItems := prom1["items"].([]MemoryInboxItem)
+	if len(remItems) != 2 || remItems[0].ID != id2 || remItems[1].ID != id3 {
+		t.Fatalf("remaining inbox items changed unexpectedly: %+v", remItems)
+	}
+
+	// 2. Promote item 2 as local_file pointer.
+	prom2 := DispatchOrFatal(t, dir, root, Input{
+		Action: "memory.promote",
+		ID:     id2,
+		Path:   "$WORKSPACE_ROOT/GUIDE.md",
+		Tags:   []string{"docs", "onboarding"},
+	}).(map[string]any)
+	pv2 := prom2["promoted"].(MemoryLinkView)
+	if pv2.SourceType != "local_file" || pv2.ResolvedPath != userFile || !pv2.Exists || pv2.InjectMode != "on_demand" {
+		t.Fatalf("unexpected promoted local_file link: %+v", pv2)
+	}
+
+	// Promoting missing ID or duplicate custom ID fails cleanly without mutating inbox.
+	if _, err := Dispatch(dir, root, Input{Action: "memory.promote", ID: "deadbeef"}); err == nil {
+		t.Fatal("expected error promoting missing inbox ID")
+	}
+	if _, err := Dispatch(dir, root, Input{Action: "memory.promote", ID: id3, LinkID: "go-test-rules"}); err == nil {
+		t.Fatal("expected duplicate link ID error on promote")
+	}
+
+	// 3. Drop item 3 cleanly.
+	dropped := DispatchOrFatal(t, dir, root, Input{Action: "memory.inbox.drop", ID: id3}).(map[string]any)
+	if dropped["inbox_count"] != 0 || len(dropped["items"].([]MemoryInboxItem)) != 0 {
+		t.Fatalf("expected empty inbox after drop, got %+v", dropped)
+	}
+	if _, err := Dispatch(dir, root, Input{Action: "memory.inbox.drop", ID: id3}); err == nil {
+		t.Fatal("expected error dropping already-removed inbox ID")
+	}
+
+	// 4. Add two more entries and clear all with memory.inbox.clear.
+	DispatchOrFatal(t, dir, root, Input{Action: "memory.propose", Proposal: Proposal{Title: "Temp A", Body: "A"}})
+	DispatchOrFatal(t, dir, root, Input{Action: "memory.propose", Proposal: Proposal{Title: "Temp B", Body: "B"}})
+	cleared := DispatchOrFatal(t, dir, root, Input{Action: "memory.inbox.clear"}).(map[string]any)
+	if cleared["cleared"] != 2 || cleared["inbox_count"] != 0 {
+		t.Fatalf("unexpected inbox clear result: %+v", cleared)
+	}
+	// Links and original user file are untouched.
+	afterClearList := DispatchOrFatal(t, dir, root, Input{Action: "memory.list"}).(MemoryListResult)
+	if len(afterClearList.Links) != 2 {
+		t.Fatalf("expected 2 promoted links preserved, got %d", len(afterClearList.Links))
+	}
+	gotUser, err := os.ReadFile(userFile)
+	if err != nil || string(gotUser) != userOrig {
+		t.Fatalf("original user file was modified: err=%v, got=%q", err, string(gotUser))
+	}
+}
+
+func TestMemoryListFiltersAndDoctor(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".workdeck")
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	okFile := filepath.Join(root, "ARCH.md")
+	okOrig := "# Architecture\nClean boundaries.\n"
+	if err := os.WriteFile(okFile, []byte(okOrig), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	DispatchOrFatal(t, dir, root, Input{
+		Action:   "memory.add",
+		ID:       "arch-doc",
+		Proposal: Proposal{Title: "Architecture Notes", Body: "System design overview"},
+		Path:     "$WORKSPACE_ROOT/ARCH.md",
+		Target:   "open-source",
+		State:    "always",
+		Tags:     []string{"Go", "architecture"},
+	})
+	DispatchOrFatal(t, dir, root, Input{
+		Action:   "memory.add",
+		ID:       "broken-doc",
+		Proposal: Proposal{Title: "Broken Spec", Body: "Old moved file"},
+		Path:     "$WORKSPACE_ROOT/MISSING.md",
+		Target:   "open-source",
+		State:    "on_demand",
+		Tags:     []string{"spec"},
+	})
+	DispatchOrFatal(t, dir, root, Input{
+		Action:    "memory.add",
+		ID:        "ext-ref",
+		Proposal:  Proposal{Title: "External RFC", Body: "MCP protocol spec"},
+		SourceURL: "https://example.com/mcp",
+		Target:    "global",
+		State:     "manual",
+		Tags:      []string{"mcp", "go"},
+	})
+	DispatchOrFatal(t, dir, root, Input{
+		Action:   "memory.add",
+		ID:       "inline-tip",
+		Proposal: Proposal{Title: "Quick Tip", Body: "Run make check before PR"},
+		Target:   "work",
+		State:    "on_demand",
+		Tags:     []string{"ci"},
+	})
+
+	// 1. Tag filter (case-insensitive)
+	byTag := DispatchOrFatal(t, dir, root, Input{Action: "memory.list", Tag: "GO"}).(MemoryListResult)
+	if len(byTag.Links) != 2 {
+		t.Fatalf("expected 2 links tagged Go/go, got %d: %+v", len(byTag.Links), byTag.Links)
+	}
+
+	// 2. Query filter (matches title/summary/id/path/url/tags case-insensitively)
+	byQ := DispatchOrFatal(t, dir, root, Input{Action: "memory.list", Query: "protocol"}).(MemoryListResult)
+	if len(byQ.Links) != 1 || byQ.Links[0].ID != "ext-ref" {
+		t.Fatalf("expected ext-ref from query 'protocol', got %+v", byQ.Links)
+	}
+	byQPath := DispatchOrFatal(t, dir, root, Input{Action: "memory.list", Query: "ARCH.md"}).(MemoryListResult)
+	if len(byQPath.Links) != 1 || byQPath.Links[0].ID != "arch-doc" {
+		t.Fatalf("expected arch-doc from query 'ARCH.md', got %+v", byQPath.Links)
+	}
+
+	// 3. Broken filter returns ONLY local_file entries with exists == false
+	byBroken := DispatchOrFatal(t, dir, root, Input{Action: "memory.list", BrokenOnly: true}).(MemoryListResult)
+	if len(byBroken.Links) != 1 || byBroken.Links[0].ID != "broken-doc" {
+		t.Fatalf("expected only broken-doc from --broken, got %+v", byBroken.Links)
+	}
+
+	// 4. Composed filters (domain + tag + query)
+	composed := DispatchOrFatal(t, dir, root, Input{Action: "memory.list", Target: "open-source", Tag: "go", Query: "design"}).(MemoryListResult)
+	if len(composed.Links) != 1 || composed.Links[0].ID != "arch-doc" {
+		t.Fatalf("unexpected composed filter result: %+v", composed.Links)
+	}
+
+	// 5. Doctor on registry with 1 broken local_file
+	doc1 := DispatchOrFatal(t, dir, root, Input{Action: "memory.doctor"}).(MemoryDoctorResult)
+	if doc1.Healthy || doc1.Summary.TotalLinks != 4 || doc1.Summary.HealthyLinks != 3 || doc1.Summary.BrokenLinks != 1 || doc1.Summary.MissingFiles != 1 {
+		t.Fatalf("unexpected doctor summary: %+v", doc1.Summary)
+	}
+	if len(doc1.Issues) != 1 || doc1.Issues[0].Code != "missing_file" || doc1.Issues[0].LinkID != "broken-doc" {
+		t.Fatalf("unexpected doctor issues: %+v", doc1.Issues)
+	}
+
+	// 6. Doctor audits malformed/duplicate/invalid links.yaml read-only
+	badYAML := `version: 1
+links:
+  - id: arch-doc
+    title: Valid Doc
+    domain: global
+    source_type: local_file
+    path: $WORKSPACE_ROOT/ARCH.md
+    inject_mode: always
+    access: read_only
+  - id: arch-doc
+    title: Duplicate ID
+    domain: bad-domain
+    source_type: local_file
+    path: ""
+    inject_mode: bogus-mode
+    access: read_write
+  - id: bad-url
+    title: ""
+    domain: open-source
+    source_type: web_url
+    url: ftp://invalid.example
+    inject_mode: manual
+  - id: empty-inline
+    title: Empty Inline
+    domain: work
+    source_type: inline
+    inject_mode: on_demand
+`
+	linksPath := filepath.Join(dir, "memories", "links.yaml")
+	if err := os.WriteFile(linksPath, []byte(badYAML), 0644); err != nil {
+		t.Fatal(err)
+	}
+	doc2 := DispatchOrFatal(t, dir, root, Input{Action: "memory.doctor"}).(MemoryDoctorResult)
+	if doc2.Healthy {
+		t.Fatal("expected unhealthy doctor result for broken links.yaml")
+	}
+	if doc2.Summary.DuplicateIDs != 1 || doc2.Summary.MissingFiles != 1 || doc2.Summary.ErrorCount < 5 || doc2.Summary.WarningCount < 3 {
+		t.Fatalf("unexpected comprehensive doctor summary: %+v, issues=%+v", doc2.Summary, doc2.Issues)
+	}
+	codes := map[string]bool{}
+	for _, iss := range doc2.Issues {
+		codes[iss.Code] = true
+	}
+	for _, wantCode := range []string{"duplicate_id", "invalid_domain", "invalid_mode", "empty_path", "non_readonly_access", "empty_title", "invalid_url", "empty_inline"} {
+		if !codes[wantCode] {
+			t.Fatalf("expected diagnostic code %q in %+v", wantCode, doc2.Issues)
+		}
+	}
+	// Verify doctor left both links.yaml and user original file untouched.
+	afterLinks, err := os.ReadFile(linksPath)
+	if err != nil || string(afterLinks) != badYAML {
+		t.Fatal("memory.doctor must be strictly read-only on links.yaml")
+	}
+	afterOrig, err := os.ReadFile(okFile)
+	if err != nil || string(afterOrig) != okOrig {
+		t.Fatal("memory.doctor must never touch original user files")
+	}
+}
+
+func DispatchOrFatal(t *testing.T, dir, root string, in Input) any {
+	t.Helper()
+	out, err := Dispatch(dir, root, in)
+	if err != nil {
+		t.Fatalf("Dispatch(%s) failed: %v", in.Action, err)
+	}
+	return out
+}

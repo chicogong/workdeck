@@ -42,8 +42,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 37 {
-		t.Fatalf("unexpected tools/list response (want 37 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 41 {
+		t.Fatalf("unexpected tools/list response (want 41 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
 	}
 
 	var addResp struct {
@@ -679,4 +679,145 @@ func TestMCPMemoryToolsLifecycleAndIsolation(t *testing.T) {
 			t.Fatalf("JSON-RPC response %d failed: %s", i, line)
 		}
 	}
+}
+
+func TestMCPMemoryWorkbenchV2Tools(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".workdeck")
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	docFile := filepath.Join(root, "PLAYBOOK.md")
+	docOrig := "# Playbook\nKeep read-only.\n"
+	if err := os.WriteFile(docFile, []byte(docOrig), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := &mcpServer{dir: dir, root: root}
+	call := func(name string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return m.callTool(name, raw)
+	}
+
+	// 1. Add links with tags, including one broken local_file.
+	if _, err := call("workdeck_add_memory", map[string]any{
+		"id":          "playbook",
+		"title":       "Engineering Playbook",
+		"domain":      "open-source",
+		"inject_mode": "always",
+		"path":        "$WORKSPACE_ROOT/PLAYBOOK.md",
+		"tags":        []string{"go", "workflow"},
+		"body":        "Core release checklist",
+	}); err != nil {
+		t.Fatalf("workdeck_add_memory playbook failed: %v", err)
+	}
+	if _, err := call("workdeck_add_memory", map[string]any{
+		"id":          "stale-file",
+		"title":       "Stale Pointer",
+		"domain":      "open-source",
+		"inject_mode": "on_demand",
+		"path":        "$WORKSPACE_ROOT/GONE.md",
+		"tags":        []string{"legacy"},
+	}); err != nil {
+		t.Fatalf("workdeck_add_memory stale failed: %v", err)
+	}
+
+	// 2. Filter workdeck_list_memories by tag, q, and broken.
+	byTag := mustCallMCP(t, call, "workdeck_list_memories", map[string]any{"tag": "workflow"}).(workspace.MemoryListResult)
+	if len(byTag.Links) != 1 || byTag.Links[0].ID != "playbook" {
+		t.Fatalf("unexpected tag filter result: %+v", byTag.Links)
+	}
+	byQ := mustCallMCP(t, call, "workdeck_list_memories", map[string]any{"q": "checklist"}).(workspace.MemoryListResult)
+	if len(byQ.Links) != 1 || byQ.Links[0].ID != "playbook" {
+		t.Fatalf("unexpected q filter result: %+v", byQ.Links)
+	}
+	byBroken := mustCallMCP(t, call, "workdeck_list_memories", map[string]any{"broken": true}).(workspace.MemoryListResult)
+	if len(byBroken.Links) != 1 || byBroken.Links[0].ID != "stale-file" {
+		t.Fatalf("unexpected broken filter result: %+v", byBroken.Links)
+	}
+
+	// 3. Propose two inbox entries, inspect structured items, promote one, drop one, clear cleanly.
+	p1 := mustCallMCP(t, call, "workdeck_propose_memory", map[string]any{
+		"title":  "Always use atomicWrite",
+		"note":   "Prevent partial file writes on crashes.",
+		"domain": "open-source",
+		"actor":  "cursor",
+	}).(map[string]any)
+	p2 := mustCallMCP(t, call, "workdeck_propose_memory", map[string]any{
+		"title":  "Temporary note",
+		"note":   "Will be dropped",
+		"domain": "global",
+		"actor":  "gemini",
+	}).(map[string]any)
+
+	inbox := mustCallMCP(t, call, "workdeck_memory_inbox", map[string]any{}).(map[string]any)
+	items := inbox["items"].([]workspace.MemoryInboxItem)
+	if len(items) != 2 || items[0].ID != p1["inbox_id"] || items[1].ID != p2["inbox_id"] {
+		t.Fatalf("unexpected structured inbox items: %+v", items)
+	}
+
+	prom := mustCallMCP(t, call, "workdeck_promote_memory", map[string]any{
+		"inbox_id":    items[0].ID,
+		"id":          "atomic-write-tip",
+		"inject_mode": "on_demand",
+		"tags":        []string{"storage", "go"},
+	}).(map[string]any)
+	if prom["id"] != "atomic-write-tip" || prom["inbox_count"] != 1 {
+		t.Fatalf("unexpected promote result: %+v", prom)
+	}
+
+	drop := mustCallMCP(t, call, "workdeck_drop_memory_inbox", map[string]any{
+		"id": items[1].ID,
+	}).(map[string]any)
+	if drop["inbox_count"] != 0 {
+		t.Fatalf("expected 0 inbox items after drop, got %+v", drop)
+	}
+
+	// Re-stage and clear via workdeck_clear_memory_inbox.
+	mustCallMCP(t, call, "workdeck_propose_memory", map[string]any{"note": "Another note"})
+	cleared := mustCallMCP(t, call, "workdeck_clear_memory_inbox", map[string]any{}).(map[string]any)
+	if cleared["cleared"] != 1 || cleared["inbox_count"] != 0 {
+		t.Fatalf("unexpected clear result: %+v", cleared)
+	}
+
+	// 4. workdeck_memory_doctor catches the stale-file broken pointer.
+	docRes := mustCallMCP(t, call, "workdeck_memory_doctor", map[string]any{}).(workspace.MemoryDoctorResult)
+	if docRes.Healthy || docRes.Summary.MissingFiles != 1 || docRes.Summary.TotalLinks != 3 {
+		t.Fatalf("unexpected doctor result: %+v", docRes)
+	}
+
+	// 5. Stdio JSON-RPC round-trip for doctor + filtered list.
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"workdeck_memory_doctor","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workdeck_list_memories","arguments":{"tag":"go","broken":false}}}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := m.serveStdio(strings.NewReader(input), &out); err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var resp struct {
+			Result struct {
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(line), &resp); err != nil || resp.Result.IsError {
+			t.Fatalf("JSON-RPC response %d failed: %s", i, line)
+		}
+	}
+
+	// Original file strictly untouched.
+	after, err := os.ReadFile(docFile)
+	if err != nil || string(after) != docOrig {
+		t.Fatalf("original file was modified: err=%v", err)
+	}
+}
+
+func mustCallMCP(t *testing.T, call func(string, map[string]any) (any, error), name string, args map[string]any) any {
+	t.Helper()
+	out, err := call(name, args)
+	if err != nil {
+		t.Fatalf("MCP %s failed: %v", name, err)
+	}
+	return out
 }

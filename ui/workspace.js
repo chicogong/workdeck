@@ -105,10 +105,16 @@ function agentRows() {
   );
 }
 let memoryLinks = [],
+  memoryInboxCount = 0,
   memoryDomainFilter = "all",
+  memoryTagFilter = "",
+  memorySearchQuery = "",
+  memoryBrokenOnly = false,
+  memoryKnownTags = [],
   memorySelected = new Set(),
-  memoryPreview = { title: "", body: "", loading: false, error: "" },
-  memoryPreviewEpoch = 0;
+  memoryPreview = { kind: "", title: "", body: "", items: [], doctor: null, loading: false, error: "" },
+  memoryPreviewEpoch = 0,
+  memoryListEpoch = 0;
 function skillLabel(name) {
   if (name === "workspace-coordinator") return t("协调员", "Coordinator");
   if (name === "workspace-worker") return t("执行者", "Worker");
@@ -1028,11 +1034,59 @@ function showSkills() {
   );
 }
 function memoryPreviewHtml() {
-  if (!memoryPreview.loading && !memoryPreview.body && !memoryPreview.error) return "";
-  const bodyHtml = memoryPreview.error
-    ? `<p class="error" role="alert">${esc(memoryPreview.error)}</p>`
-    : `<pre class="memory-preview-body">${esc(memoryPreview.loading && !memoryPreview.body ? t("正在读取…", "Loading…") : memoryPreview.body)}</pre>`;
-  return `<div class="memory-preview"><div class="memory-preview-head"><h3>${esc(memoryPreview.title || t("内容预览", "Preview"))}</h3>${btn(t("收起预览", "Close Preview"), "mempreviewclose", "", "text-btn")}</div>${bodyHtml}</div>`;
+  if (!memoryPreview.loading && !memoryPreview.body && !memoryPreview.error && !memoryPreview.doctor && !(memoryPreview.items && memoryPreview.items.length)) {
+    return "";
+  }
+  const headActions = [];
+  if (memoryPreview.kind === "inbox" && Array.isArray(memoryPreview.items) && memoryPreview.items.length > 0) {
+    headActions.push(btn(t("清空暂存箱", "Clear Inbox"), "meminboxclear", "", "text-btn"));
+  }
+  headActions.push(btn(t("收起预览", "Close Preview"), "mempreviewclose", "", "text-btn"));
+
+  let innerHtml = "";
+  if (memoryPreview.error) {
+    innerHtml = `<p class="error" role="alert">${esc(memoryPreview.error)}</p>`;
+  } else if (memoryPreview.kind === "doctor" && memoryPreview.doctor) {
+    const doc = memoryPreview.doctor;
+    const sum = doc.summary || {};
+    const statusText = doc.healthy
+      ? t("所有记忆链接均健康无异常", "All memory links are healthy")
+      : t(`发现 ${sum.issue_count || 0} 项问题（错误 ${sum.error_count || 0} / 警告 ${sum.warning_count || 0}）`, `Found ${sum.issue_count || 0} issues (${sum.error_count || 0} errors, ${sum.warning_count || 0} warnings)`);
+    const summaryLine = `<div class="memory-doctor-summary"><span class="pill">${esc(t("总计", "Total"))}: ${sum.total_links || 0}</span><span class="pill">${esc(t("健康", "Healthy"))}: ${sum.healthy_links || 0}</span><span class="pill">${esc(t("失效", "Broken"))}: ${sum.broken_links || 0}</span><span class="pill">${esc(t("暂存", "Inbox"))}: ${sum.inbox_count || 0}</span></div>`;
+    const issuesHtml = Array.isArray(doc.issues) && doc.issues.length
+      ? `<div class="memory-doctor-list">${doc.issues
+          .map(
+            (iss) =>
+              `<div class="memory-doctor-item"><div class="section-head"><strong>${esc(iss.link_id || `#${(iss.index || 0) + 1}`)}</strong><span class="pill">${esc(iss.severity || "error")} · ${esc(iss.code || "")}</span></div><p class="sub">${esc(iss.message || "")}</p>${iss.suggestion ? `<small>${esc(iss.suggestion)}</small>` : ""}</div>`,
+          )
+          .join("")}</div>`
+      : `<p class="sub">${esc(statusText)}</p>`;
+    innerHtml = `${summaryLine}${Array.isArray(doc.issues) && doc.issues.length ? `<p class="sub">${esc(statusText)}</p>` : ""}${issuesHtml}`;
+  } else if (memoryPreview.kind === "inbox") {
+    const items = Array.isArray(memoryPreview.items) ? memoryPreview.items : [];
+    const cardsHtml = items.length
+      ? `<div class="memory-inbox-list">${items
+          .map((it) => {
+            const meta = [
+              it.id,
+              it.timestamp,
+              it.actor ? `actor: ${it.actor}` : "",
+              it.source ? `source: ${it.source}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return `<div class="memory-inbox-item"><div class="section-head"><strong>${esc(it.title || it.id)}</strong><span class="pill">${esc(it.domain || "global")}</span></div><small>${esc(meta)}</small>${it.body ? `<p class="sub">${esc(it.body)}</p>` : ""}<div class="actions">${btn(t("升格为记忆", "Promote"), "mempromote", it.id, "primary small")}${btn(t("丢弃", "Drop"), "meminboxdrop", it.id, "text-btn")}</div></div>`;
+          })
+          .join("")}</div>`
+      : "";
+    const bodyText = memoryPreview.loading && !memoryPreview.body
+      ? t("正在读取…", "Loading…")
+      : memoryPreview.body || t("暂存箱为空", "Inbox is empty");
+    innerHtml = `${cardsHtml}<pre class="memory-preview-body">${esc(bodyText)}</pre>`;
+  } else {
+    innerHtml = `<pre class="memory-preview-body">${esc(memoryPreview.loading && !memoryPreview.body ? t("正在读取…", "Loading…") : memoryPreview.body)}</pre>`;
+  }
+  return `<div class="memory-preview"><div class="memory-preview-head"><h3>${esc(memoryPreview.title || t("内容预览", "Preview"))}</h3><div class="memory-preview-actions">${headActions.join("")}</div></div>${innerHtml}</div>`;
 }
 function updateMemoryPreview() {
   const slot = $("#memory-preview");
@@ -1043,6 +1097,61 @@ function updateMemoryPreview() {
   slot.innerHTML = memoryPreviewHtml();
   const pre = slot.querySelector(".memory-preview-body");
   if (pre) pre.scrollTop = 0;
+}
+function memoryListRowsHtml() {
+  const modeOpts = ["always", "on_demand", "manual", "off"];
+  if (!memoryLinks.length) {
+    const hasFilter = memoryDomainFilter !== "all" || memoryTagFilter || memorySearchQuery.trim() || memoryBrokenOnly;
+    return quiet(
+      hasFilter
+        ? t("当前筛选条件下暂无匹配的记忆链接", "No memory links match current filters")
+        : t("当前域下暂无记忆链接，点击「＋ 添加链接」登记", "No memory links in this domain"),
+    );
+  }
+  return memoryLinks
+    .map((m) => {
+      const checked = memorySelected.has(m.id) ? "checked" : "";
+      const selectHtml = `<select aria-label="inject_mode" data-mem-mode="${esc(m.id)}">${modeOpts
+        .map((opt) => `<option value="${opt}" ${m.inject_mode === opt ? "selected" : ""}>${opt}</option>`)
+        .join("")}</select>`;
+      const warn = m.exists === false ? ` <span class="pill">${esc(t("文件缺失", "Missing"))}</span>` : "";
+      const tagsHtml = Array.isArray(m.tags) && m.tags.length
+        ? `<div class="memory-tag-list">${m.tags.map((tg) => `<span class="pill">${esc(tg)}</span>`).join("")}</div>`
+        : "";
+      const targetLoc = m.path || m.url || m.source_type || "";
+      return `<div class="skill-item"><div class="section-head"><label class="memory-check-label"><input type="checkbox" data-mem-check="${esc(m.id)}" ${checked}><strong>${esc(m.title || m.id)}</strong><small>${esc(m.domain || "global")}</small>${warn}</label>${selectHtml}</div><small>${esc(targetLoc)}</small>${tagsHtml}${m.summary ? `<p class="sub">${esc(m.summary)}</p>` : ""}<div class="actions">${btn(t("预览内容", "Preview"), "memshow", m.id, "secondary small")}${btn(t("移除", "Remove"), "memremove", m.id, "text-btn")}</div></div>`;
+    })
+    .join("");
+}
+function updateMemoryList() {
+  const slot = $("#memory-list");
+  if (!slot) {
+    showMemories();
+    return;
+  }
+  slot.innerHTML = memoryListRowsHtml();
+}
+async function loadMemories({ refreshTags = false } = {}) {
+  const epoch = ++memoryListEpoch;
+  const params = {};
+  if (memoryDomainFilter && memoryDomainFilter !== "all") params.target = memoryDomainFilter;
+  if (memoryTagFilter) params.tag = memoryTagFilter;
+  if (memorySearchQuery.trim()) params.query = memorySearchQuery.trim();
+  if (memoryBrokenOnly) params.broken = true;
+  const res = await api("memory.list", params);
+  if (epoch !== memoryListEpoch) return;
+  memoryLinks = Array.isArray(res?.links) ? res.links : [];
+  memoryInboxCount = Number(res?.inbox_count || 0);
+  if (refreshTags || (!memoryTagFilter && !memorySearchQuery.trim() && !memoryBrokenOnly && memoryDomainFilter === "all")) {
+    const tagSet = new Set();
+    for (const m of memoryLinks) {
+      for (const tg of m.tags || []) {
+        const clean = String(tg || "").trim();
+        if (clean) tagSet.add(clean);
+      }
+    }
+    memoryKnownTags = [...tagSet].sort((a, b) => a.localeCompare(b));
+  }
 }
 function showMemories() {
   current = "";
@@ -1059,27 +1168,21 @@ function showMemories() {
         `<button type="button" class="subfilter-chip ${memoryDomainFilter === d ? "active" : ""}" data-act="memdomain" data-arg="${esc(d)}">${esc(label)}</button>`,
     )
     .join("")}</div>`;
-  const visible = memoryLinks.filter((m) => memoryDomainFilter === "all" || m.domain === memoryDomainFilter);
-  const modeOpts = ["always", "on_demand", "manual", "off"];
-  const rowsHtml = visible.length
-    ? visible
-        .map((m) => {
-          const checked = memorySelected.has(m.id) ? "checked" : "";
-          const selectHtml = `<select aria-label="inject_mode" data-mem-mode="${esc(m.id)}">${modeOpts
-            .map((opt) => `<option value="${opt}" ${m.inject_mode === opt ? "selected" : ""}>${opt}</option>`)
-            .join("")}</select>`;
-          const warn = m.exists === false ? ` <span class="pill">${esc(t("文件缺失", "Missing"))}</span>` : "";
-          const targetLoc = m.path || m.url || m.source_type || "";
-          return `<div class="skill-item"><div class="section-head"><label class="memory-check-label"><input type="checkbox" data-mem-check="${esc(m.id)}" ${checked}><strong>${esc(m.title || m.id)}</strong><small>${esc(m.domain || "global")}</small>${warn}</label>${selectHtml}</div><small>${esc(targetLoc)}</small>${m.summary ? `<p class="sub">${esc(m.summary)}</p>` : ""}<div class="actions">${btn(t("预览内容", "Preview"), "memshow", m.id, "secondary small")}${btn(t("移除", "Remove"), "memremove", m.id, "text-btn")}</div></div>`;
-        })
-        .join("")
-    : quiet(t("当前域下暂无记忆链接，点击「＋ 添加链接」登记", "No memory links in this domain"));
+  const tagOpts = [...memoryKnownTags];
+  if (memoryTagFilter && !tagOpts.includes(memoryTagFilter)) tagOpts.push(memoryTagFilter);
+  const searchAndTagBar = `<div class="memory-filter-bar"><input type="search" id="memory-search-input" class="memory-search-input" value="${esc(memorySearchQuery)}" placeholder="${esc(t("搜索 ID、标题、路径、标签…", "Search id, title, path, tags…"))}" aria-label="${esc(t("搜索记忆链接", "Search memory links"))}"><select id="memory-tag-filter" class="memory-tag-select" aria-label="${esc(t("按标签筛选", "Filter by tag"))}"><option value="">${esc(t("全部标签", "All Tags"))}</option>${tagOpts
+    .map((tg) => `<option value="${esc(tg)}" ${memoryTagFilter === tg ? "selected" : ""}>${esc(tg)}</option>`)
+    .join("")}</select><button type="button" class="subfilter-chip ${memoryBrokenOnly ? "active" : ""}" data-act="membroken">${esc(t("仅看失效链接", "Broken Only"))}</button></div>`;
+  const inboxLabel = memoryInboxCount > 0
+    ? t(`查看暂存箱 (${memoryInboxCount})`, `View Inbox (${memoryInboxCount})`)
+    : t("查看暂存箱 (_inbox.md)", "View Inbox");
   openDetail(
     modalHead(t("记忆工作台", "Memory Workbench"), t("指针式上下文管理 · 原文件只读", "Pointer-first Context · Read-only Originals")) +
-      `<div class="actions">${btn(t("＋ 添加链接", "+ Add Link"), "memadd", "", "primary small")}${btn(t("复制选中上下文", "Copy Selected"), "memcopy", "", "secondary small")}${btn(t("查看暂存箱 (_inbox.md)", "View Inbox"), "meminbox", "", "secondary small")}${btn(t("刷新", "Refresh"), "memories", "", "text-btn")}</div>` +
+      `<div class="actions">${btn(t("＋ 添加链接", "+ Add Link"), "memadd", "", "primary small")}${btn(t("复制选中上下文", "Copy Selected"), "memcopy", "", "secondary small")}${btn(inboxLabel, "meminbox", "", "secondary small")}${btn(t("健康检查", "Doctor"), "memdoctor", "", "secondary small")}${btn(t("刷新", "Refresh"), "memories", "", "text-btn")}</div>` +
       filterBar +
+      searchAndTagBar +
       `<div id="memory-preview">${memoryPreviewHtml()}</div>` +
-      rowsHtml,
+      `<div id="memory-list">${memoryListRowsHtml()}</div>`,
   );
 }
 function showSettings() {
@@ -1246,26 +1349,34 @@ async function deskAction(a, arg) {
       toast(t("已卸载 " + arg, "Uninstalled " + arg));
       return true;
     case "memories": {
-      const res = await api("memory.list");
-      memoryLinks = Array.isArray(res?.links) ? res.links : [];
+      await loadMemories({ refreshTags: true });
       showMemories();
       return true;
     }
     case "memdomain":
       memoryDomainFilter = arg || "all";
+      await loadMemories();
+      showMemories();
+      return true;
+    case "membroken":
+      memoryBrokenOnly = !memoryBrokenOnly;
+      await loadMemories();
       showMemories();
       return true;
     case "mempreviewclose":
       memoryPreviewEpoch++;
-      memoryPreview = { title: "", body: "", loading: false, error: "" };
+      memoryPreview = { kind: "", title: "", body: "", items: [], doctor: null, loading: false, error: "" };
       updateMemoryPreview();
       return true;
     case "memshow": {
       const epoch = ++memoryPreviewEpoch;
       const existing = memoryLinks.find((m) => m.id === arg);
       memoryPreview = {
+        kind: "show",
         title: existing ? `${existing.title || arg} (${existing.path || existing.url || ""})` : arg,
         body: "",
+        items: [],
+        doctor: null,
         loading: true,
         error: "",
       };
@@ -1275,16 +1386,22 @@ async function deskAction(a, arg) {
         if (epoch !== memoryPreviewEpoch) return true;
         const meta = item?.link || {};
         memoryPreview = {
+          kind: "show",
           title: `${meta.title || arg} (${meta.path || meta.url || ""})`,
           body: item?.body || t("（无内容或文件为空）", "(Empty)"),
+          items: [],
+          doctor: null,
           loading: false,
           error: "",
         };
       } catch (err) {
         if (epoch !== memoryPreviewEpoch) return true;
         memoryPreview = {
+          kind: "show",
           title: existing?.title || arg,
           body: "",
+          items: [],
+          doctor: null,
           loading: false,
           error: err?.message || t("读取失败", "Failed to load"),
         };
@@ -1295,8 +1412,11 @@ async function deskAction(a, arg) {
     case "meminbox": {
       const epoch = ++memoryPreviewEpoch;
       memoryPreview = {
+        kind: "inbox",
         title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
         body: "",
+        items: [],
+        doctor: null,
         loading: true,
         error: "",
       };
@@ -1304,19 +1424,114 @@ async function deskAction(a, arg) {
       try {
         const res = await api("memory.inbox");
         if (epoch !== memoryPreviewEpoch) return true;
+        memoryInboxCount = Number(res?.inbox_count || 0);
         memoryPreview = {
+          kind: "inbox",
           title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
           body: res?.body || t("暂存箱为空", "Inbox is empty"),
+          items: Array.isArray(res?.items) ? res.items : [],
+          doctor: null,
           loading: false,
           error: "",
         };
       } catch (err) {
         if (epoch !== memoryPreviewEpoch) return true;
         memoryPreview = {
+          kind: "inbox",
           title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
           body: "",
+          items: [],
+          doctor: null,
           loading: false,
           error: err?.message || t("读取失败", "Failed to load"),
+        };
+      }
+      updateMemoryPreview();
+      return true;
+    }
+    case "mempromote": {
+      const res = await api("memory.promote", { id: arg });
+      memoryInboxCount = Number(res?.inbox_count || 0);
+      memoryPreview = {
+        kind: "inbox",
+        title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
+        body: res?.body || t("暂存箱为空", "Inbox is empty"),
+        items: Array.isArray(res?.items) ? res.items : [],
+        doctor: null,
+        loading: false,
+        error: "",
+      };
+      await loadMemories({ refreshTags: true });
+      showMemories();
+      toast(t("已升格为记忆链接：" + (res?.id || arg), "Promoted to memory link: " + (res?.id || arg)));
+      return true;
+    }
+    case "meminboxdrop": {
+      const res = await api("memory.inbox.drop", { id: arg });
+      memoryInboxCount = Number(res?.inbox_count || 0);
+      memoryPreview = {
+        kind: "inbox",
+        title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
+        body: res?.body || t("暂存箱为空", "Inbox is empty"),
+        items: Array.isArray(res?.items) ? res.items : [],
+        doctor: null,
+        loading: false,
+        error: "",
+      };
+      showMemories();
+      toast(t("已丢弃暂存条目：" + arg, "Dropped inbox item: " + arg));
+      return true;
+    }
+    case "meminboxclear": {
+      const res = await api("memory.inbox.clear");
+      memoryInboxCount = 0;
+      memoryPreview = {
+        kind: "inbox",
+        title: t("候选记忆暂存箱 (_inbox.md)", "Memory Staging Inbox (_inbox.md)"),
+        body: res?.body || t("暂存箱为空", "Inbox is empty"),
+        items: [],
+        doctor: null,
+        loading: false,
+        error: "",
+      };
+      showMemories();
+      toast(t("已清空暂存箱", "Cleared memory inbox"));
+      return true;
+    }
+    case "memdoctor": {
+      const epoch = ++memoryPreviewEpoch;
+      memoryPreview = {
+        kind: "doctor",
+        title: t("记忆链接健康检查 (Doctor)", "Memory Doctor Diagnostics"),
+        body: "",
+        items: [],
+        doctor: null,
+        loading: true,
+        error: "",
+      };
+      updateMemoryPreview();
+      try {
+        const res = await api("memory.doctor");
+        if (epoch !== memoryPreviewEpoch) return true;
+        memoryPreview = {
+          kind: "doctor",
+          title: t("记忆链接健康检查 (Doctor)", "Memory Doctor Diagnostics"),
+          body: "",
+          items: [],
+          doctor: res,
+          loading: false,
+          error: "",
+        };
+      } catch (err) {
+        if (epoch !== memoryPreviewEpoch) return true;
+        memoryPreview = {
+          kind: "doctor",
+          title: t("记忆链接健康检查 (Doctor)", "Memory Doctor Diagnostics"),
+          body: "",
+          items: [],
+          doctor: null,
+          loading: false,
+          error: err?.message || t("检查失败", "Doctor check failed"),
         };
       }
       updateMemoryPreview();
@@ -1340,19 +1555,25 @@ async function deskAction(a, arg) {
         field(t("标题", "Title"), "title") +
           `<label for="f-target">${esc(t("作用域 (Domain)", "Domain"))}</label><select id="f-target" name="target"><option value="global">global</option><option value="open-source">open-source</option><option value="personal">personal</option><option value="work">work</option></select>` +
           `<label for="f-state">${esc(t("注入模式 (Inject Mode)", "Inject Mode"))}</label><select id="f-state" name="state"><option value="on_demand">on_demand</option><option value="always">always</option><option value="manual">manual</option><option value="off">off</option></select>` +
+          field(t("标签（逗号分隔，可选）", "Tags (comma-separated, optional)"), "tags", "text", "", false) +
           field(t("本地文件路径（支持 $WORKSPACE_ROOT/ 或 ~/，与链接二选一）", "Local Path ($WORKSPACE_ROOT/ or ~/)"), "path", "text", "", false) +
           field(t("外部文档链接（https://，可选）", "External URL (optional)"), "source_url", "url", "", false) +
           field(t("摘要说明（或 inline 内容）", "Summary or inline note"), "body", "area", "", false),
         async (f) => {
-          const res = await api("memory.add", {
+          const tags = String(f.tags || "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          await api("memory.add", {
             title: f.title,
             target: f.target,
             state: f.state,
+            tags,
             path: f.path,
             source_url: f.source_url,
             body: f.body,
           });
-          memoryLinks = Array.isArray(res?.links) ? res.links : [];
+          await loadMemories({ refreshTags: true });
           showMemories();
           toast(t("已添加记忆链接（原文件保持只读）", "Added memory link"));
         },
@@ -1361,9 +1582,9 @@ async function deskAction(a, arg) {
       return true;
     }
     case "memremove": {
-      const res = await api("memory.remove", { id: arg });
+      await api("memory.remove", { id: arg });
       memorySelected.delete(arg);
-      memoryLinks = Array.isArray(res?.links) ? res.links : [];
+      await loadMemories({ refreshTags: true });
       showMemories();
       toast(t("已从登记表移除指针（原文件不受影响）", "Removed link pointer (original untouched)"));
       return true;
@@ -1509,9 +1730,22 @@ function closeSide() {
 }
 document.addEventListener("input", (e) => {
   if (e.target.id === "capture-text") draftText = e.target.value;
+  if (e.target.id === "memory-search-input") {
+    memorySearchQuery = e.target.value;
+    loadMemories().then(() => updateMemoryList()).catch(fail);
+  }
 });
 document.addEventListener("change", async (e) => {
   if (e.target.id === "capture-kind") captureKind = e.target.value;
+  if (e.target.id === "memory-tag-filter") {
+    memoryTagFilter = e.target.value;
+    try {
+      await loadMemories();
+      updateMemoryList();
+    } catch (err) {
+      fail(err);
+    }
+  }
   if (e.target.dataset?.memCheck) {
     const id = e.target.dataset.memCheck;
     if (e.target.checked) memorySelected.add(id);
@@ -1521,8 +1755,9 @@ document.addEventListener("change", async (e) => {
     const id = e.target.dataset.memMode;
     const mode = e.target.value;
     try {
-      const res = await api("memory.set", { id, state: mode });
-      memoryLinks = Array.isArray(res?.links) ? res.links : [];
+      await api("memory.set", { id, state: mode });
+      await loadMemories();
+      updateMemoryList();
       toast(t(`已将 ${id} 切换为 ${mode}`, `Set ${id} to ${mode}`));
     } catch (err) {
       fail(err);

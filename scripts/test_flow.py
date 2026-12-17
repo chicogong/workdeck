@@ -474,6 +474,74 @@ class Flow(unittest.TestCase):
         st = self.cli("notifier", "status")
         self.assertIn("config_path", st)
 
+    def test_memory_workbench_v2_cli(self):
+        root = self.base / "mem-ws"
+        data = root / ".workdeck"
+        root.mkdir(parents=True)
+        (root / "RULES.md").write_text("# Rules\nStrictly read-only.\n")
+        def mcli(*args, ok=True):
+            p = subprocess.run(
+                [CLI, "--catalog-root", str(root), "--dir", str(data), *args],
+                text=True,
+                capture_output=True,
+            )
+            if not ok:
+                self.assertNotEqual(p.returncode, 0, args)
+                return p.stderr
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return json.loads(p.stdout) if p.stdout.strip().startswith(("{", "[")) else p.stdout.strip()
+
+        mcli("init")
+        mcli(
+            "memory", "add",
+            "--id", "ws-rules",
+            "--title", "Workspace Rules",
+            "--path", "$WORKSPACE_ROOT/RULES.md",
+            "--domain", "global",
+            "--mode", "always",
+            "--tags", "go,rules",
+        )
+        mcli(
+            "memory", "add",
+            "--id", "broken-ref",
+            "--title", "Broken Ref",
+            "--path", "$WORKSPACE_ROOT/MISSING.md",
+            "--domain", "open-source",
+            "--tags", "legacy",
+        )
+
+        by_tag = mcli("memory", "list", "--tag", "rules")
+        self.assertEqual(["ws-rules"], [x["id"] for x in by_tag["links"]])
+
+        by_q = mcli("memory", "list", "--q", "MISSING.md")
+        self.assertEqual(["broken-ref"], [x["id"] for x in by_q["links"]])
+
+        by_broken = mcli("memory", "list", "--broken")
+        self.assertEqual(["broken-ref"], [x["id"] for x in by_broken["links"]])
+
+        doc = mcli("memory", "doctor")
+        self.assertFalse(doc["healthy"])
+        self.assertEqual(1, doc["summary"]["missing_files"])
+
+        p1 = mcli("memory", "propose", "--title", "Keep tests fast", "--note", "Use t.TempDir()", "--domain", "open-source", "--actor", "cursor")
+        p2 = mcli("memory", "propose", "--title", "Discard me", "--note", "Temporary", "--domain", "global", "--actor", "cursor")
+        inbox = mcli("memory", "inbox")
+        self.assertEqual(2, inbox["inbox_count"])
+        self.assertEqual(2, len(inbox["items"]))
+
+        prom = mcli("memory", "promote", p1["inbox_id"], "--id", "fast-tests", "--mode", "on_demand", "--tags", "testing,go")
+        self.assertEqual("fast-tests", prom["id"])
+        self.assertEqual(1, prom["inbox_count"])
+
+        dropped = mcli("memory", "inbox.drop", p2["inbox_id"])
+        self.assertEqual(0, dropped["inbox_count"])
+
+        mcli("memory", "propose", "--title", "Temp clear", "--note", "Clear me")
+        cleared = mcli("memory", "inbox.clear")
+        self.assertEqual(1, cleared["cleared"])
+        self.assertEqual(0, cleared["inbox_count"])
+        self.assertEqual("# Rules\nStrictly read-only.\n", (root / "RULES.md").read_text())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

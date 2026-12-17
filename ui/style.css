@@ -2351,6 +2351,41 @@ details[open] > summary + * {
   cursor: pointer;
   min-width: 0;
 }
+.memory-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.memory-search-input {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.memory-tag-select {
+  flex: 0 1 130px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.memory-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
 .memory-preview {
   margin: 12px 0 14px;
   padding: 10px 12px;
@@ -2368,6 +2403,32 @@ details[open] > summary + * {
 .memory-preview-head h3 {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.memory-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.memory-inbox-list,
+.memory-doctor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.memory-inbox-item,
+.memory-doctor-item {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+}
+.memory-doctor-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 .memory-preview-body {
   margin: 0;
