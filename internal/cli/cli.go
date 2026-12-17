@@ -75,7 +75,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck workspace.paths | workspace.use --path 工作区根目录
   workdeck workflow | skills.status | skills.show|skills.install|skills.uninstall --title workspace-coordinator [--state root|data|update]
   workdeck memory list [--target DOMAIN] | show ID | add --title 标题 [--path 路径|--source-url 链接|--body 摘要] [--target DOMAIN] [--mode always|on_demand|manual|off]
-  workdeck memory set ID --mode always|on_demand|manual|off | remove ID | propose --title 标题 --body 候选记忆 [--target DOMAIN] [--actor NAME] | assemble [--target DOMAIN] [ID...] | inbox
+  workdeck memory set ID --mode always|on_demand|manual|off | remove ID | propose --title 标题 --note 候选记忆 [--target DOMAIN] [--actor NAME] | assemble [--target DOMAIN] [ID...] | inbox
   workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|orca|t3code|linked] [--note 消息]
   workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
   workdeck serve [--open]                        启动本机 Web 控制台（随机端口，输出带 #token 的访问链接）
