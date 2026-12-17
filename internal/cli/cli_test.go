@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,10 +139,15 @@ func captureStdout(t *testing.T, fn func() error) (string, error) {
 	}
 	os.Stdout = w
 	defer func() { os.Stdout = old }()
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, r)
+		close(done)
+	}()
 	runErr := fn()
 	_ = w.Close()
-	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
+	<-done
 	_ = r.Close()
 	return buf.String(), runErr
 }
@@ -412,5 +419,593 @@ func TestRunGlobalFlagsBeforeVersionHelpAndSupersedeGuards(t *testing.T) {
 	}
 	if err := Run([]string{"--dir", dir, "task", "supersede", bID, "--by", aID, "--actor", "gemini"}); err == nil || !strings.Contains(err.Error(), "已完结") {
 		t.Fatalf("expected error superseding B by done task A, got %v", err)
+	}
+}
+
+func assertCompactRecordMap(t *testing.T, rec map[string]any) {
+	t.Helper()
+	allowed := map[string]bool{
+		"id": true, "title": true, "state": true, "priority": true, "product": true,
+		"owner": true, "kind": true, "suggestion_state": true, "created": true,
+		"updated": true, "revision": true, "actor": true, "checks_done": true, "checks_total": true,
+	}
+	forbidden := []string{"body", "history", "report", "evidence", "steps", "plan", "issues", "checks", "upstream", "source"}
+	for _, k := range forbidden {
+		if _, exists := rec[k]; exists {
+			t.Fatalf("compact record must not contain %q: %v", k, rec)
+		}
+	}
+	for k := range rec {
+		if !allowed[k] {
+			t.Fatalf("compact record contains unexpected key %q: %v", k, rec)
+		}
+	}
+	for _, req := range []string{"id", "title", "state", "created", "updated", "revision", "checks_done", "checks_total"} {
+		if _, exists := rec[req]; !exists {
+			t.Fatalf("compact record missing required key %q: %v", req, rec)
+		}
+	}
+}
+
+func TestRunCompactListsBriefAndBackwardCompat(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	longBody := strings.Repeat("这是一段用于模拟真实工程上下文与详细方案说明的长正文内容。", 80)
+	longPlan := strings.Repeat("详细实施方案步骤与架构约束说明。", 60)
+	longReport := strings.Repeat("交付总结与变更清单详情。", 60)
+	longEvidence := strings.Repeat("单元测试与回归验证证据日志。", 60)
+	longSteps := strings.Repeat("逐步体验验收说明指南。", 60)
+
+	// 1. Task in verify state (has plan, report, evidence, steps, 2/2 checks done, history)
+	verifyIDOut, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "task", "add",
+			"--title", "可验证交付任务",
+			"--body", longBody,
+			"--criterion", "验收项一",
+			"--criterion", "验收项二",
+			"--priority", "P0",
+			"--product", "workdeck",
+			"--review",
+			"--ready",
+			"--actor", "gemini",
+			"--id-only",
+		})
+	})
+	if err != nil {
+		t.Fatalf("add verify task failed: %v", err)
+	}
+	verifyID := strings.TrimSpace(verifyIDOut)
+	for _, cmd := range [][]string{
+		{"--dir", dir, "claim", verifyID, "--actor", "cursor"},
+		{"--dir", dir, "plan", verifyID, "--actor", "cursor", "--note", longPlan},
+		{"--dir", dir, "approve", verifyID, "--actor", "human"},
+		{"--dir", dir, "claim", verifyID, "--actor", "cursor"},
+		{"--dir", dir, "check", verifyID, "--index", "1", "--actor", "cursor"},
+		{"--dir", dir, "check", verifyID, "--index", "2", "--actor", "cursor"},
+		{"--dir", dir, "report", verifyID, "--actor", "cursor", "--note", longReport, "--evidence", longEvidence, "--steps", longSteps},
+	} {
+		if err := Run(cmd); err != nil {
+			t.Fatalf("command %v failed: %v", cmd, err)
+		}
+	}
+
+	// 2. Task in doing state with 1/2 checks done
+	doingIDOut, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "task", "add",
+			"--title", "进行中任务",
+			"--body", longBody,
+			"--criterion", "步骤A",
+			"--criterion", "步骤B",
+			"--priority", "P1",
+			"--product", "workdeck",
+			"--ready",
+			"--actor", "codex",
+			"--id-only",
+		})
+	})
+	if err != nil {
+		t.Fatalf("add doing task failed: %v", err)
+	}
+	doingID := strings.TrimSpace(doingIDOut)
+	if err := Run([]string{"--dir", dir, "claim", doingID, "--actor", "cursor"}); err != nil {
+		t.Fatalf("claim doing task failed: %v", err)
+	}
+	if err := Run([]string{"--dir", dir, "check", doingID, "--index", "1", "--actor", "cursor"}); err != nil {
+		t.Fatalf("check doing task failed: %v", err)
+	}
+
+	// 3. Ready task (0/2 checks)
+	readyIDOut, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "task", "add",
+			"--title", "待领取任务",
+			"--body", longBody,
+			"--criterion", "条件1",
+			"--criterion", "条件2",
+			"--priority", "P2",
+			"--product", "workdeck",
+			"--ready",
+			"--actor", "gemini",
+			"--id-only",
+		})
+	})
+	if err != nil {
+		t.Fatalf("add ready task failed: %v", err)
+	}
+	readyID := strings.TrimSpace(readyIDOut)
+
+	// 4. Active TODO with long body
+	todoIDOut, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "todo", "add",
+			"--title", "精简待办测试",
+			"--body", longBody,
+			"--priority", "P1",
+			"--product", "workdeck",
+			"--actor", "cursor",
+			"--id-only",
+		})
+	})
+	if err != nil {
+		t.Fatalf("add todo failed: %v", err)
+	}
+	todoID := strings.TrimSpace(todoIDOut)
+
+	// 5. Idea and suggestion with long body
+	if err := Run([]string{"--dir", dir, "idea", "add", "--title", "普通灵感", "--body", longBody, "--product", "workdeck", "--actor", "human"}); err != nil {
+		t.Fatalf("add idea failed: %v", err)
+	}
+	if err := Run([]string{"--dir", dir, "suggestion", "add", "--title", "待审建议", "--body", longBody, "--product", "workdeck", "--actor", "gemini"}); err != nil {
+		t.Fatalf("add suggestion failed: %v", err)
+	}
+
+	// Check list commands: task list, list, todo list, idea list, suggestion list, ready
+	listCmds := []struct {
+		name      string
+		fullArgs  []string
+		shortArgs []string
+		wantMin   int
+	}{
+		{"task list", []string{"--dir", dir, "task", "list"}, []string{"--dir", dir, "task", "list", "--compact"}, 3},
+		{"list alias", []string{"--dir", dir, "list"}, []string{"--dir", dir, "list", "--compact"}, 3},
+		{"todo list", []string{"--dir", dir, "todo", "list"}, []string{"--dir", dir, "todo", "list", "--compact"}, 1},
+		{"idea list", []string{"--dir", dir, "idea", "list"}, []string{"--dir", dir, "idea", "list", "--compact"}, 2},
+		{"suggestion list", []string{"--dir", dir, "suggestion", "list"}, []string{"--dir", dir, "suggestion", "list", "--compact"}, 1},
+		{"ready", []string{"--dir", dir, "ready"}, []string{"--dir", dir, "ready", "--compact"}, 2},
+	}
+
+	for _, tc := range listCmds {
+		t.Run(tc.name, func(t *testing.T) {
+			fullOut, err := captureStdout(t, func() error { return Run(tc.fullArgs) })
+			if err != nil {
+				t.Fatalf("%s full failed: %v", tc.name, err)
+			}
+			compactOut, err := captureStdout(t, func() error { return Run(tc.shortArgs) })
+			if err != nil {
+				t.Fatalf("%s compact failed: %v", tc.name, err)
+			}
+			if len(compactOut) >= len(fullOut)/2 {
+				t.Fatalf("%s expected compact (%d bytes) to be <50%% of full (%d bytes)", tc.name, len(compactOut), len(fullOut))
+			}
+
+			var fullRecs []map[string]any
+			if err := json.Unmarshal([]byte(fullOut), &fullRecs); err != nil {
+				t.Fatalf("%s full unmarshal failed: %v", tc.name, err)
+			}
+			var compactRecs []map[string]any
+			if err := json.Unmarshal([]byte(compactOut), &compactRecs); err != nil {
+				t.Fatalf("%s compact unmarshal failed: %v", tc.name, err)
+			}
+			if len(compactRecs) < tc.wantMin || len(compactRecs) != len(fullRecs) {
+				t.Fatalf("%s record count mismatch: full=%d compact=%d wantMin=%d", tc.name, len(fullRecs), len(compactRecs), tc.wantMin)
+			}
+			// Verify backward compatibility on full output: body & history remain present
+			for _, rec := range fullRecs {
+				if body, _ := rec["body"].(string); body == "" {
+					t.Fatalf("%s full output lost body: %v", tc.name, rec)
+				}
+				if _, hasHist := rec["history"]; !hasHist {
+					t.Fatalf("%s full output lost history: %v", tc.name, rec)
+				}
+			}
+			// Verify exact compact schema
+			for _, rec := range compactRecs {
+				assertCompactRecordMap(t, rec)
+			}
+		})
+	}
+
+	// Verify exact field values on task list --compact (actor, owner, checks_done, checks_total)
+	taskCompactRaw, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "task", "list", "--compact"})
+	})
+	if err != nil {
+		t.Fatalf("task list --compact failed: %v", err)
+	}
+	var taskCompact []workspace.CompactRecord
+	if err := json.Unmarshal([]byte(taskCompactRaw), &taskCompact); err != nil {
+		t.Fatalf("unmarshal compact tasks failed: %v", err)
+	}
+	byID := map[string]workspace.CompactRecord{}
+	for _, r := range taskCompact {
+		byID[r.ID] = r
+	}
+	if r := byID[verifyID]; r.Actor != "gemini" || r.ChecksDone != 2 || r.ChecksTotal != 2 || r.State != "verify" || r.Priority != "P0" {
+		t.Fatalf("unexpected compact verify task: %+v", r)
+	}
+	if r := byID[doingID]; r.Actor != "codex" || r.Owner != "cursor" || r.ChecksDone != 1 || r.ChecksTotal != 2 || r.State != "doing" {
+		t.Fatalf("unexpected compact doing task: %+v", r)
+	}
+	if r := byID[readyID]; r.Actor != "gemini" || r.ChecksDone != 0 || r.ChecksTotal != 2 || r.State != "ready" {
+		t.Fatalf("unexpected compact ready task: %+v", r)
+	}
+
+	// Verify ready --compact includes both ready task and active todo
+	readyCompactRaw, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "ready", "--compact"})
+	})
+	if err != nil {
+		t.Fatalf("ready --compact failed: %v", err)
+	}
+	var readyCompact []workspace.CompactRecord
+	if err := json.Unmarshal([]byte(readyCompactRaw), &readyCompact); err != nil {
+		t.Fatalf("unmarshal ready --compact failed: %v", err)
+	}
+	readyIDs := map[string]bool{}
+	for _, r := range readyCompact {
+		readyIDs[r.ID] = true
+	}
+	if !readyIDs[readyID] || !readyIDs[todoID] {
+		t.Fatalf("ready --compact missing expected IDs (%s, %s): %+v", readyID, todoID, readyCompact)
+	}
+
+	// Verify brief vs brief --compact
+	briefFullOut, err := captureStdout(t, func() error { return Run([]string{"--dir", dir, "brief"}) })
+	if err != nil {
+		t.Fatalf("brief failed: %v", err)
+	}
+	briefCompactOut, err := captureStdout(t, func() error { return Run([]string{"--dir", dir, "brief", "--compact"}) })
+	if err != nil {
+		t.Fatalf("brief --compact failed: %v", err)
+	}
+	if len(briefCompactOut) >= len(briefFullOut)/3 {
+		t.Fatalf("expected brief --compact (%d bytes) to be <33%% of full brief (%d bytes)", len(briefCompactOut), len(briefFullOut))
+	}
+
+	var briefFull map[string]any
+	if err := json.Unmarshal([]byte(briefFullOut), &briefFull); err != nil {
+		t.Fatalf("unmarshal full brief failed: %v", err)
+	}
+	if _, hasCompactFlag := briefFull["compact"]; hasCompactFlag {
+		t.Fatalf("default brief must remain backward compatible and omit compact field")
+	}
+	fullBriefRecs, _ := briefFull["records"].([]any)
+	if len(fullBriefRecs) != 6 {
+		t.Fatalf("expected 6 records in full brief, got %d", len(fullBriefRecs))
+	}
+	if firstFull, ok := fullBriefRecs[0].(map[string]any); !ok || firstFull["body"] == "" {
+		t.Fatalf("default brief record should retain body: %v", fullBriefRecs[0])
+	}
+
+	var briefCompact map[string]any
+	if err := json.Unmarshal([]byte(briefCompactOut), &briefCompact); err != nil {
+		t.Fatalf("unmarshal compact brief failed: %v", err)
+	}
+	if compactFlag, _ := briefCompact["compact"].(bool); !compactFlag {
+		t.Fatalf("expected brief --compact to set compact=true")
+	}
+	if total, _ := briefCompact["total"].(float64); int(total) != 6 {
+		t.Fatalf("expected total=6 in compact brief, got %v", briefCompact["total"])
+	}
+	byType, _ := briefCompact["by_type"].(map[string]any)
+	if int(byType["task"].(float64)) != 3 || int(byType["todo"].(float64)) != 1 || int(byType["idea"].(float64)) != 1 || int(byType["suggestion"].(float64)) != 1 {
+		t.Fatalf("unexpected by_type counts in compact brief: %v", byType)
+	}
+	byPriority, _ := briefCompact["by_priority"].(map[string]any)
+	if int(byPriority["P0"].(float64)) != 1 || int(byPriority["P1"].(float64)) != 2 || int(byPriority["P2"].(float64)) != 1 || int(byPriority["none"].(float64)) != 2 {
+		t.Fatalf("unexpected by_priority counts in compact brief: %v", byPriority)
+	}
+	byState, _ := briefCompact["by_state"].(map[string]any)
+	if int(byState["verify"].(float64)) != 1 || int(byState["doing"].(float64)) != 1 || int(byState["ready"].(float64)) != 1 || int(byState["todo"].(float64)) != 1 || int(byState["inbox"].(float64)) != 2 {
+		t.Fatalf("unexpected by_state counts in compact brief: %v", byState)
+	}
+	compactBriefRecs, _ := briefCompact["records"].([]any)
+	if len(compactBriefRecs) != 6 {
+		t.Fatalf("expected 6 compact records, got %d", len(compactBriefRecs))
+	}
+	for _, raw := range compactBriefRecs {
+		rec, ok := raw.(map[string]any)
+		if !ok {
+			t.Fatalf("expected object record in compact brief, got %T", raw)
+		}
+		assertCompactRecordMap(t, rec)
+	}
+}
+
+func runGitCmd(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+	}
+}
+
+func TestRunStatusNonGitAndGitCleanDirty(t *testing.T) {
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+
+	t.Run("non-git workspace", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := Run([]string{"--dir", dir, "init"}); err != nil {
+			t.Fatalf("init failed: %v", err)
+		}
+
+		// Doing P0 task
+		doingOut, err := captureStdout(t, func() error {
+			return Run([]string{"--dir", dir, "task", "add", "--title", "P0 进行中", "--body", "正文", "--criterion", "完成", "--priority", "P0", "--ready", "--actor", "gemini", "--id-only"})
+		})
+		if err != nil {
+			t.Fatalf("add doing task failed: %v", err)
+		}
+		doingID := strings.TrimSpace(doingOut)
+		if err := Run([]string{"--dir", dir, "claim", doingID, "--actor", "cursor"}); err != nil {
+			t.Fatalf("claim failed: %v", err)
+		}
+
+		// Verify P1 task
+		verifyOut, err := captureStdout(t, func() error {
+			return Run([]string{"--dir", dir, "task", "add", "--title", "P1 待验收", "--body", "正文", "--criterion", "验收", "--priority", "P1", "--ready", "--actor", "gemini", "--id-only"})
+		})
+		if err != nil {
+			t.Fatalf("add verify task failed: %v", err)
+		}
+		verifyID := strings.TrimSpace(verifyOut)
+		for _, cmd := range [][]string{
+			{"--dir", dir, "claim", verifyID, "--actor", "codex"},
+			{"--dir", dir, "check", verifyID, "--index", "1", "--actor", "codex"},
+			{"--dir", dir, "report", verifyID, "--actor", "codex", "--note", "完成", "--evidence", "测试通过", "--steps", "打开验证"},
+		} {
+			if err := Run(cmd); err != nil {
+				t.Fatalf("cmd %v failed: %v", cmd, err)
+			}
+		}
+
+		// Completed P0 TODO (must be excluded from high_priority highlights)
+		doneTodoOut, err := captureStdout(t, func() error {
+			return Run([]string{"--dir", dir, "todo", "add", "--title", "已完成 P0", "--body", "旧待办", "--priority", "P0", "--id-only"})
+		})
+		if err != nil {
+			t.Fatalf("add done todo failed: %v", err)
+		}
+		doneTodoID := strings.TrimSpace(doneTodoOut)
+		if err := Run([]string{"--dir", dir, "todo", "set", doneTodoID, "--state", "completed"}); err != nil {
+			t.Fatalf("complete todo failed: %v", err)
+		}
+
+		// Claimed P1 TODO (should appear in both doing and high_priority)
+		claimedTodoOut, err := captureStdout(t, func() error {
+			return Run([]string{"--dir", dir, "todo", "add", "--title", "已认领 P1 待办", "--body", "正文", "--priority", "P1", "--id-only"})
+		})
+		if err != nil {
+			t.Fatalf("add claimed todo failed: %v", err)
+		}
+		claimedTodoID := strings.TrimSpace(claimedTodoOut)
+		if err := Run([]string{"--dir", dir, "todo", "claim", claimedTodoID, "--actor", "cursor"}); err != nil {
+			t.Fatalf("claim todo failed: %v", err)
+		}
+
+		// Pending suggestion
+		if err := Run([]string{"--dir", dir, "suggestion", "add", "--body", "待评估建议"}); err != nil {
+			t.Fatalf("add suggestion failed: %v", err)
+		}
+
+		raw, err := captureStdout(t, func() error {
+			return Run([]string{"--dir", dir, "status"})
+		})
+		if err != nil {
+			t.Fatalf("status failed: %v", err)
+		}
+
+		var st workspace.WorkspaceStatus
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatalf("unmarshal status failed: %v\n%s", err, raw)
+		}
+		if st.Counts.Total != 5 || st.Counts.PendingSuggestions != 1 {
+			t.Fatalf("unexpected status counts: %+v", st.Counts)
+		}
+		if len(st.Highlights.Doing) != 2 {
+			t.Fatalf("expected 2 doing highlights (task + claimed todo), got %+v", st.Highlights.Doing)
+		}
+		if len(st.Highlights.Verify) != 1 || st.Highlights.Verify[0].ID != verifyID {
+			t.Fatalf("expected verify highlight %s, got %+v", verifyID, st.Highlights.Verify)
+		}
+		if len(st.Highlights.HighPriority) != 3 {
+			t.Fatalf("expected 3 active P0/P1 highlights (excluding completed todo), got %+v", st.Highlights.HighPriority)
+		}
+		for _, item := range st.Highlights.HighPriority {
+			if item.ID == doneTodoID {
+				t.Fatalf("completed P0 todo %s should not appear in high_priority highlights", doneTodoID)
+			}
+		}
+		if st.Sync.Git || st.Sync.Dirty != 0 || st.Sync.Modified != 0 || st.Sync.Untracked != 0 || st.Sync.RecommendSync {
+			t.Fatalf("expected non-git sync summary, got %+v", st.Sync)
+		}
+	})
+
+	t.Run("git-backed clean and dirty workspace", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := Run([]string{"--dir", dir, "init"}); err != nil {
+			t.Fatalf("init failed: %v", err)
+		}
+		trackedTodoOut, err := captureStdout(t, func() error {
+			return Run([]string{"--dir", dir, "todo", "add", "--title", "初始待办", "--body", "已提交待办", "--priority", "P1", "--id-only"})
+		})
+		if err != nil {
+			t.Fatalf("add tracked todo failed: %v", err)
+		}
+		trackedTodoID := strings.TrimSpace(trackedTodoOut)
+
+		runGitCmd(t, dir, "init")
+		runGitCmd(t, dir, "config", "user.name", "Test User")
+		runGitCmd(t, dir, "config", "user.email", "test@example.com")
+		runGitCmd(t, dir, "add", "-A")
+		runGitCmd(t, dir, "commit", "-m", "init workdeck")
+
+		cleanRaw, err := captureStdout(t, func() error {
+			return Run([]string{"--dir", dir, "status"})
+		})
+		if err != nil {
+			t.Fatalf("clean status failed: %v", err)
+		}
+		var cleanSt workspace.WorkspaceStatus
+		if err := json.Unmarshal([]byte(cleanRaw), &cleanSt); err != nil {
+			t.Fatalf("unmarshal clean status failed: %v", err)
+		}
+		if !cleanSt.Sync.Git || cleanSt.Sync.Branch == "" || cleanSt.Sync.Dirty != 0 || cleanSt.Sync.Modified != 0 || cleanSt.Sync.Untracked != 0 || cleanSt.Sync.RecommendSync || cleanSt.Sync.Recommendation != "" {
+			t.Fatalf("unexpected clean git sync summary: %+v", cleanSt.Sync)
+		}
+
+		// Modify tracked todo + add new untracked todo
+		if err := Run([]string{"--dir", dir, "todo", "append", trackedTodoID, "--body", "追加修改"}); err != nil {
+			t.Fatalf("append tracked todo failed: %v", err)
+		}
+		if err := Run([]string{"--dir", dir, "todo", "add", "--title", "新增未跟踪待办", "--body", "未提交内容", "--priority", "P2"}); err != nil {
+			t.Fatalf("add untracked todo failed: %v", err)
+		}
+
+		dirtyRaw, err := captureStdout(t, func() error {
+			return Run([]string{"--dir", dir, "status"})
+		})
+		if err != nil {
+			t.Fatalf("dirty status failed: %v", err)
+		}
+		var dirtySt workspace.WorkspaceStatus
+		if err := json.Unmarshal([]byte(dirtyRaw), &dirtySt); err != nil {
+			t.Fatalf("unmarshal dirty status failed: %v", err)
+		}
+		if !dirtySt.Sync.Git || dirtySt.Sync.Modified != 1 || dirtySt.Sync.Untracked != 1 || dirtySt.Sync.Dirty != 2 || !dirtySt.Sync.RecommendSync || dirtySt.Sync.Recommendation != "workdeck sync auto" {
+			t.Fatalf("unexpected dirty git sync summary: %+v", dirtySt.Sync)
+		}
+	})
+}
+
+func TestRunIdeaAndSuggestionPendingFilter(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	// Plain idea (not a suggestion)
+	if err := Run([]string{"--dir", dir, "idea", "add", "--title", "普通灵感", "--body", "随便记一下"}); err != nil {
+		t.Fatalf("add plain idea failed: %v", err)
+	}
+
+	// Pending suggestion
+	pendingOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "suggestion", "add", "--title", "待审建议", "--body", "保留为 pending", "--product", "workdeck", "--id-only"})
+	})
+	if err != nil {
+		t.Fatalf("add pending suggestion failed: %v", err)
+	}
+	pendingID := strings.TrimSpace(pendingOut)
+
+	// Adopted suggestion
+	adoptedOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "suggestion", "add", "--title", "已采纳建议", "--body", "将被采纳", "--product", "workdeck", "--id-only"})
+	})
+	if err != nil {
+		t.Fatalf("add adopted suggestion failed: %v", err)
+	}
+	adoptedID := strings.TrimSpace(adoptedOut)
+	if err := Run([]string{"--dir", dir, "suggestion", "adopt", adoptedID, "--target", "todo"}); err != nil {
+		t.Fatalf("adopt suggestion failed: %v", err)
+	}
+
+	// Declined suggestion
+	declinedOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "suggestion", "add", "--title", "已拒绝建议", "--body", "将被拒绝", "--product", "workdeck", "--id-only"})
+	})
+	if err != nil {
+		t.Fatalf("add declined suggestion failed: %v", err)
+	}
+	declinedID := strings.TrimSpace(declinedOut)
+	if err := Run([]string{"--dir", dir, "suggestion", "decline", declinedID, "--note", "暂不处理"}); err != nil {
+		t.Fatalf("decline suggestion failed: %v", err)
+	}
+
+	// 1. idea list --pending returns ONLY pending suggestion
+	ideaPendingRaw, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "idea", "list", "--pending"})
+	})
+	if err != nil {
+		t.Fatalf("idea list --pending failed: %v", err)
+	}
+	var ideaPending []workspace.Record
+	if err := json.Unmarshal([]byte(ideaPendingRaw), &ideaPending); err != nil {
+		t.Fatalf("unmarshal idea list --pending failed: %v", err)
+	}
+	if len(ideaPending) != 1 || ideaPending[0].ID != pendingID || ideaPending[0].Kind != "suggestion" || ideaPending[0].SuggestionState != "pending" {
+		t.Fatalf("expected only pending suggestion %s, got %+v", pendingID, ideaPending)
+	}
+
+	// 2. suggestion list --pending --compact returns ONLY pending suggestion in compact form
+	sugPendingRaw, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "suggestion", "list", "--pending", "--compact"})
+	})
+	if err != nil {
+		t.Fatalf("suggestion list --pending --compact failed: %v", err)
+	}
+	var sugPendingMaps []map[string]any
+	if err := json.Unmarshal([]byte(sugPendingRaw), &sugPendingMaps); err != nil {
+		t.Fatalf("unmarshal suggestion list --pending --compact failed: %v", err)
+	}
+	if len(sugPendingMaps) != 1 || sugPendingMaps[0]["id"] != pendingID || sugPendingMaps[0]["kind"] != "suggestion" || sugPendingMaps[0]["suggestion_state"] != "pending" {
+		t.Fatalf("unexpected suggestion list --pending --compact: %+v", sugPendingMaps)
+	}
+	assertCompactRecordMap(t, sugPendingMaps[0])
+
+	// 3. idea list without --pending keeps all 4 records (backward compatible)
+	allIdeasRaw, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "idea", "list"})
+	})
+	if err != nil {
+		t.Fatalf("idea list failed: %v", err)
+	}
+	var allIdeas []workspace.Record
+	if err := json.Unmarshal([]byte(allIdeasRaw), &allIdeas); err != nil {
+		t.Fatalf("unmarshal idea list failed: %v", err)
+	}
+	if len(allIdeas) != 4 {
+		t.Fatalf("expected all 4 inbox records without --pending, got %d", len(allIdeas))
+	}
+
+	// 4. --pending on unsupported command fails fast
+	if err := Run([]string{"--dir", dir, "todo", "list", "--pending"}); err == nil || !strings.Contains(err.Error(), "--pending") {
+		t.Fatalf("expected error for todo list --pending, got %v", err)
+	}
+
+	// 5. Help text clearly documents status, --compact, and --pending
+	helpOut, err := captureStdout(t, func() error { return Run([]string{"help"}) })
+	if err != nil {
+		t.Fatalf("help failed: %v", err)
+	}
+	for _, want := range []string{"workdeck status", "--compact", "--pending"} {
+		if !strings.Contains(helpOut, want) {
+			t.Fatalf("help output missing %q", want)
+		}
+	}
+	statusHelp, err := captureStdout(t, func() error { return Run([]string{"status", "--help"}) })
+	if err != nil || !strings.Contains(statusHelp, "workdeck status") {
+		t.Fatalf("status --help unexpected: %q (err=%v)", statusHelp, err)
 	}
 }

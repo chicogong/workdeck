@@ -205,7 +205,7 @@ func Serve(dir, root string, parent, openBrowser bool) error {
 			_, in.AutoReadySet = fields["auto_ready"]
 		}
 		var out any
-		if in.Action == "brief" {
+		if in.Action == "brief" && !in.Compact {
 			out, e = dashboard.read(dir, in)
 		} else {
 			out, e = workspace.Dispatch(dir, root, in)
