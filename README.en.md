@@ -105,15 +105,35 @@ workdeck schedule install-daemon   # Single macOS launchd heartbeat (com.aimake.
 
 See [`docs/recurring-schedules-rfc.md`](docs/recurring-schedules-rfc.md) for the full design.
 
+## Notices & local Notifier (`NOTICE-*`)
+
+High-frequency health checks and transient alerts stay separate from actionable `TODO` / `TASK` records, keeping Git history quiet on healthy ticks while alerting on real transitions:
+
+- **Zero Git noise on healthy heartbeats**: `status=ok` only updates local `.runtime/probes.json` (excluded from Git via `.git/info/exclude`, or `.gitignore` on `syncInit`).
+- **Deduplication & threshold debouncing**: `status=fail` aggregates by `key` and writes `notices/NOTICE-<16-hex>.md` only after consecutive failures hit `--threshold`. When open notices exist, the Web and macOS UIs show a compact top banner with one-click **Promote to TODO**, **Snooze 24h**, and **Dismiss**.
+- **Local multi-channel delivery**: Channel secrets live outside Git in `~/.config/workdeck/notifiers.yaml` (override with `WORKDECK_NOTIFIERS_CONFIG`), supporting **Bark**, **Webhook**, and **macOS notifications** with quiet hours and optional `critical` bypass.
+- **Internal task hooks**: `report` (entering `verify`) and `block` (`blocked` / `need_decision`) dispatch lightweight edge notifications directly without writing `NOTICE-*.md` files (disable with `WORKDECK_DISABLE_INTERNAL_NOTICES=1`).
+
+```sh
+workdeck notice report --key site:example --status fail --severity critical --title 'example HTTP 502' --threshold 2
+workdeck notice report --key site:example --status ok    # Auto-resolves and sends recovery notification
+workdeck notice list --state open
+workdeck notice promote NOTICE_ID --target todo --priority P1
+workdeck notifier status
+workdeck notifier test --channel bark --severity info
+```
+
+See [`docs/notice-and-notifiers-rfc.md`](docs/notice-and-notifiers-rfc.md) for the full RFC and sample config.
+
 ## Storage, backup and sync
 
-`inbox/`, `todos/`, `tasks/`, `schedules/` and `catalog/` hold one Markdown file per record. Front matter stores identity, revision, owner and events. The body holds the idea, plan, checklist and delivery. WorkDeck replays interrupted write batches under the shared directory lock. Preserve section markers when editing Markdown by hand.
+`inbox/`, `todos/`, `tasks/`, `schedules/`, `notices/` and `catalog/` hold one Markdown file per record. Front matter stores identity, revision, owner and events. The body holds the idea, plan, checklist and delivery. WorkDeck replays interrupted write batches under the shared directory lock. Preserve section markers when editing Markdown by hand.
 
 Use `workdeck export --path backup.zip`, initialize a new empty store, then run `workdeck --dir /path/to/new-store import --path backup.zip`. The archive contains protocol records. Product code, referenced files and Git history stay in their own locations. Active tasks are restored as blocked so ownership can be checked.
 
 To capture a TODO remotely, connect to an agent session on an awake computer or select a cloud environment with the WorkDeck CLI and an authorized copy of your data. Try asking it to “Check for duplicates, add one P2 TODO to review the PDF export, sync just that entry, and return the ID and remote commit. Do not start the task.” If the agent can only view a screen or read the repository, it can prepare a draft.
 
-WorkDeck 1.2 refreshes local files automatically. Starting the app or refreshing the list does not pull updates from Git. For multiple machines, keep the data directory in a private Git repository. Review any workflows included with the optional [workspace template](https://github.com/chicogong/workdeck-workspace-template). Everyday capture works without Issues or GitHub Actions. Check `workdeck workspace.paths` and the upstream branch. Run `workdeck sync pull` on a clean checkout. Review all changes before `workdeck --json sync auto`, which can commit multiple records. Verify `pushed` and the remote commit, then pull on the other machine and look up the ID. A checkout without an upstream may only commit locally.
+WorkDeck refreshes local files automatically and supports optional fast-forward auto-pull in the desktop app settings (skipped when the checkout is dirty or diverged). For manual sync across machines, keep the data directory in a private Git repository. Review any workflows included with the optional [workspace template](https://github.com/chicogong/workdeck-workspace-template). Everyday capture works without Issues or GitHub Actions. Check `workdeck workspace.paths` and the upstream branch. Run `workdeck sync pull` on a clean checkout. Review all changes before `workdeck --json sync auto`, which can commit multiple records. Verify `pushed` and the remote commit, then pull on the other machine and look up the ID. A checkout without an upstream may only commit locally.
 
 ## Build and verify
 
