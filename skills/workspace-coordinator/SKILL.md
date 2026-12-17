@@ -13,7 +13,7 @@ description: Initialize a WorkDeck workspace and its document catalog, or organi
 
 ## 整理与验收
 
-用 `workdeck brief --json`、`workdeck inbox list --state inbox` 和 `workdeck search 关键词` 了解原话、已有任务、交付和阻塞。记录新事项时，若用户明确指定类型（如收集箱/待办/任务）则按用户选择执行；否则按「谁来干、要不要验收」自动分流：未决灵感或参考资料走 `inbox add`（`IDEA`），人肉处理的轻量检查或提醒走 `todo.add`（`TODO`），需要交给编码 Agent 执行并验收的研发工作直接走 `add`（`TASK`）并补齐可验证的 `--criterion`。新增原始输入用 `workdeck inbox add --file transcript.txt`。分享给外部模型时只提供用户要整理的内容。
+用 `workdeck brief --format md`（或需要结构化字段时用 `--json --compact`）、`workdeck idea list --state inbox --format md` 和 `workdeck search 关键词 --format md` 低开销了解原话、已有任务、交付和阻塞；需要完整正文和历史时再用 `workdeck show <ID> --format md`（交互终端默认输出可读表格与详情卡片，管道/脚本默认保持 JSON）。记录新事项时，若用户明确指定类型（如收集箱/待办/任务）则按用户选择执行；否则按「谁来干、要不要验收」自动分流：未决灵感或参考资料走 `inbox add`（`IDEA`），人肉处理的轻量检查或提醒走 `todo.add`（`TODO`），需要交给编码 Agent 执行并验收的研发工作直接走 `add`（`TASK`）并补齐可验证的 `--criterion`。新增原始输入用 `workdeck inbox add --file transcript.txt`。分享给外部模型时只提供用户要整理的内容。
 
 对选中的想法运行 `workdeck inbox prompt IDEA编号` 取得任务包格式。区分当前目标、约束及暂缓事项，为可执行的任务写清范围和可观察的验收条件。重大改动设置 `review: true`；有先后依赖的任务通过 `depends_on` 声明前置任务编号，按需标注 `kind`（`feature`/`bug`/`decision`/`chore`）与 `issue_url`。日常快速记录想法或待办时可使用 `[P0]`–`[P4]` 与 `[产品/标签]` 前缀，桌面端与网页端会自动解析为优先级徽章与副标题。同产品同标题会与既有任务关联；语义重复但表述不同的事项要先搜索判断。
 
