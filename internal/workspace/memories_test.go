@@ -258,4 +258,46 @@ links:
 	if len(afterRemove.Links) != 3 {
 		t.Fatalf("expected 3 links after remove, got %d", len(afterRemove.Links))
 	}
+
+	// 7. Strict domain validation and ~/ path resolution
+	if _, err := Dispatch(dir, root, Input{Action: "memory.list", Target: "bad-domain"}); err == nil {
+		t.Fatal("expected invalid domain error on memory.list")
+	}
+	if _, err := Dispatch(dir, root, Input{Action: "memory.assemble", Target: "bad-domain"}); err == nil {
+		t.Fatal("expected invalid domain error on memory.assemble")
+	}
+	if _, err := Dispatch(dir, root, Input{Action: "memory.propose", Proposal: Proposal{Body: "x"}, Target: "bad-domain"}); err == nil {
+		t.Fatal("expected invalid domain error on memory.propose")
+	}
+	emptyAsm, err := Dispatch(dir, root, Input{Action: "memory.assemble", Query: "nonexistent-id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := emptyAsm.(map[string]any)["ids"].([]string); ids == nil || len(ids) != 0 {
+		t.Fatalf("expected non-nil empty ids slice, got %#v", ids)
+	}
+
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	homeDoc := filepath.Join(fakeHome, "memo.md")
+	if err := os.WriteFile(homeDoc, []byte("Home pointer content"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = Dispatch(dir, root, Input{
+		Action:   "memory.add",
+		ID:       "home-memo",
+		Proposal: Proposal{Title: "Home Memo"},
+		Path:     "~/memo.md",
+		Target:   "personal",
+	})
+	if err != nil {
+		t.Fatalf("memory.add ~/ failed: %v", err)
+	}
+	shownHome, err := Dispatch(dir, root, Input{Action: "memory.show", ID: "home-memo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shownHome.(map[string]any)["resolved_path"] != homeDoc || shownHome.(map[string]any)["body"] != "Home pointer content" {
+		t.Fatalf("unexpected ~/ resolution: %+v", shownHome)
+	}
 }

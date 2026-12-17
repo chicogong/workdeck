@@ -13,10 +13,25 @@ description: Progressively read user-linked memory pointers from .workdeck/memor
    - `always`：视为当前工作区基础底线。
    - `on_demand`：仅当当前任务命中 `tags` 或 `summary` 场景时，再运行 `workdeck memory show <id>` 按需读取原件。
    - `manual` / `off`：平时静默，仅当用户显式勾选或指定时读取。
-4. **权威源优先级**：目标仓库当前的最新代码、`README.md`、`AGENTS.md` 与 Git 状态高于任何历史记忆；若冲突，以仓库现状为准，并向待审池提议修正。
+4. **按域装配上下文**：需要一次性汇集当前域所有 `always` 记忆（或显式指定若干 ID）时，运行 `workdeck memory assemble [--target <domain>] [ID...]`。
+5. **权威源优先级**：目标仓库当前的最新代码、`README.md`、`AGENTS.md` 与 Git 状态高于任何历史记忆；若冲突，以仓库现状为准，并向待审池提议修正。
 
-## 2. 沉淀与安全边界
+## 2. 沉淀、管理与安全边界
 
-- **禁止直接改写用户原件**：不得直接修改 `links.yaml` 指向的本地文件或笔记。
-- **唯一写入口（待审池）**：在验收退回、踩坑或被用户纠正时，运行 `workdeck memory propose --title "简短标题" --note "可执行经验" --target <domain> --actor <tool>` 追加到 `_inbox.md`，由用户后续审阅合入或提纯进 Skill。
+- **禁止直接改写用户原件**：不得直接修改 `links.yaml` 指向的本地文件或笔记；本地路径支持 `$WORKSPACE_ROOT/...` 与 `~/...`，读取严格只读。
+- **唯一写入口（待审池）**：在验收退回、踩坑或被用户纠正时，运行 `workdeck memory propose --title "简短标题" --note "可执行经验" --target <domain> --actor <tool>` 追加到 `_inbox.md`，由用户后续审阅合入或提纯进 Skill；查看待审池用 `workdeck memory inbox`。
+- **指针登记与模式调整**（仅在用户要求时）：新增指针用 `workdeck memory add --title 标题 [--path 路径|--source-url 链接|--body 摘要] [--target <domain>] [--mode always|on_demand|manual|off]`，调整注入模式用 `workdeck memory set <id> --mode <mode>`，移除指针用 `workdeck memory remove <id>`（不删原件）。
 - **不自动抓取外链**：对 `web_url` 类型的外链只展示标题与地址，不自动抓取注入上下文。
+
+## 3. MCP 工具映射（`workdeck mcp`）
+
+若宿主通过 `workdeck mcp` 接入，等价调用以下工具（`domain` 取值 `global` / `open-source` / `personal` / `work`，列表与装配筛选支持 `all`；`inject_mode` 取值 `always` / `on_demand` / `manual` / `off`）：
+
+- `workdeck_list_memories`（`domain`）↔ `memory list [--target <domain>]`
+- `workdeck_show_memory`（`id`）↔ `memory show <id>`
+- `workdeck_assemble_memories`（`domain`, `ids`）↔ `memory assemble [--target <domain>] [ID...]`
+- `workdeck_propose_memory`（`note`, `title`, `domain`, `source`, `actor`）↔ `memory propose --title ... --note ... --target <domain> --actor <tool>`
+- `workdeck_memory_inbox`（无参数）↔ `memory inbox`
+- `workdeck_add_memory`（`title`, `id`, `domain`, `inject_mode`, `source_type`, `path`, `source_url`, `body`）↔ `memory add ...`
+- `workdeck_set_memory`（`id`, `inject_mode`）↔ `memory set <id> --mode <mode>`
+- `workdeck_remove_memory`（`id`）↔ `memory remove <id>`

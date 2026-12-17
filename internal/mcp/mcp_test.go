@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,8 +42,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 29 {
-		t.Fatalf("unexpected tools/list response (want 29 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 37 {
+		t.Fatalf("unexpected tools/list response (want 37 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
 	}
 
 	var addResp struct {
@@ -486,5 +488,195 @@ func TestMCPNoticeTools(t *testing.T) {
 	st := statusAny.(map[string]any)
 	if st["configured"] != false {
 		t.Fatalf("expected missing notifiers config, got %+v", st)
+	}
+}
+
+func TestMCPMemoryToolsLifecycleAndIsolation(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".workdeck")
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+
+	wsFile := filepath.Join(root, "GLOBAL_RULES.md")
+	wsOriginal := "# Global Rules\nAlways run go test -race ./...\n"
+	if err := os.WriteFile(wsFile, []byte(wsOriginal), 0644); err != nil {
+		t.Fatal(err)
+	}
+	homeFile := filepath.Join(fakeHome, "private-notes.md")
+	homeOriginal := "# Private Notes\nTop secret personal checklist.\n"
+	if err := os.WriteFile(homeFile, []byte(homeOriginal), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := &mcpServer{dir: dir, root: root}
+	call := func(name string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return m.callTool(name, raw)
+	}
+
+	// 1. Register $WORKSPACE_ROOT, ~/, and web_url links via workdeck_add_memory.
+	add1Any, err := call("workdeck_add_memory", map[string]any{
+		"id":          "global-rules",
+		"title":       "Global Rules",
+		"domain":      "global",
+		"inject_mode": "always",
+		"path":        "$WORKSPACE_ROOT/GLOBAL_RULES.md",
+		"body":        "Core workspace rules",
+	})
+	if err != nil {
+		t.Fatalf("workdeck_add_memory ($WORKSPACE_ROOT) failed: %v", err)
+	}
+	add1 := add1Any.(workspace.MemoryListResult)
+	if len(add1.Links) != 1 || !add1.Links[0].Exists || add1.Links[0].ResolvedPath != wsFile {
+		t.Fatalf("unexpected $WORKSPACE_ROOT link: %+v", add1.Links)
+	}
+
+	add2Any, err := call("workdeck_add_memory", map[string]any{
+		"id":          "home-private",
+		"title":       "Home Private Notes",
+		"domain":      "personal",
+		"inject_mode": "on_demand",
+		"path":        "~/private-notes.md",
+		"body":        "Personal notes under home",
+	})
+	if err != nil {
+		t.Fatalf("workdeck_add_memory (~/) failed: %v", err)
+	}
+	add2 := add2Any.(workspace.MemoryListResult)
+	if len(add2.Links) != 2 || !add2.Links[1].Exists || add2.Links[1].ResolvedPath != homeFile {
+		t.Fatalf("unexpected ~/ link: %+v", add2.Links)
+	}
+
+	if _, err := call("workdeck_add_memory", map[string]any{
+		"id":          "external-rfc",
+		"title":       "External RFC",
+		"domain":      "open-source",
+		"inject_mode": "manual",
+		"source_type": "web_url",
+		"source_url":  "https://example.com/rfc",
+		"body":        "Design reference",
+	}); err != nil {
+		t.Fatalf("workdeck_add_memory (web_url) failed: %v", err)
+	}
+
+	// 2. workdeck_list_memories enforces domain filter and rejects invalid domain.
+	if _, err := call("workdeck_list_memories", map[string]any{"domain": "invalid-domain"}); err == nil {
+		t.Fatal("expected error for invalid domain filter")
+	}
+	osListAny, err := call("workdeck_list_memories", map[string]any{"domain": "open-source"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	osList := osListAny.(workspace.MemoryListResult)
+	if len(osList.Links) != 2 { // global-rules + external-rfc
+		t.Fatalf("expected 2 links in open-source domain, got %d", len(osList.Links))
+	}
+
+	// 3. workdeck_show_memory reads original file read-only and does not fetch web_url.
+	shownHomeAny, err := call("workdeck_show_memory", map[string]any{"id": "home-private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shownHome := shownHomeAny.(map[string]any)
+	if !strings.Contains(shownHome["body"].(string), "Top secret personal checklist.") || shownHome["resolved_path"] != homeFile {
+		t.Fatalf("unexpected show home-private result: %+v", shownHome)
+	}
+	shownURLAny, err := call("workdeck_show_memory", map[string]any{"id": "external-rfc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(shownURLAny.(map[string]any)["body"].(string), "URL: https://example.com/rfc") {
+		t.Fatalf("unexpected web_url show result: %+v", shownURLAny)
+	}
+
+	// 4. workdeck_set_memory validates inject_mode enum and updates links.yaml.
+	if _, err := call("workdeck_set_memory", map[string]any{"id": "home-private", "inject_mode": "bogus"}); err == nil {
+		t.Fatal("expected invalid inject_mode error")
+	}
+	if _, err := call("workdeck_set_memory", map[string]any{"id": "home-private", "inject_mode": "always"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. workdeck_assemble_memories enforces domain isolation and supports explicit IDs.
+	asmOSAny, err := call("workdeck_assemble_memories", map[string]any{"domain": "open-source"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asmOS := asmOSAny.(map[string]any)
+	if !strings.Contains(asmOS["text"].(string), "Always run go test -race ./...") {
+		t.Fatalf("expected global-rules in open-source assembly, got %q", asmOS["text"])
+	}
+	if strings.Contains(asmOS["text"].(string), "Top secret personal checklist.") {
+		t.Fatal("domain isolation violated: personal memory leaked into open-source assembly")
+	}
+	asmIDsAny, err := call("workdeck_assemble_memories", map[string]any{"ids": []string{"external-rfc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asmIDsAny.(map[string]any)["count"] != 1 {
+		t.Fatalf("expected 1 assembled explicit ID, got %+v", asmIDsAny)
+	}
+
+	// 6. workdeck_propose_memory stages into _inbox.md and workdeck_memory_inbox reads it.
+	if _, err := call("workdeck_propose_memory", map[string]any{
+		"title":  "Verify MCP parity",
+		"note":   "Always expose new workspace actions in mcp.go.",
+		"domain": "open-source",
+		"source": "TODO-test",
+		"actor":  "cursor",
+	}); err != nil {
+		t.Fatalf("workdeck_propose_memory failed: %v", err)
+	}
+	inboxAny, err := call("workdeck_memory_inbox", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbox := inboxAny.(map[string]any)
+	if inbox["inbox_count"] != 1 || !strings.Contains(inbox["body"].(string), "Always expose new workspace actions in mcp.go.") || !strings.Contains(inbox["body"].(string), "source: TODO-test") {
+		t.Fatalf("unexpected inbox result: %+v", inbox)
+	}
+
+	// 7. workdeck_remove_memory removes pointer only; original files remain strictly untouched.
+	remAny, err := call("workdeck_remove_memory", map[string]any{"id": "home-private"})
+	if err != nil {
+		t.Fatalf("workdeck_remove_memory failed: %v", err)
+	}
+	if len(remAny.(workspace.MemoryListResult).Links) != 2 {
+		t.Fatalf("expected 2 remaining links after remove, got %d", len(remAny.(workspace.MemoryListResult).Links))
+	}
+	wsAfter, err := os.ReadFile(wsFile)
+	if err != nil || string(wsAfter) != wsOriginal {
+		t.Fatalf("original $WORKSPACE_ROOT file was modified or unreadable: err=%v", err)
+	}
+	homeAfter, err := os.ReadFile(homeFile)
+	if err != nil || string(homeAfter) != homeOriginal {
+		t.Fatalf("original ~/ file was modified or unreadable: err=%v", err)
+	}
+
+	// 8. Verify JSON-RPC stdio round-trip for workdeck_list_memories & workdeck_memory_inbox.
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"workdeck_list_memories","arguments":{"domain":"open-source"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workdeck_memory_inbox","arguments":{}}}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := m.serveStdio(strings.NewReader(input), &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 JSON-RPC responses, got %d: %s", len(lines), out.String())
+	}
+	for i, line := range lines {
+		var resp struct {
+			Result struct {
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(line), &resp); err != nil || resp.Result.IsError {
+			t.Fatalf("JSON-RPC response %d failed: %s", i, line)
+		}
 	}
 }

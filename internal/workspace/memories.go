@@ -140,6 +140,9 @@ func memoryList(dir, root, domainFilter string) (MemoryListResult, error) {
 		return MemoryListResult{}, err
 	}
 	filter := strings.ToLower(strings.TrimSpace(domainFilter))
+	if filter != "" && filter != "all" && !slices.Contains([]string{"global", "open-source", "personal", "work"}, filter) {
+		return MemoryListResult{}, errors.New("作用域须为 all、global、open-source、personal 或 work")
+	}
 	views := make([]MemoryLinkView, 0, len(reg.Links))
 	for _, link := range reg.Links {
 		if filter != "" && filter != "all" && !strings.EqualFold(link.Domain, filter) && !strings.EqualFold(link.Domain, "global") {
@@ -273,9 +276,12 @@ func memoryPropose(dir string, in Input) (any, error) {
 		rs := []rune(singleLine(note))
 		title = string(rs[:min(48, len(rs))])
 	}
-	domain := strings.TrimSpace(in.Target)
+	domain := strings.ToLower(strings.TrimSpace(in.Target))
 	if domain == "" {
 		domain = "global"
+	}
+	if !slices.Contains([]string{"global", "open-source", "personal", "work"}, domain) {
+		return nil, errors.New("作用域须为 global、open-source、personal 或 work")
 	}
 	actor := who(in.Actor)
 	source := strings.TrimSpace(in.ID)
@@ -320,8 +326,11 @@ func memoryAssemble(dir, root, domainFilter, idsCSV string) (any, error) {
 		}
 	}
 	domain := strings.ToLower(strings.TrimSpace(domainFilter))
+	if domain != "" && domain != "all" && !slices.Contains([]string{"global", "open-source", "personal", "work"}, domain) {
+		return nil, errors.New("作用域须为 all、global、open-source、personal 或 work")
+	}
 	var sections []string
-	var usedIDs []string
+	usedIDs := []string{}
 	for _, link := range reg.Links {
 		if len(wantedIDs) > 0 {
 			if !wantedIDs[link.ID] {

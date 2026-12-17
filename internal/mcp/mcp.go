@@ -56,6 +56,21 @@ func mcpTools() []mcpTool {
 		"enum":        []string{"P0", "P1", "P2", "P3", "P4"},
 		"description": "Priority level: P0 urgent, P1 high, P2 normal, P3 optimization, P4 backlog.",
 	}
+	memoryDomainSchema := map[string]any{
+		"type":        "string",
+		"enum":        []string{"global", "open-source", "personal", "work"},
+		"description": "Memory isolation domain: global, open-source, personal, or work.",
+	}
+	memoryDomainFilterSchema := map[string]any{
+		"type":        "string",
+		"enum":        []string{"all", "global", "open-source", "personal", "work"},
+		"description": "Optional domain filter (all, global, open-source, personal, work). Non-all filters return matching domain plus global links.",
+	}
+	memoryInjectModeSchema := map[string]any{
+		"type":        "string",
+		"enum":        []string{"always", "on_demand", "manual", "off"},
+		"description": "Context injection mode: always, on_demand, manual, or off.",
+	}
 	return []mcpTool{
 		{
 			Name:        "workdeck_brief",
@@ -536,6 +551,102 @@ func mcpTools() []mcpTool {
 				"properties": map[string]any{},
 			},
 		},
+		{
+			Name:        "workdeck_list_memories",
+			Description: "List pointer-first memory links from .workdeck/memories/links.yaml with resolved path status and staging inbox count, optionally filtered by domain.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"domain": memoryDomainFilterSchema,
+				},
+			},
+		},
+		{
+			Name:        "workdeck_show_memory",
+			Description: "Read the original content of a single registered memory link by ID (strictly read-only; supports $WORKSPACE_ROOT/ and ~/ paths, truncated at 64KB; web_url returns summary and URL without auto-fetching).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{"type": "string", "description": "Memory link ID from links.yaml."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_add_memory",
+			Description: "Register a new pointer-first memory link in .workdeck/memories/links.yaml (local_file, web_url, or inline) while keeping original files strictly read-only.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"title"},
+				"properties": map[string]any{
+					"title":       map[string]any{"type": "string", "description": "Single-line memory link title."},
+					"id":          map[string]any{"type": "string", "description": "Optional explicit link ID (auto-slugged and deduplicated if omitted)."},
+					"domain":      memoryDomainSchema,
+					"inject_mode": memoryInjectModeSchema,
+					"source_type": map[string]any{"type": "string", "enum": []string{"local_file", "web_url", "inline"}, "description": "Optional source type (auto-inferred from path, source_url, or body when omitted)."},
+					"path":        map[string]any{"type": "string", "description": "Local file path for local_file links (supports $WORKSPACE_ROOT/... and ~/...)."},
+					"source_url":  map[string]any{"type": "string", "description": "HTTP(S) URL for web_url links (never auto-fetched)."},
+					"body":        map[string]any{"type": "string", "description": "Summary description or inline memory content."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_remove_memory",
+			Description: "Remove a memory link pointer from .workdeck/memories/links.yaml by ID without touching the original file.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{"type": "string", "description": "Memory link ID to remove."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_set_memory",
+			Description: "Update the inject_mode of an existing memory link (always, on_demand, manual, or off).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "inject_mode"},
+				"properties": map[string]any{
+					"id":          map[string]any{"type": "string", "description": "Memory link ID."},
+					"inject_mode": memoryInjectModeSchema,
+				},
+			},
+		},
+		{
+			Name:        "workdeck_propose_memory",
+			Description: "Stage a candidate memory or lesson into .workdeck/memories/_inbox.md for human review without modifying any original files.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"note"},
+				"properties": map[string]any{
+					"note":   map[string]any{"type": "string", "description": "Actionable lesson or candidate memory content."},
+					"title":  map[string]any{"type": "string", "description": "Optional short title (defaults to first 48 chars of note)."},
+					"domain": memoryDomainSchema,
+					"source": map[string]any{"type": "string", "description": "Optional source reference such as task ID or session (defaults to session)."},
+					"actor":  map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. cursor, claude-code, codex, gemini)."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_assemble_memories",
+			Description: "Assemble active memory context filtered by domain (all inject_mode=always links in that domain + global) or by explicit link IDs, enforcing strict domain isolation.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"domain": memoryDomainFilterSchema,
+					"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional explicit link IDs to assemble (overrides inject_mode filter when provided)."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_memory_inbox",
+			Description: "Inspect the memory staging inbox (.workdeck/memories/_inbox.md) and return its path, entry count, and Markdown body.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
 	}
 }
 
@@ -669,6 +780,15 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		FailureThreshold int      `json:"failure_threshold"`
 		SnoozeFor        string   `json:"snooze_for"`
 		Channel          string   `json:"channel"`
+		Path             string   `json:"path"`
+		Domain           string   `json:"domain"`
+		InjectMode       string   `json:"inject_mode"`
+		Mode             string   `json:"mode"`
+		SourceType       string   `json:"source_type"`
+		URL              string   `json:"url"`
+		Summary          string   `json:"summary"`
+		Source           string   `json:"source"`
+		IDs              []string `json:"ids"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -789,6 +909,36 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "notice.promote"
 	case "workdeck_notifier_status":
 		in.Action = "notifier.status"
+	case "workdeck_list_memories":
+		in.Action = "memory.list"
+		in.Target = firstNonEmpty(args.Domain, args.Target)
+	case "workdeck_show_memory":
+		in.Action = "memory.show"
+	case "workdeck_add_memory":
+		in.Action = "memory.add"
+		in.Target = firstNonEmpty(args.Domain, args.Target)
+		in.State = firstNonEmpty(args.InjectMode, args.Mode, args.State)
+		in.Kind = firstNonEmpty(args.SourceType, args.Kind)
+		in.Path = args.Path
+		in.SourceURL = firstNonEmpty(args.SourceURL, args.URL)
+		in.Body = firstNonEmpty(args.Body, args.Summary)
+	case "workdeck_remove_memory":
+		in.Action = "memory.remove"
+	case "workdeck_set_memory":
+		in.Action = "memory.set"
+		in.State = firstNonEmpty(args.InjectMode, args.Mode, args.State)
+	case "workdeck_propose_memory":
+		in.Action = "memory.propose"
+		in.Target = firstNonEmpty(args.Domain, args.Target)
+		in.ID = firstNonEmpty(args.Source, args.ID)
+	case "workdeck_assemble_memories":
+		in.Action = "memory.assemble"
+		in.Target = firstNonEmpty(args.Domain, args.Target)
+		if len(args.IDs) > 0 {
+			in.Query = strings.Join(args.IDs, ",")
+		}
+	case "workdeck_memory_inbox":
+		in.Action = "memory.inbox"
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}
