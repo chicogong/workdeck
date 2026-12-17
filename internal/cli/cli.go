@@ -82,10 +82,10 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck serve [--open]                        启动本机 Web 控制台（随机端口，输出带 #token 的访问链接）
   workdeck open | mcp [--http 127.0.0.1:8787] [--token SECRET]  启动桌面端或 MCP 服务（--http 固定端口）
 
-通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --compact  --id-only
-环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_MCP_TOKEN
+通用参数  --dir 数据目录  --catalog-root 多仓容器  --format auto|table|md|json  --json  --compact  --limit N  --id-only
+环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_FORMAT  WORKDECK_MCP_TOKEN
 说明：兼容 todo.add / todo.list / todo.update / todo.set / todo.move / inbox.* / add / list / delegate 等旧写法。
-查询与写入默认输出 JSON。idea prompt / inbox prompt 默认输出可复制的纯文本。`
+输出格式：交互终端（TTY）默认 table（可读表格/详情卡片），管道与脚本默认 json；AI/Agent 推荐 --format md（紧凑 Markdown）或 --json --compact。idea prompt 默认输出纯文本。`
 
 // Run parses CLI arguments and executes the requested WorkDeck command.
 func Run(args []string) error {
@@ -101,9 +101,10 @@ func Run(args []string) error {
 	dir := os.Getenv("WORKDECK_HOME")
 	root := os.Getenv("WORKDECK_CATALOG")
 	var pos []string
-	var file, mcpHTTP string
+	var file, mcpHTTP, formatFlag string
 	mcpToken := os.Getenv("WORKDECK_MCP_TOKEN")
 	var parent, openBrowser, explicitJSON, idOnly, showVersion bool
+	limit := -1
 	for i := 0; i < len(args); i++ {
 		k := args[i]
 		if !strings.HasPrefix(k, "--") {
@@ -169,6 +170,14 @@ func Run(args []string) error {
 			root = v
 		case "--file":
 			file = v
+		case "--format":
+			formatFlag = v
+		case "--limit":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 0 {
+				return fmt.Errorf("%s 需要非负整数", k)
+			}
+			limit = x
 		case "--title":
 			in.Title = v
 		case "--body":
@@ -518,13 +527,22 @@ func Run(args []string) error {
 		}
 		return errors.New("当前命令返回结果不包含单一记录编号，无法使用 --id-only")
 	}
-	if s, ok := out.(string); ok && !explicitJSON {
+	isTTY := isStdoutTTY()
+	outFormat, err := resolveOutputFormat(formatFlag, explicitJSON, isTTY)
+	if err != nil {
+		return err
+	}
+	if s, ok := out.(string); ok && !explicitJSON && formatFlag != "json" {
 		fmt.Println(s)
 		return nil
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	return renderOutput(os.Stdout, out, formatOptions{
+		Format:   outFormat,
+		Compact:  in.Compact,
+		Limit:    limit,
+		UseColor: colorEnabled(isTTY && outFormat == formatTable),
+		Action:   in.Action,
+	})
 }
 
 func extractRecordID(out any) (string, bool) {
@@ -606,7 +624,7 @@ func helpTextForArgs(args []string) string {
 	if len(matched) == 0 {
 		return usage
 	}
-	return fmt.Sprintf("WorkDeck · %s 用法\n%s\n\n通用参数  --dir 数据目录  --catalog-root 多仓容器  --json  --compact  --id-only", topic, strings.Join(matched, "\n"))
+	return fmt.Sprintf("WorkDeck · %s 用法\n%s\n\n通用参数  --dir 数据目录  --catalog-root 多仓容器  --format auto|table|md|json  --json  --compact  --limit N  --id-only", topic, strings.Join(matched, "\n"))
 }
 
 func normalizeDocArg(raw, dir, root string) string {
