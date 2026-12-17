@@ -30,6 +30,10 @@ type CompactRecord struct {
 	Actor           string `json:"actor,omitempty"`
 	ChecksDone      int    `json:"checks_done"`
 	ChecksTotal     int    `json:"checks_total"`
+	Severity        string `json:"severity,omitempty"`
+	NoticeKey       string `json:"notice_key,omitempty"`
+	Occurrences     int    `json:"occurrences,omitempty"`
+	LastSeenAt      string `json:"last_seen_at,omitempty"`
 }
 
 // StatusCounts aggregates workspace counts across state, priority, type, and queues.
@@ -100,6 +104,10 @@ func compactRecord(r Record) CompactRecord {
 		Actor:           actor,
 		ChecksDone:      checksDone,
 		ChecksTotal:     len(r.Checks),
+		Severity:        r.Severity,
+		NoticeKey:       r.NoticeKey,
+		Occurrences:     r.Occurrences,
+		LastSeenAt:      r.LastSeenAt,
 	}
 }
 
