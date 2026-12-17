@@ -44,6 +44,7 @@ func loadProbeCache(dir string) probeCacheFile {
 }
 
 func saveProbeCache(dir string, cache probeCacheFile) error {
+	ensureRuntimeGitExclude(dir)
 	rtDir := filepath.Join(dir, ".runtime")
 	if err := os.MkdirAll(rtDir, 0700); err != nil {
 		return err

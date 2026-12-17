@@ -2426,7 +2426,7 @@ details[open] > summary + * {
   padding: 10px 14px;
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, #d97706 32%, var(--line));
-  background: color-mix(in srgb, #f59e0b 7%, var(--paper));
+  background: color-mix(in srgb, #f59e0b 7%, var(--card));
 }
 .notice-banner-head {
   display: flex;
@@ -2449,7 +2449,7 @@ details[open] > summary + * {
   gap: 10px;
   padding: 6px 8px;
   border-radius: 8px;
-  background: var(--paper);
+  background: var(--card);
   border: 1px solid var(--line);
 }
 .notice-item-main {
@@ -2488,6 +2488,7 @@ details[open] > summary + * {
   background: color-mix(in srgb, #dc2626 14%, transparent);
   color: #dc2626;
 }
+.pill.sev-warn,
 .pill.sev-warning {
   background: color-mix(in srgb, #d97706 16%, transparent);
   color: #b45309;

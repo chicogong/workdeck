@@ -416,3 +416,61 @@ channels:
 		t.Fatalf("unexpected notifier.test result: %+v", testRes)
 	}
 }
+
+func TestExistingWorkspaceIgnoresRuntimeOnNoticeReportAndSyncInit(t *testing.T) {
+	dir := t.TempDir()
+	if err := InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WORKDECK_DISABLE_NOTIFIERS", "1")
+	oldGitignore := ".DS_Store\n*.tmp\n"
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(oldGitignore), 0644); err != nil {
+		t.Fatal(err)
+	}
+	git := newGitRunner(t.Context(), dir)
+	if _, err := git("init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git("config", "user.email", "test@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git("config", "user.name", "Test User"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git("add", "."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git("commit", "-m", "init old workspace"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reporting a healthy probe writes .runtime/probes.json and must NOT dirty git status.
+	if _, err := Dispatch(dir, dir, Input{
+		Action:    "notice.report",
+		NoticeKey: "legacy:probe",
+		Status:    "ok",
+		Actor:     "probe",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := countGitDirty(git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirty != 0 {
+		status, _ := git("status", "--porcelain")
+		t.Fatalf("expected 0 dirty files after notice.report in legacy workspace, got %d:\n%s", dirty, status)
+	}
+
+	// Running syncInit on an existing workspace should append .runtime/ to .gitignore.
+	if _, err := syncInit(dir); err != nil {
+		t.Fatal(err)
+	}
+	updatedIgnore, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasGitignoreRule(string(updatedIgnore), ".runtime/") {
+		t.Fatalf("expected syncInit to append .runtime/ to existing .gitignore, got:\n%s", string(updatedIgnore))
+	}
+}

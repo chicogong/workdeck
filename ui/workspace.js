@@ -267,7 +267,7 @@ function noticeBanner() {
     .slice(0, 5)
     .map((n) => {
       const sev = (n.severity || "info").toLowerCase();
-      const sevLabel = sev === "critical" ? "CRITICAL" : sev === "warning" ? "WARN" : "INFO";
+      const sevLabel = sev === "critical" ? "CRITICAL" : sev === "warn" || sev === "warning" ? "WARN" : "INFO";
       const meta = [
         n.product,
         n.occurrences > 1 ? `×${n.occurrences}` : "",

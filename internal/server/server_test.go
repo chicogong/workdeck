@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"workdeck.local/workdeck/internal/workspace"
 )
@@ -59,6 +60,69 @@ func TestBriefCacheReflectsExternalEditsAndDeletion(t *testing.T) {
 	}
 	if len(query()) != 0 || len(cache.previous) != 0 {
 		t.Fatal("deleted item retained")
+	}
+}
+
+func TestBriefCacheInvalidatesWhenNoticeSnoozeExpires(t *testing.T) {
+	dir := t.TempDir()
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WORKDECK_DISABLE_NOTIFIERS", "1")
+	repAny, err := workspace.Dispatch(dir, dir, workspace.Input{
+		Action:    "notice.report",
+		NoticeKey: "probe:snooze-cache",
+		Status:    "fail",
+		Severity:  "warn",
+		Proposal:  workspace.Proposal{Title: "Snooze cache test", Body: "body"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := repAny.(map[string]any)["notice"].(workspace.Record)
+	// Snooze for 2s from now (RFC3339 second precision).
+	if _, err := workspace.Dispatch(dir, dir, workspace.Input{
+		Action:    "notice.snooze",
+		ID:        notice.ID,
+		SnoozeFor: "2s",
+		Actor:     "human",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cache := new(briefCache)
+	firstAny, err := cache.read(dir, workspace.Input{Action: "brief"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := firstAny.(map[string]any)
+	snap := first["snapshot"].(string)
+	if len(first["open_notices"].([]workspace.Record)) != 0 {
+		t.Fatal("expected 0 open_notices while snoozed")
+	}
+	// Immediate poll with since should still hit cache.
+	sameAny, err := cache.read(dir, workspace.Input{Action: "brief", Since: snap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sameAny.(map[string]string); !ok {
+		t.Fatalf("expected cache hit while snoozed, got %T", sameAny)
+	}
+	// Wait until snooze expires without modifying any file on disk.
+	time.Sleep(2200 * time.Millisecond)
+	afterAny, err := cache.read(dir, workspace.Input{Action: "brief", Since: snap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, ok := afterAny.(map[string]any)
+	if !ok {
+		t.Fatalf("expected briefCache invalidation after snooze expiry, got %T", afterAny)
+	}
+	if after["snapshot"].(string) == snap {
+		t.Fatal("expected new snapshot id after snooze expiry")
+	}
+	open := after["open_notices"].([]workspace.Record)
+	if len(open) != 1 || open[0].ID != notice.ID {
+		t.Fatalf("expected expired snoozed notice to reappear, got %+v", open)
 	}
 }
 
