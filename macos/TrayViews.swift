@@ -589,6 +589,11 @@ struct TrayColumn: View {
         }
       }.padding(.horizontal, 15).padding(.top, 14).padding(.bottom, 13)
       if model.area == .tray {
+        if !model.openNotices.isEmpty {
+          NoticeBannerStrip(model: model, compact: true)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
         HStack(spacing: 6) {
           Menu {
             Button("想法") {

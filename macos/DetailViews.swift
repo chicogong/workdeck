@@ -27,7 +27,9 @@ struct DetailColumn: View {
           } else {
             WorkspaceSettings(model: model)
           }
-        } else if let r = model.records.first(where: { $0.id == key }) {
+        } else if let r = model.records.first(where: { $0.id == key })
+          ?? model.openNotices.first(where: { $0.id == key })
+        {
           RecordDetail(model: model, r: r).id(key)
         } else if let p = model.products.first(where: { "product:" + $0.name == key }) {
           ProductDetail(model: model, p: p).id(key)
@@ -245,7 +247,7 @@ struct RecordDetail: View {
       label: [meta.priority, r.kindLabel, r.suggestionStateLabel, stateNames[currentState] ?? currentState, meta.product, doneBy ?? (r.owner ?? r.reportBy)]
         .compactMap { $0 }.joined(separator: "  ·  "),
       title: meta.title,
-      icon: r.isSchedule ? "repeat.circle" : r.isSuggestion ? "sparkles" : r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
+      icon: r.isNotice ? "bell.badge" : r.isSchedule ? "repeat.circle" : r.isSuggestion ? "sparkles" : r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
     ) {
       if !metaItems.isEmpty || (r.issueURL != nil && !r.issueURL!.isEmpty) {
         FlowRow(spacing: 10) {
@@ -552,6 +554,63 @@ struct RecordDetail: View {
           DetailText(title: "如何体验", value: r.steps, attachmentsDir: attachmentsDir)
           DetailText(title: "验证证据", value: r.evidence, attachmentsDir: attachmentsDir)
           DetailText(title: "待处理问题", value: r.issues, attachmentsDir: attachmentsDir)
+        } else if r.isNotice {
+          HStack(spacing: 8) {
+            NoticeSeverityPill(notice: r)
+            if r.state == "open" || r.state == "snoozed" {
+              Button(model.L("转为待办", "Promote to TODO")) {
+                model.promoteNotice(r, target: "todo")
+              }
+              .buttonStyle(WorkDeckPrimaryButtonStyle())
+              Button(model.L("转为任务", "Promote to Task")) {
+                model.promoteNotice(r, target: "task")
+              }
+              .buttonStyle(.bordered)
+              if r.state == "open" {
+                Button(model.L("静默 24h", "Snooze 24h")) {
+                  model.snoozeNotice(r, duration: "24h")
+                }
+                .buttonStyle(.bordered)
+              }
+              Button(model.L("标记已解决", "Resolve")) {
+                model.resolveNotice(r)
+              }
+              .buttonStyle(.bordered)
+              Button(model.L("忽略", "Dismiss")) {
+                model.dismissNotice(r)
+              }
+              .buttonStyle(.bordered)
+            }
+          }.disabled(model.isInFlight(r.id))
+          let noticeInfo = [
+            r.noticeKey.map { "Key: " + $0 },
+            r.sourceKind.map { model.L("来源: ", "Source: ") + $0 },
+            r.occurrences.map { model.L("累计触发: \($0) 次", "Occurrences: \($0)") },
+            r.firstSeenAt.map { model.L("首次发现: ", "First seen: ") + String($0.prefix(19)).replacingOccurrences(of: "T", with: " ") },
+            r.lastSeenAt.map { model.L("最近复现: ", "Last seen: ") + String($0.prefix(19)).replacingOccurrences(of: "T", with: " ") },
+            r.snoozedUntil.flatMap { $0.isEmpty ? nil : model.L("静默至: ", "Snoozed until: ") + String($0.prefix(19)).replacingOccurrences(of: "T", with: " ") },
+          ].compactMap { $0 }
+          if !noticeInfo.isEmpty {
+            FlowRow(spacing: 10) {
+              ForEach(noticeInfo, id: \.self) { item in
+                Text(item).font(.caption).foregroundStyle(.secondary)
+              }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.secondary.opacity(0.08)))
+          }
+          if let conv = r.convertedTo, !conv.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+              Text(model.L("已升级记录", "Promoted Records")).font(.headline)
+              ForEach(conv, id: \.self) { cid in
+                if let target = model.records.first(where: { $0.id == cid }) {
+                  Button(target.title) { model.reveal(target) }.buttonStyle(.link)
+                } else {
+                  Text(cid).font(.caption).foregroundStyle(.secondary)
+                }
+              }
+            }
+          }
         }
       }
       if let link = r.url
@@ -605,7 +664,7 @@ struct RecordDetail: View {
           ForEach(linked) { v in Button(v.title) { model.reveal(v) }.buttonStyle(.link) }
         }
       }
-      if r.isTask || r.isIdea || r.isTodo {
+      if r.isTask || r.isIdea || r.isTodo || r.isNotice {
         let entries = Array((r.history ?? []).reversed())
         WorkDeckDisclosure(title: "记录", count: entries.count, isExpanded: $showHistory) {
           VStack(alignment: .leading, spacing: 6) {

@@ -129,4 +129,62 @@ final class WorkspaceModelTests: XCTestCase {
     XCTAssertEqual(notice.stateName, "待处理")
     XCTAssertEqual(eventNames["notice.promote"], "升级为待办")
   }
+
+  func testSortedOpenNoticesOrdersBySeverityThenUpdatedThenID() throws {
+    let json = """
+      [
+        {
+          "id": "NOTICE-info0001",
+          "title": "Info signal",
+          "state": "open",
+          "body": "",
+          "created": "2026-12-16T10:00:00Z",
+          "updated": "2026-12-16T12:00:00Z",
+          "revision": 1,
+          "severity": "info"
+        },
+        {
+          "id": "NOTICE-warn0001",
+          "title": "Warn signal",
+          "state": "open",
+          "body": "",
+          "created": "2026-12-16T10:00:00Z",
+          "updated": "2026-12-16T11:00:00Z",
+          "revision": 1,
+          "severity": "warning"
+        },
+        {
+          "id": "NOTICE-crit0001",
+          "title": "Critical older",
+          "state": "open",
+          "body": "",
+          "created": "2026-12-16T09:00:00Z",
+          "updated": "2026-12-16T10:00:00Z",
+          "revision": 1,
+          "severity": "critical"
+        },
+        {
+          "id": "NOTICE-crit0002",
+          "title": "Critical newer",
+          "state": "open",
+          "body": "",
+          "created": "2026-12-16T09:30:00Z",
+          "updated": "2026-12-16T10:30:00Z",
+          "revision": 1,
+          "severity": "critical"
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let notices = try JSONDecoder().decode([WorkRecord].self, from: json)
+    let sorted = sortedOpenNotices(notices)
+    XCTAssertEqual(
+      sorted.map(\.id),
+      ["NOTICE-crit0002", "NOTICE-crit0001", "NOTICE-warn0001", "NOTICE-info0001"]
+    )
+    XCTAssertEqual(sorted[0].severityLabel, "CRITICAL")
+    XCTAssertEqual(sorted[2].normalizedSeverity, "warn")
+    XCTAssertEqual(sorted[2].severityLabel, "WARN")
+    XCTAssertEqual(sorted[3].severityLabel, "INFO")
+  }
 }
