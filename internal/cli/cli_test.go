@@ -1009,3 +1009,103 @@ func TestRunIdeaAndSuggestionPendingFilter(t *testing.T) {
 		t.Fatalf("status --help unexpected: %q (err=%v)", statusHelp, err)
 	}
 }
+
+func TestRunMemoryWorkbenchV2CLI(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".workdeck")
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--catalog-root", root, "--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+	docFile := filepath.Join(root, "NOTES.md")
+	if err := os.WriteFile(docFile, []byte("# Notes\nRead only.\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add healthy + broken links with --id and --tags
+	if _, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "add", "--id", "notes-ok", "--title", "Notes OK", "--path", "$WORKSPACE_ROOT/NOTES.md", "--domain", "open-source", "--mode", "always", "--tags", "go,cli"})
+	}); err != nil {
+		t.Fatalf("memory add ok failed: %v", err)
+	}
+	if _, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "add", "--id", "notes-broken", "--title", "Broken Link", "--path", "$WORKSPACE_ROOT/NOPE.md", "--domain", "open-source", "--tags", "stale"})
+	}); err != nil {
+		t.Fatalf("memory add broken failed: %v", err)
+	}
+
+	// Filter with --tag, --q, --broken
+	tagOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "list", "--tag", "cli"})
+	})
+	if err != nil || !strings.Contains(tagOut, `"notes-ok"`) || strings.Contains(tagOut, `"notes-broken"`) {
+		t.Fatalf("memory list --tag unexpected: err=%v out=%s", err, tagOut)
+	}
+	qOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "list", "--q", "NOPE.md"})
+	})
+	if err != nil || !strings.Contains(qOut, `"notes-broken"`) || strings.Contains(qOut, `"notes-ok"`) {
+		t.Fatalf("memory list --q unexpected: err=%v out=%s", err, qOut)
+	}
+	brokenOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "list", "--broken"})
+	})
+	if err != nil || !strings.Contains(brokenOut, `"notes-broken"`) || strings.Contains(brokenOut, `"notes-ok"`) {
+		t.Fatalf("memory list --broken unexpected: err=%v out=%s", err, brokenOut)
+	}
+
+	// Doctor
+	docOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "doctor"})
+	})
+	if err != nil || !strings.Contains(docOut, `"missing_file"`) || !strings.Contains(docOut, `"healthy": false`) {
+		t.Fatalf("memory doctor unexpected: err=%v out=%s", err, docOut)
+	}
+
+	// Propose -> inbox -> promote -> inbox.drop -> inbox.clear
+	p1Out, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "propose", "--title", "Lesson 1", "--note", "Keep inbox clean", "--domain", "open-source", "--actor", "cursor"})
+	})
+	if err != nil {
+		t.Fatalf("memory propose 1 failed: %v", err)
+	}
+	if _, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "propose", "--title", "Lesson 2", "--note", "Drop me", "--domain", "global", "--actor", "cursor"})
+	}); err != nil {
+		t.Fatalf("memory propose 2 failed: %v", err)
+	}
+	inboxOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "inbox"})
+	})
+	if err != nil || !strings.Contains(inboxOut, `"items"`) || !strings.Contains(inboxOut, `"Lesson 1"`) {
+		t.Fatalf("memory inbox unexpected: err=%v out=%s", err, inboxOut)
+	}
+	// Extract inbox ID from p1Out
+	var id1 string
+	for _, line := range strings.Split(p1Out, "\n") {
+		if strings.Contains(line, `"inbox_id"`) {
+			parts := strings.Split(line, `"`)
+			if len(parts) >= 4 {
+				id1 = parts[3]
+			}
+		}
+	}
+	if len(id1) != 8 {
+		t.Fatalf("failed to parse inbox_id from %s", p1Out)
+	}
+	promOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "promote", id1, "--id", "lesson-one", "--mode", "on_demand", "--domain", "open-source", "--tags", "lesson,ops"})
+	})
+	if err != nil || !strings.Contains(promOut, `"lesson-one"`) || !strings.Contains(promOut, `"inbox_count": 1`) {
+		t.Fatalf("memory promote unexpected: err=%v out=%s", err, promOut)
+	}
+
+	// Clear remaining inbox entry via memory inbox.clear
+	clearOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "memory", "inbox.clear"})
+	})
+	if err != nil || !strings.Contains(clearOut, `"cleared": 1`) {
+		t.Fatalf("memory inbox.clear unexpected: err=%v out=%s", err, clearOut)
+	}
+}

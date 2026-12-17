@@ -75,7 +75,16 @@ func Dispatch(dir, root string, in Input) (any, error) {
 	case "skills.uninstall":
 		return uninstallSkill(dir, root, in.Title)
 	case "memory.list":
-		return memoryList(dir, root, in.Target)
+		q := strings.TrimSpace(in.Query)
+		if q == "" {
+			q = strings.TrimSpace(in.Q)
+		}
+		return memoryListFiltered(dir, root, MemoryListFilter{
+			Domain:     in.Target,
+			Tag:        in.Tag,
+			Query:      q,
+			BrokenOnly: in.BrokenOnly,
+		})
 	case "memory.show":
 		return memoryShow(dir, root, in.ID)
 	case "memory.add":
@@ -94,6 +103,18 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return memoryAssemble(dir, root, in.Target, in.Query)
 	case "memory.inbox":
 		return memoryInbox(dir), nil
+	case "memory.promote":
+		return memoryPromote(dir, root, in)
+	case "memory.inbox.drop":
+		id := strings.TrimSpace(in.InboxID)
+		if id == "" {
+			id = strings.TrimSpace(in.ID)
+		}
+		return memoryInboxDrop(dir, id)
+	case "memory.inbox.clear":
+		return memoryInboxClear(dir)
+	case "memory.doctor":
+		return memoryDoctor(dir, root)
 	case "agent.draft", "agent.open":
 		return openHandoff(dir, root, in)
 	case "models", "suggest":

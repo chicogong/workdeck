@@ -97,10 +97,16 @@ type Input struct {
 	Severity         string `json:"severity,omitempty"`
 	SourceKind       string `json:"source_kind,omitempty"`
 	FailureThreshold int    `json:"failure_threshold,omitempty"`
-	SnoozeFor        string `json:"snooze_for,omitempty"`
-	Channel          string `json:"channel,omitempty"`
-	Compact          bool   `json:"compact,omitempty"`
-	Pending          bool   `json:"pending,omitempty"`
+	SnoozeFor        string   `json:"snooze_for,omitempty"`
+	Channel          string   `json:"channel,omitempty"`
+	Compact          bool     `json:"compact,omitempty"`
+	Pending          bool     `json:"pending,omitempty"`
+	LinkID           string   `json:"link_id,omitempty"`
+	InboxID          string   `json:"inbox_id,omitempty"`
+	Tag              string   `json:"tag,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
+	Q                string   `json:"q,omitempty"`
+	BrokenOnly       bool     `json:"broken,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {

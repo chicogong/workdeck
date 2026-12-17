@@ -75,8 +75,10 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck examples.seed | examples.clear                        (载入或一键清空演示示例数据)
   workdeck workspace.paths | workspace.use --path 工作区根目录
   workdeck workflow | skills.status | skills.show|skills.install|skills.uninstall --title workspace-coordinator [--state root|data|update]
-  workdeck memory list [--target DOMAIN] | show ID | add --title 标题 [--path 路径|--source-url 链接|--body 摘要] [--target DOMAIN] [--mode always|on_demand|manual|off]
-  workdeck memory set ID --mode always|on_demand|manual|off | remove ID | propose --title 标题 --note 候选记忆 [--target DOMAIN] [--actor NAME] | assemble [--target DOMAIN] [ID...] | inbox
+  workdeck memory list [--target DOMAIN] [--tag TAG] [--q QUERY] [--broken] | show ID | doctor
+  workdeck memory add --title 标题 [--id ID] [--path 路径|--source-url 链接|--body 摘要] [--target DOMAIN] [--mode always|on_demand|manual|off] [--tags a,b]
+  workdeck memory set ID --mode always|on_demand|manual|off | remove ID | propose --title 标题 --note 候选记忆 [--target DOMAIN] [--actor NAME] | assemble [--target DOMAIN] [ID...]
+  workdeck memory inbox | promote INBOX_ID [--id CUSTOM_ID] [--mode on_demand|always|manual|off] [--domain D] [--path P|--source-url U] [--tags a,b] | inbox.drop INBOX_ID | inbox.clear
   workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|orca|t3code|linked] [--note 消息]
   workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
   workdeck serve [--open]                        启动本机 Web 控制台（随机端口，输出带 #token 的访问链接）
@@ -140,6 +142,9 @@ func Run(args []string) error {
 		case "--pending":
 			in.Pending = true
 			continue
+		case "--broken":
+			in.BrokenOnly = true
+			continue
 		case "--ready", "--auto-ready", "--no-auto-ready":
 			in.AutoReadySet = true
 			in.AutoReady = k != "--no-auto-ready"
@@ -198,6 +203,14 @@ func Run(args []string) error {
 			in.SuggestionState = v
 		case "--target", "--domain":
 			in.Target = v
+		case "--id":
+			in.LinkID = v
+		case "--tag":
+			in.Tag = v
+		case "--tags":
+			in.Tags = append(in.Tags, v)
+		case "--q", "--query":
+			in.Query = v
 		case "--by":
 			in.SupersededBy = v
 		case "--suggested-harness":
@@ -385,8 +398,13 @@ func Run(args []string) error {
 		}
 	case "memory", "memories":
 		if len(pos) > 0 {
-			in.Action = "memory." + pos[0]
-			pos = pos[1:]
+			if pos[0] == "inbox" && len(pos) > 1 && (pos[1] == "drop" || pos[1] == "clear") {
+				in.Action = "memory.inbox." + pos[1]
+				pos = pos[2:]
+			} else {
+				in.Action = "memory." + pos[0]
+				pos = pos[1:]
+			}
 		} else {
 			in.Action = "memory.list"
 		}
@@ -565,7 +583,7 @@ func isBoolFlag(k string) bool {
 	switch k {
 	case "--review", "--no-review",
 		"--need-decision", "--no-need-decision",
-		"--idle", "--due", "--dry-run", "--include-archived",
+		"--idle", "--due", "--dry-run", "--include-archived", "--broken",
 		"--compact", "--pending",
 		"--ready", "--auto-ready", "--no-auto-ready",
 		"--parent", "--open", "--json", "--id-only",
