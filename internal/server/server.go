@@ -74,10 +74,23 @@ func serveAttachment(w http.ResponseWriter, r *http.Request, dir string) {
 // Only read-only dashboard requests share decoded Markdown. Hash the bytes
 // under the store lock so external edits with unchanged timestamps are visible.
 type briefCache struct {
-	snapshot     string
-	catalogStamp string
-	mu           sync.Mutex
-	previous     map[[sha256.Size]byte]workspace.Record
+	snapshot        string
+	catalogStamp    string
+	openNoticeStamp string
+	mu              sync.Mutex
+	previous        map[[sha256.Size]byte]workspace.Record
+}
+
+func recordIDsStamp(v any) string {
+	recs, ok := v.([]workspace.Record)
+	if !ok || len(recs) == 0 {
+		return ""
+	}
+	ids := make([]string, len(recs))
+	for i, r := range recs {
+		ids[i] = r.ID
+	}
+	return strings.Join(ids, ",")
 }
 
 func (c *briefCache) read(dir string, in workspace.Input) (any, error) {
@@ -102,9 +115,11 @@ func (c *briefCache) read(dir string, in workspace.Input) (any, error) {
 	return workspace.ReadStore(dir, parse, func(s *workspace.Store) (any, error) {
 		result := s.Brief()
 		catStamp, _ := result["catalogStamp"].(string)
-		if changed || len(current) != len(c.previous) || catStamp != c.catalogStamp {
+		noticeStamp := recordIDsStamp(result["open_notices"])
+		if changed || len(current) != len(c.previous) || catStamp != c.catalogStamp || noticeStamp != c.openNoticeStamp {
 			c.snapshot = workspace.NewID("view")
 			c.catalogStamp = catStamp
+			c.openNoticeStamp = noticeStamp
 		}
 		c.previous = current
 		if in.Since == c.snapshot {

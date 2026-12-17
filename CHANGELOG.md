@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **轻量通用信号与通知层（`NOTICE-*` & Notifier）**：
+  - 新增 `notices/NOTICE-<16-hex>.md` 异常信号记录类型与 `.runtime/probes.json`（Git 忽略）心跳缓存：正常巡检零 Git 噪音，支持按 `notice_key` 幂等去重、`--threshold` 连续失败防抖、恢复自动关闭（`resolved`）、静默（`snoozed`）以及一键升级为 `TODO` / `TASK`（`promoted`）。
+  - 新增本机推送通道配置 `~/.config/workdeck/notifiers.yaml`（凭证不入库），支持 **Bark**、**通用 Webhook** 与 **macOS 系统通知**，内置免打扰时段（`quiet_hours`）与 `critical` 穿透，并在任务 `report` / `block` 边沿状态自动触发通知。
+  - 新增 CLI 子命令（`workdeck notice report|list|snooze|resolve|dismiss|promote` 与 `workdeck notifier status|test`）、6 个 MCP 工具（`workdeck_report_notice` 等，总计 29 个）、`brief.open_notices` 字段及 Web UI 顶部零打扰异常横幅（无异常时完全隐藏），附设计文档 `docs/notice-and-notifiers-rfc.md`。
+
 ### Changed
 
 - 远程记录指南按电脑、手机和平板列出各客户端的连接步骤，补充本地刷新、拉取与双向同步的区别。

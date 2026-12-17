@@ -392,6 +392,88 @@ class Flow(unittest.TestCase):
         restored_schedules = self.cli("schedule", "list", dest=dest)
         self.assertEqual(2, len(restored_schedules))
 
+    def test_notice_and_notifier_cli(self):
+        # 1. OK heartbeat writes zero notice markdown files.
+        ok_res = self.cli(
+            "notice",
+            "report",
+            "--key",
+            "site:aimake.cc",
+            "--status",
+            "ok",
+            "--title",
+            "aimake.cc healthy",
+            "--actor",
+            "site-monitor",
+        )
+        self.assertEqual("heartbeat_ok", ok_res["action"])
+        self.assertEqual([], list((self.data / "notices").glob("NOTICE-*.md")))
+
+        # 2. Failure debounce: threshold=2 stays debounced on 1st fail, opens NOTICE on 2nd fail.
+        f1 = self.cli(
+            "notice",
+            "report",
+            "--key",
+            "site:blog.aimake.cc",
+            "--status",
+            "fail",
+            "--severity",
+            "warning",
+            "--title",
+            "blog.aimake.cc HTTP 502",
+            "--body",
+            "Edge timeout",
+            "--product",
+            "blog",
+            "--threshold",
+            "2",
+            "--actor",
+            "site-monitor",
+        )
+        self.assertEqual("debounced", f1["action"])
+        self.assertEqual([], list((self.data / "notices").glob("NOTICE-*.md")))
+
+        f2 = self.cli(
+            "notice",
+            "report",
+            "--key",
+            "site:blog.aimake.cc",
+            "--status",
+            "fail",
+            "--severity",
+            "warning",
+            "--title",
+            "blog.aimake.cc HTTP 502",
+            "--body",
+            "Edge timeout x2",
+            "--product",
+            "blog",
+            "--threshold",
+            "2",
+            "--actor",
+            "site-monitor",
+        )
+        self.assertEqual("opened", f2["action"])
+        notice_id = f2["notice"]["id"]
+        self.assertTrue(notice_id.startswith("NOTICE-"))
+
+        # 3. List, snooze, and promote to TODO.
+        listed = self.cli("notice", "list", "--state", "open")
+        self.assertEqual([notice_id], [r["id"] for r in listed])
+
+        snoozed = self.cli("notice", "snooze", notice_id, "--for", "24h", "--actor", "human")
+        self.assertEqual("snoozed", snoozed["state"])
+
+        promoted = self.cli(
+            "notice", "promote", notice_id, "--target", "todo", "--priority", "P1", "--actor", "human"
+        )
+        self.assertTrue(promoted["id"].startswith("TODO-"))
+        self.assertEqual("promoted", self.cli("show", notice_id)["state"])
+
+        # 4. Notifier status gracefully reports missing local config.
+        st = self.cli("notifier", "status")
+        self.assertIn("config_path", st)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

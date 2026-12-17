@@ -40,8 +40,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 23 {
-		t.Fatalf("unexpected tools/list response (want 23 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 29 {
+		t.Fatalf("unexpected tools/list response (want 29 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
 	}
 
 	var addResp struct {
@@ -408,5 +408,83 @@ func TestMCPScheduleTools(t *testing.T) {
 	}
 	if pausedAny.(workspace.Record).State != "paused" {
 		t.Fatalf("expected paused schedule, got %+v", pausedAny)
+	}
+}
+
+func TestMCPNoticeTools(t *testing.T) {
+	dir := t.TempDir()
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WORKDECK_NOTIFIERS_CONFIG", dir+"/missing-notifiers.yaml")
+	m := &mcpServer{dir: dir, root: dir}
+	call := func(name string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return m.callTool(name, raw)
+	}
+
+	repAny, err := call("workdeck_report_notice", map[string]any{
+		"key":         "site:blog.aimake.cc",
+		"status":      "fail",
+		"severity":    "warning",
+		"title":       "blog.aimake.cc HTTP 502",
+		"body":        "Edge timeout",
+		"product":     "blog",
+		"source_kind": "probe",
+		"threshold":   1,
+		"actor":       "site-monitor",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := repAny.(map[string]any)
+	noticeRec, ok := rep["notice"].(workspace.Record)
+	if !ok || !strings.HasPrefix(noticeRec.ID, "NOTICE-") || noticeRec.State != "open" {
+		t.Fatalf("unexpected notice report: %+v", rep)
+	}
+
+	listAny, err := call("workdeck_list_notices", map[string]any{"state": "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := listAny.([]workspace.Record)
+	if len(listed) != 1 || listed[0].ID != noticeRec.ID {
+		t.Fatalf("unexpected listed notices: %+v", listed)
+	}
+
+	snoozedAny, err := call("workdeck_snooze_notice", map[string]any{
+		"id":    noticeRec.ID,
+		"for":   "24h",
+		"note":  "等待维护窗口",
+		"actor": "human",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snoozedAny.(workspace.Record).State != "snoozed" {
+		t.Fatalf("expected snoozed state, got %+v", snoozedAny)
+	}
+
+	promAny, err := call("workdeck_promote_notice", map[string]any{
+		"id":       noticeRec.ID,
+		"target":   "todo",
+		"priority": "P1",
+		"actor":    "human",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prom := promAny.(workspace.Record)
+	if !strings.HasPrefix(prom.ID, "TODO-") {
+		t.Fatalf("expected promoted TODO, got %+v", prom)
+	}
+
+	statusAny, err := call("workdeck_notifier_status", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := statusAny.(map[string]any)
+	if st["configured"] != false {
+		t.Fatalf("expected missing notifiers config, got %+v", st)
 	}
 }

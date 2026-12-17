@@ -98,6 +98,16 @@ type Record struct {
 	NextRunAt        string            `json:"next_run_at,omitempty"`
 	ScheduleID       string            `json:"schedule_id,omitempty"`
 	PeriodKey        string            `json:"period_key,omitempty"`
+	NoticeKey        string            `json:"notice_key,omitempty"`
+	Severity         string            `json:"severity,omitempty"`
+	SourceKind       string            `json:"source_kind,omitempty"`
+	Occurrences      int               `json:"occurrences,omitempty"`
+	FailureThreshold int               `json:"failure_threshold,omitempty"`
+	FirstSeenAt      string            `json:"first_seen_at,omitempty"`
+	LastSeenAt       string            `json:"last_seen_at,omitempty"`
+	ResolvedAt       string            `json:"resolved_at,omitempty"`
+	SnoozedUntil     string            `json:"snoozed_until,omitempty"`
+	NotifiedAt       string            `json:"notified_at,omitempty"`
 }
 
 type UpstreamSummary struct {
@@ -112,7 +122,7 @@ type UpstreamSummary struct {
 	Steps    string `json:"steps,omitempty"`
 }
 
-var idPattern = regexp.MustCompile("^(IDEA|TASK|CARD|LINK|TODO|AGENT|SCHED)-[0-9a-f]{16}$")
+var idPattern = regexp.MustCompile("^(IDEA|TASK|CARD|LINK|TODO|AGENT|SCHED|NOTICE)-[0-9a-f]{16}$")
 
 func id(prefix string) string {
 	var b [8]byte
@@ -128,6 +138,9 @@ func folder(id string) string {
 	}
 	if strings.HasPrefix(id, "SCHED-") {
 		return "schedules"
+	}
+	if strings.HasPrefix(id, "NOTICE-") {
+		return "notices"
 	}
 	if strings.HasPrefix(id, "AGENT-") || strings.HasPrefix(id, "CARD-") || strings.HasPrefix(id, "LINK-") {
 		return "catalog"
@@ -276,6 +289,16 @@ func decode(data []byte) (Record, error) {
 		}
 		if !slices.Contains([]string{"fixed", "after_completion", "flexible"}, r.ScheduleMode) || strings.TrimSpace(r.ScheduleSpec) == "" {
 			return r, errors.New("周期任务模式或表达式无效")
+		}
+	case "notices":
+		if !slices.Contains([]string{"open", "snoozed", "resolved", "promoted"}, r.State) {
+			return r, errors.New("信号状态无效")
+		}
+		if strings.TrimSpace(r.NoticeKey) == "" {
+			return r, errors.New("信号缺少有效 key")
+		}
+		if r.Severity != "" && !slices.Contains([]string{"info", "warn", "critical"}, r.Severity) {
+			return r, errors.New("信号严重级别无效")
 		}
 	case "catalog":
 		if strings.HasPrefix(r.ID, "AGENT-") && (r.State != "agent" || (r.URL != "" && !allowedConversation(r.URL))) {
@@ -492,7 +515,7 @@ func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f
 	}
 	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
 	s := &Store{dir, map[string]Record{}}
-	subdirs := []string{"inbox", "tasks", "catalog", "todos", "schedules"}
+	subdirs := []string{"inbox", "tasks", "catalog", "todos", "schedules", "notices"}
 	needsWrite := exclusive
 	if !needsWrite {
 		// Upgrade to LOCK_EX if any managed subdir is missing or a crash journal exists.

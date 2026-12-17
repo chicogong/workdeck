@@ -27,6 +27,7 @@ var workspaceBlueprintFiles = []blueprintFile{
 coordinator-thread
 coordinator-provider
 catalog-index.json
+.runtime/
 `,
 	},
 	{
@@ -64,7 +65,7 @@ fi
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordinator-provider catalog-index.json; do
+for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordinator-provider catalog-index.json .runtime; do
   if [ -n "$(git ls-files "$f")" ]; then
     echo "pre-push: runtime file must not be tracked in Git: $f" >&2
     exit 1
@@ -161,7 +162,7 @@ jobs:
         uses: actions/checkout@v4
       - name: Reject local runtime artifacts
         run: |
-          for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordinator-provider catalog-index.json; do
+          for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordinator-provider catalog-index.json .runtime; do
             if [ -e "$f" ] || [ -n "$(git ls-files "$f")" ]; then
               echo "Runtime file must not be committed: $f" >&2
               exit 1
@@ -183,6 +184,59 @@ jobs:
 	},
 }
 
+func hasGitignoreRule(content, rule string) bool {
+	want := strings.TrimSuffix(strings.TrimSpace(rule), "/")
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if strings.TrimSuffix(trimmed, "/") == want {
+			return true
+		}
+	}
+	return false
+}
+
+func ensureIgnoreRuleInFile(path, rule string) (bool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	content := string(b)
+	if hasGitignoreRule(content, rule) {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return false, err
+	}
+	var next strings.Builder
+	next.WriteString(content)
+	if len(content) > 0 && !strings.HasSuffix(content, "\n") {
+		next.WriteByte('\n')
+	}
+	next.WriteString(rule)
+	next.WriteByte('\n')
+	if err := os.WriteFile(path, []byte(next.String()), 0644); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ensureRuntimeGitExclude keeps .runtime/ untracked in existing Git workspaces
+// without dirtying a tracked .gitignore file when notice report runs.
+func ensureRuntimeGitExclude(dir string) {
+	if b, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err == nil && hasGitignoreRule(string(b), ".runtime/") {
+		return
+	}
+	gitDir := filepath.Join(dir, ".git")
+	info, err := os.Stat(gitDir)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	_, _ = ensureIgnoreRuleInFile(filepath.Join(gitDir, "info", "exclude"), ".runtime/")
+}
+
 // syncInit scaffolds missing workspace governance files non-destructively,
 // initializes a standalone Git repository if needed, and activates .githooks/pre-push.
 func syncInit(dir string) (any, error) {
@@ -193,6 +247,11 @@ func syncInit(dir string) (any, error) {
 	for _, f := range workspaceBlueprintFiles {
 		dst := filepath.Join(dir, filepath.FromSlash(f.rel))
 		if _, err := os.Stat(dst); err == nil {
+			if f.rel == ".gitignore" {
+				if _, uerr := ensureIgnoreRuleInFile(dst, ".runtime/"); uerr != nil {
+					return nil, uerr
+				}
+			}
 			skipped = append(skipped, f.rel)
 			continue
 		}
