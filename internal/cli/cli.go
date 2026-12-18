@@ -67,6 +67,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck roster plan [--agents a,b,c] [--state backlog|ready|all] [--product 产品] [--reassign] [--apply] [--open-ready]
   workdeck worker status [NAME] | run NAME [--interactive] [--dry-run] [--idle] | sweep [--dry-run] [--idle]
   workdeck worker pause-all | resume-all | install-daemon [--interval 1800] [--dry-run] | uninstall-daemon | daemon-status
+  workdeck doctor | setup [--apply] [--with-daemons]
 
 [信号与通知]
   workdeck notice report --key KEY [--status ok|fail] [--severity info|warn|critical] [--title 标题] [--body 详情] [--threshold N] [--source-kind probe] [--product 产品]
@@ -142,7 +143,7 @@ func Run(args []string) error {
 		case "--dry-run":
 			in.DryRun = true
 			continue
-		case "--with-sync":
+		case "--with-sync", "--with-daemons":
 			in.WithSync = true
 			continue
 		case "--read-only":
@@ -693,7 +694,7 @@ func isBoolFlag(k string) bool {
 	switch k {
 	case "--review", "--no-review",
 		"--need-decision", "--no-need-decision",
-		"--idle", "--due", "--dry-run", "--with-sync", "--include-archived", "--broken",
+		"--idle", "--due", "--dry-run", "--with-sync", "--with-daemons", "--include-archived", "--broken",
 		"--compact", "--pending",
 		"--read-only", "--read-write", "--apply", "--reassign", "--open-ready", "--interactive",
 		"--ready", "--auto-ready", "--no-auto-ready",
