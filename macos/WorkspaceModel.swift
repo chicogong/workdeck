@@ -402,10 +402,28 @@ enum DeskArea: String {
   case products = "产品"
   case library = "资料库"
 }
+let staleDoingThreshold: TimeInterval = 24 * 60 * 60
+
+extension WorkRecord {
+  var isStaleDoing: Bool {
+    guard (isTask && state == "doing") || (isTodo && state == "todo") else { return false }
+    guard let ts = workDate(updated) else { return false }
+    return Date().timeIntervalSince(ts) > staleDoingThreshold
+  }
+  var isReadyToVerify: Bool {
+    guard isTask, state == "doing", let checks, !checks.isEmpty else { return false }
+    return checks.allSatisfy(\.done)
+  }
+}
+
 struct AgentInfo: Identifiable {
   let id: String
   var active: [WorkRecord] = []
   var recent: [(WorkRecord, WorkEvent)] = []
+  var freshActive: [WorkRecord] { active.filter { !$0.isStaleDoing } }
+  var staleActive: [WorkRecord] { active.filter { $0.isStaleDoing } }
+  var hasFreshActive: Bool { !freshActive.isEmpty }
+  var isStaleOnly: Bool { freshActive.isEmpty && !staleActive.isEmpty }
 }
 
 func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
@@ -1319,6 +1337,21 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
       }
     }
   }
+  func quickVerify(_ r: WorkRecord) {
+    let lastProgress = (r.history ?? []).reversed().first(where: { $0.action == "progress" && !$0.note.isEmpty })?.note
+    let count = r.checks?.count ?? 0
+    let note = (r.report?.isEmpty == false ? r.report! : nil) ?? lastProgress ?? "全部 \(count) 项验收标准已完成，转入待验收"
+    let evidence = (r.evidence?.isEmpty == false ? r.evidence! : nil) ?? "验收清单 \(count)/\(count) 已全部勾选完成"
+    let steps = (r.steps?.isEmpty == false ? r.steps! : nil) ?? "请按验收清单逐项核验并确认"
+    var extra: [String: Any] = [
+      "actor": r.owner ?? "human",
+      "note": note,
+      "evidence": evidence,
+      "steps": steps,
+    ]
+    if let issues = r.issues, !issues.isEmpty { extra["issues"] = issues }
+    act("report", r, extra)
+  }
   func act(
     _ action: String, _ r: WorkRecord, _ extra: [String: Any] = [:], selectResult: Bool = false
   ) {
@@ -1328,6 +1361,7 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
       case "todo.set": return extra["state"] as? String
       case "ready", "approve": return "ready"
       case "accept": return "done"
+      case "report": return "verify"
       default: return nil
       }
     }()

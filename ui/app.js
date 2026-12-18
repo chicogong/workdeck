@@ -533,8 +533,17 @@ function recordDetail(id) {
         rows(tasks().filter((t) => t.product === r.title)),
       );
   } else {
+    const allChecksDone =
+      r.state === "doing" &&
+      Array.isArray(r.checks) &&
+      r.checks.length > 0 &&
+      r.checks.every((c) => c.done) &&
+      !(r.review && !r.approved);
     if (r.state === "blocked" || r.need_decision) {
       body += `<div class="urgent-banner"><strong>${r.need_decision ? "需要你拍板决策" : "任务当前已阻塞"}</strong><p>${esc(r.issues || "确认结论或协调资源后，点击下方按钮即可恢复执行。")}</p><div class="actions">${btn("拍板并开放领取", "ready", id, "primary small")}${btn("与 Bot 讨论 ↗", "chat", "coordinator", "secondary small")}</div></div>`;
+    }
+    if (allChecksDone) {
+      body += `<div class="ready-verify-banner"><strong>全部验收项已完成（${r.checks.length}/${r.checks.length}）</strong><p>该任务所有验收标准均已勾选，可直接提交交付并转入待验收（verify）。</p><div class="actions">${btn("一键转入验收", "quickverify", id, "primary small")}</div></div>`;
     }
     let acts = [];
     if (r.state === "backlog")
@@ -550,7 +559,10 @@ function recordDetail(id) {
         btn("退回修改", "reopen", id),
         ...(!r.target ? [btn("交给其他 Agent 验收", "delegate", id)] : []),
       );
-    if (r.state === "doing") acts.push(btn("收回领取", "reclaim", id));
+    if (r.state === "doing") {
+      if (allChecksDone) acts.push(btn("一键转入验收", "quickverify", id, "primary"));
+      acts.push(btn("收回领取", "reclaim", id));
+    }
     if (r.state === "done") acts.push(btn("重新打开", "reopen", id));
     if (["backlog", "ready"].includes(r.state))
       acts.push(btn("调整任务", "edit", id));
@@ -1255,6 +1267,30 @@ async function dispatch(a, arg, el) {
         toast("已标记为不采纳并保留原文");
       },
       "确认不采纳",
+    );
+    return;
+  }
+  if (a === "quickverify") {
+    const lastProgress = [...(r.history || [])]
+      .reverse()
+      .find((h) => h.action === "progress" && h.note)?.note;
+    const doneCount = (r.checks || []).length;
+    showEditor(
+      "提交交付并转入验收",
+      field("交付结果", "note", "area", r.report || lastProgress || `全部 ${doneCount} 项验收标准已完成，转入待验收`) +
+        field("验证证据", "evidence", "area", r.evidence || `验收清单 ${doneCount}/${doneCount} 已全部勾选完成`) +
+        field("如何体验", "steps", "area", r.steps || "请按验收清单逐项核验并确认") +
+        field("遗留问题（可选）", "issues", "area", r.issues || "", false),
+      async (f) =>
+        saved(
+          await api("report", {
+            id,
+            revision: r.revision,
+            actor: r.owner || "human",
+            ...f,
+          }),
+        ),
+      "确认转入验收",
     );
     return;
   }

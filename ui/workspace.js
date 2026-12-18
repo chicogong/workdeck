@@ -88,18 +88,41 @@ function agentActivity() {
       (b.events[0]?.at || "").localeCompare(a.events[0]?.at || ""),
   );
 }
+const STALE_DOING_MS = 24 * 60 * 60 * 1000;
+function isStaleDoing(r, nowMs = Date.now()) {
+  const ts = Date.parse(r?.updated || "");
+  return Number.isFinite(ts) && nowMs - ts > STALE_DOING_MS;
+}
+function agentStatusSummary(a) {
+  const nowMs = Date.now();
+  const stale = a.ongoing.filter((r) => isStaleDoing(r, nowMs));
+  const fresh = a.ongoing.filter((r) => !isStaleDoing(r, nowMs));
+  const dotClass = fresh.length > 0 ? "busy" : stale.length > 0 ? "stale" : "idle";
+  return { fresh, stale, dotClass };
+}
 function agentRows() {
   const people = agentActivity();
   return (
     people
       .map((a) => {
         const last = a.events[0],
+          { fresh, stale, dotClass } = agentStatusSummary(a),
           task =
-            a.ongoing[0] ||
+            fresh[0] ||
+            stale[0] ||
             last?.task ||
             tasks().find((t) => t.assignee === a.name);
-        const busy = a.ongoing.length > 0;
-        return `<button class="person" data-act="agent" data-arg="${esc(a.name)}"><span class="avatar-wrap">${avatar(a.name)}<i class="status-dot ${busy ? "busy" : "idle"}" aria-hidden="true"></i></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(busy ? "执行中 · " + a.ongoing.length + " 项" : last ? (eventNames[last.action] || last.action) + " · " + stamp(last.at) : task ? "已指派" : "空闲 · 等待领取")}</small>${task ? `<span class="workname">${esc(task.title + (last?.action === "progress" && last.task.id === task.id ? " · " + last.note : ""))}</span>` : ""}</span><span class="arrow">›</span></button>`;
+        const statusText =
+          fresh.length > 0
+            ? "执行中 · " + a.ongoing.length + " 项" + (stale.length > 0 ? `（含 ${stale.length} 项超 24h）` : "")
+            : stale.length > 0
+              ? `待跟进 · 超 24h 未更新（${stale.length} 项）`
+              : last
+                ? (eventNames[last.action] || last.action) + " · " + stamp(last.at)
+                : task
+                  ? "已指派"
+                  : "空闲 · 等待领取";
+        return `<button class="person" data-act="agent" data-arg="${esc(a.name)}"><span class="avatar-wrap">${avatar(a.name)}<i class="status-dot ${dotClass}" aria-hidden="true"></i></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(statusText)}</small>${task ? `<span class="workname">${esc(task.title + (last?.action === "progress" && last.task.id === task.id ? " · " + last.note : ""))}</span>` : ""}</span><span class="arrow">›</span></button>`;
       })
       .join("") || quiet("暂无执行者，点击右上角 ＋ 添加")
   );
@@ -457,14 +480,17 @@ function missionBoard() {
   const agentPulse = liveAgents.length
     ? liveAgents
         .map((a) => {
-          const busy = a.ongoing.length > 0;
+          const { fresh, stale, dotClass } = agentStatusSummary(a);
           const last = a.events[0];
-          const desc = busy
-            ? `${t("正在执行", "Running")} · ${a.ongoing[0].title}`
-            : last
-              ? `${eventNames[last.action] || last.action} · ${last.task.title}`
-              : t("待命中", "Idle");
-          return `<button type="button" class="entry" data-act="agent" data-arg="${esc(a.name)}"><span class="status-dot ${busy ? "busy" : "idle"} is-inline"></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(desc)}${last ? " · " + relTime(last.at) : ""}</small></span><span class="arrow">›</span></button>`;
+          const desc =
+            fresh.length > 0
+              ? `${t("正在执行", "Running")} · ${fresh[0].title}`
+              : stale.length > 0
+                ? `${t("待跟进（超 24h 未更新）", "Stale (>24h)")} · ${stale[0].title}`
+                : last
+                  ? `${eventNames[last.action] || last.action} · ${last.task.title}`
+                  : t("待命中", "Idle");
+          return `<button type="button" class="entry" data-act="agent" data-arg="${esc(a.name)}"><span class="status-dot ${dotClass} is-inline"></span><span class="grow"><strong>${esc(a.name)}</strong><small>${esc(desc)}${last ? " · " + relTime(last.at) : ""}</small></span><span class="arrow">›</span></button>`;
         })
         .join("")
     : quiet(t("暂无活跃 Agent 记录", "No agent activity yet"));
