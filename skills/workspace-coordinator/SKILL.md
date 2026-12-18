@@ -23,4 +23,19 @@ description: Initialize a WorkDeck workspace and its document catalog, or organi
 
 ## 周期性任务（`SCHED-*`）
 
-用 `workdeck schedule list` 或 `workdeck schedule list --due` 查看跨设备同步的周期性任务模板。按任务性质选择模式：固定时间巡检/汇报用 `--mode fixed`（支持 5 段 Cron 或 `daily@09:00` / `weekly@mon 09:00` / `monthly@1 09:00`），完成后顺延的维护任务用 `--mode after_completion`（如 `7d`、`2w`、`1m`），弹性窗口任务用 `--mode flexible`（`weekly`/`monthly`/`quarterly`）。需要落地本期实例时执行 `workdeck schedule tick`（可先 `--dry-run` 预览）；本机 macOS 后台心跳用 `workdeck schedule install-daemon` 一键启用。
+用 `workdeck schedule list` 或 `workdeck schedule list --due` 查看跨设备同步的周期性任务模板。按任务性质选择模式：固定时间巡检/汇报用 `--mode fixed`（支持 5 段 Cron 或 `daily@09:00` / `weekly@mon 09:00` / `monthly@1 09:00`），完成后顺延的维护任务用 `--mode after_completion`（如 `7d`、`2w`、`1m`），弹性窗口任务用 `--mode flexible`（`weekly`/`monthly`/`quarterly`）。需要落地本期实例时执行 `workdeck schedule tick`（可先 `--dry-run` 预览）；本机 macOS 后台心跳用 `workdeck schedule install-daemon --with-sync` 一键启用（静默兼顾到期派生与 `sync auto`，不产生垃圾待办）。
+
+## 多 Agent 名册、智能排班与省额度控制（Super Agent 代办）
+
+用户只需用自然语言表达协作意图，由主 Agent 通过 `workdeck roster` / `workdeck worker`（或对应 MCP 工具 `workdeck_roster_*` / `workdeck_worker_*`）全程代办，不要求用户手工背命令：
+
+1. **登记任意 N 个 Agent（`workdeck roster set` / `workdeck_roster_set`）**：
+   - 支持任意名称与 7 种官方未修改 CLI 工具（`agy`、`codex`、`claude`、`opencode`、`gemini`、`cursor`、`custom`），画像保存在 `catalog/AGENT-*.md` 并随 Git 跨机同步。
+   - **合规与省额度默认**：只调用官方原生 CLI，绝不提取/代理个人订阅 OAuth Token。写代码/重构类 Agent 设为 `--mode interactive`（原生终端交互 TUI / 桌面 ACP 审批，不后台偷跑）；只读巡检/体检类轻量 Agent 才设 `--mode headless --read-only` 并配低成本模型与每日上限（默认 `paused`、`max_daily=2`）。
+2. **指定任意 Agent 智能排班（`workdeck roster plan` / `workdeck_roster_plan`）**：
+   - 用户说「把这些活分给 codex、opencode 和 agy」时，**先默认只读预演（不加 `--apply`）**，把每条任务的分配对象与理由表呈报用户确认，获批后再执行 `--apply`（可按需附带 `--open-ready`）。
+   - `read_only` Agent 受硬门禁保护，绝不会被分到代码修改任务。
+3. **随时查看水位与一键急停（`workdeck worker status` / `workdeck_worker_*`）**：
+   - 查全员状态、今日已用额度与待领队列：`workdeck worker status --format md`（或 `workdeck_worker_status`）。
+   - 用户说「先暂停 agy」或「额度紧，先全停」时，立刻调用 `workdeck roster pause <NAME>` / `workdeck worker pause-all`（1ms 拦截、0 Token）。
+   - 需要跑一次轻量无头巡检时先 `workdeck worker sweep --dry-run` 预演，确认后再执行或通过 `workdeck worker install-daemon` 安装统一后台扫描守护。

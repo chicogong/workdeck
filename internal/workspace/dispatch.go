@@ -160,6 +160,22 @@ func Dispatch(dir, root string, in Input) (any, error) {
 			return withStore(dir, func(s *Store) (any, error) { return s.rosterPlan(in) })
 		}
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.rosterPlan(in) })
+	case "worker.status":
+		return workerStatus(dir, in)
+	case "worker.run":
+		return workerRun(dir, root, in, false)
+	case "worker.sweep":
+		return workerSweep(dir, root, in)
+	case "worker.pause-all":
+		return workerPauseAll()
+	case "worker.resume-all":
+		return workerResumeAll()
+	case "worker.install-daemon":
+		return workerInstallDaemon(dir, root, in)
+	case "worker.uninstall-daemon":
+		return workerUninstallDaemon(in)
+	case "worker.daemon-status":
+		return workerDaemonStatus(in)
 	case "schedule.tick":
 		res, err := withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 		if err != nil {

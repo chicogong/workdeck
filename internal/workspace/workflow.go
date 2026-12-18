@@ -131,6 +131,7 @@ type Input struct {
 	Agents             []string `json:"agents,omitempty"`
 	Apply              bool     `json:"apply,omitempty"`
 	Reassign           bool     `json:"reassign,omitempty"`
+	Interactive        bool     `json:"interactive,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {

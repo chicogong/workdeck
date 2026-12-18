@@ -750,6 +750,70 @@ func mcpTools() []mcpTool {
 				},
 			},
 		},
+		{
+			Name:        "workdeck_roster_pause",
+			Description: "Pause a specific registered agent in the WorkDeck roster so future ticks exit immediately with 0 tokens.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"name"},
+				"properties": map[string]any{
+					"name":  map[string]any{"type": "string", "description": "Registered agent name to pause."},
+					"note":  map[string]any{"type": "string"},
+					"actor": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_roster_resume",
+			Description: "Resume a paused registered agent in the WorkDeck roster.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"name"},
+				"properties": map[string]any{
+					"name":  map[string]any{"type": "string", "description": "Registered agent name to resume."},
+					"note":  map[string]any{"type": "string"},
+					"actor": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_worker_status",
+			Description: "Inspect all roster agents' effective switches (global/roster/local pause), daily quota usage (runs_today/max_daily), LaunchAgent daemon state, and eligible ready queues in one read-only call.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"name": map[string]any{"type": "string", "description": "Optional agent name filter."},
+					"idle": map[string]any{"type": "boolean", "description": "Include P4 idle tasks in queue preview."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_worker_pause_all",
+			Description: "Activate the global 1ms emergency stop for ALL WorkDeck workers (0 tokens on all future ticks).",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:        "workdeck_worker_resume_all",
+			Description: "Clear the global emergency stop for WorkDeck workers (individual paused agents remain paused).",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:        "workdeck_worker_sweep",
+			Description: "Preview (dry_run=true by default) or run one quota-guarded sweep across active headless roster agents only (never touches paused or interactive/acp agents).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"dry_run": map[string]any{"type": "boolean", "description": "Preview only without claiming or spending tokens (default: true)."},
+					"idle":    map[string]any{"type": "boolean"},
+				},
+			},
+		},
 	}
 }
 
@@ -914,6 +978,7 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Apply            bool     `json:"apply"`
 		Reassign         bool     `json:"reassign"`
 		OpenReady        bool     `json:"open_ready"`
+		DryRunPtr        *bool    `json:"-"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -1143,6 +1208,27 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Reassign = args.Reassign
 		in.Apply = args.Apply
 		in.AutoReady = args.OpenReady
+	case "workdeck_roster_pause":
+		in.Action = "roster.pause"
+		in.ID = firstNonEmpty(args.Name, args.ID)
+	case "workdeck_roster_resume":
+		in.Action = "roster.resume"
+		in.ID = firstNonEmpty(args.Name, args.ID)
+	case "workdeck_worker_status":
+		in.Action = "worker.status"
+		in.ID = firstNonEmpty(args.Name, args.ID)
+	case "workdeck_worker_pause_all":
+		in.Action = "worker.pause-all"
+	case "workdeck_worker_resume_all":
+		in.Action = "worker.resume-all"
+	case "workdeck_worker_sweep":
+		in.Action = "worker.sweep"
+		// Default dry_run=true via MCP unless explicitly set to false.
+		var rawMap map[string]json.RawMessage
+		_ = json.Unmarshal(rawArgs, &rawMap)
+		if _, explicit := rawMap["dry_run"]; !explicit {
+			in.DryRun = true
+		}
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}
