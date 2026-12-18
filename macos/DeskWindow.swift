@@ -62,6 +62,7 @@ import SwiftUI
       forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { [weak self] _ in
       Task { @MainActor [weak self] in
+        await self?.model.refresh()
         await self?.model.autoPullIfEnabled(reason: "foreground")
       }
     }
@@ -72,7 +73,7 @@ import SwiftUI
       var backgroundTicks = 0
       var autoPullTicks = 0
       while !Task.isCancelled {
-        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
         guard !Task.isCancelled else { break }
         autoPullTicks += 1
         if NSApp?.isActive == true {
@@ -80,12 +81,12 @@ import SwiftUI
           await model.refresh()
         } else {
           backgroundTicks += 1
-          if backgroundTicks >= 5 {
+          if backgroundTicks >= 3 {
             backgroundTicks = 0
             await model.refresh()
           }
         }
-        if autoPullTicks >= 20 {
+        if autoPullTicks >= 30 {
           autoPullTicks = 0
           await model.autoPullIfEnabled(reason: "timer")
         }

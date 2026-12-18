@@ -126,6 +126,44 @@ func TestBriefCacheInvalidatesWhenNoticeSnoozeExpires(t *testing.T) {
 	}
 }
 
+func TestBriefCacheInvalidatesOnMemoriesChange(t *testing.T) {
+	dir := t.TempDir()
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	cache := new(briefCache)
+	firstAny, err := cache.read(dir, workspace.Input{Action: "brief"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := firstAny.(map[string]any)
+	snap := first["snapshot"].(string)
+	firstMemStamp, _ := first["memoriesStamp"].(string)
+
+	memDir := filepath.Join(dir, "memories")
+	if err := os.MkdirAll(memDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(memDir, "links.yaml"), []byte("links:\n  - id: m1\n    title: Test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	afterAny, err := cache.read(dir, workspace.Input{Action: "brief", Since: snap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, ok := afterAny.(map[string]any)
+	if !ok {
+		t.Fatalf("expected briefCache invalidation after memories/links.yaml edit, got %T", afterAny)
+	}
+	if after["snapshot"].(string) == snap {
+		t.Fatal("expected new snapshot id after memories change")
+	}
+	if after["memoriesStamp"].(string) == firstMemStamp {
+		t.Fatalf("expected updated memoriesStamp, still %q", firstMemStamp)
+	}
+}
+
 func TestServeAttachmentSecurityAndImage(t *testing.T) {
 	dir := t.TempDir()
 	attDir := filepath.Join(dir, "attachments")

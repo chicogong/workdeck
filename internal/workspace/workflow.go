@@ -1647,6 +1647,19 @@ func catalogStamp(dir string) string {
 	return fmt.Sprintf("%d:%d", st.ModTime().UnixNano(), st.Size())
 }
 
+func memoriesStamp(dir string) string {
+	var parts []string
+	for _, name := range []string{"links.yaml", "_inbox.md"} {
+		st, err := os.Stat(filepath.Join(dir, "memories", name))
+		if err != nil {
+			parts = append(parts, name+":missing")
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s:%d:%d", name, st.ModTime().UnixNano(), st.Size()))
+	}
+	return strings.Join(parts, "|")
+}
+
 func isRecordAction(action string) bool {
 	switch action {
 	case "show",
@@ -1675,5 +1688,6 @@ func (s *Store) brief() map[string]any {
 		"workspace":     s.Dir,
 		"version":       strings.TrimSpace(workdeck.Version),
 		"catalogStamp":  catalogStamp(s.Dir),
+		"memoriesStamp": memoriesStamp(s.Dir),
 	}
 }

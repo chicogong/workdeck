@@ -233,10 +233,11 @@ struct DirectoryInfo: Decodable {
 struct Brief: Decodable {
   let snapshot: String
   let catalogStamp: String?
+  let memoriesStamp: String?
   let records: [WorkRecord]?
   let openNotices: [WorkRecord]?
   enum CodingKeys: String, CodingKey {
-    case snapshot, catalogStamp, records
+    case snapshot, catalogStamp, memoriesStamp, records
     case openNotices = "open_notices"
   }
 }
@@ -447,6 +448,7 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
   private(set) var agents: [AgentInfo] = []
   private(set) var recentDeliveryCount = 0
   @Published private(set) var openNotices: [WorkRecord] = []
+  @Published private(set) var memoriesStamp = ""
   @Published var catalog = DirectoryInfo() {
     didSet { catalogVersion += 1 }
   }
@@ -674,15 +676,19 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
   private func agentActivity() -> [AgentInfo] {
     var entries: [String: AgentInfo] = [:]
     for r in records where r.state == "agent" { entries[r.title] = AgentInfo(id: r.title) }
-    for r in records where r.isTask {
+    for r in records where r.isTask || (r.isTodo && r.state == "todo" && !(r.owner ?? "").isEmpty) {
       for name in [r.owner, r.assignee].compactMap({ $0 }) where !name.isEmpty {
         if entries[name] == nil { entries[name] = AgentInfo(id: name) }
       }
-      if let owner = r.owner, r.state == "doing" {
+      if let owner = r.owner, !owner.isEmpty,
+        (r.isTask && r.state == "doing") || (r.isTodo && r.state == "todo")
+      {
         entries[owner, default: AgentInfo(id: owner)].active.append(r)
       }
-      for e in r.history ?? [] where !["human", "workdeck", "scheduler", ""].contains(e.actor) {
-        entries[e.actor, default: AgentInfo(id: e.actor)].recent.append((r, e))
+      if r.isTask {
+        for e in r.history ?? [] where !["human", "workdeck", "scheduler", ""].contains(e.actor) {
+          entries[e.actor, default: AgentInfo(id: e.actor)].recent.append((r, e))
+        }
       }
     }
     return entries.values.map { a in
@@ -695,11 +701,25 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
       return (a.recent.first?.1.at ?? a.id) > (b.recent.first?.1.at ?? b.id)
     }
   }
+  private func priorityRank(_ p: String?) -> Int {
+    switch (p ?? "").uppercased() {
+    case "P0": return 0
+    case "P1": return 1
+    case "P2": return 2
+    case "P3": return 3
+    case "P4": return 4
+    default: return 2
+    }
+  }
   var openTodos: [WorkRecord] {
     records.filter { $0.state == "todo" }.sorted { a, b in
       let x = a.order ?? Int.max
       let y = b.order ?? Int.max
       if x != y { return x < y }
+      let pa = priorityRank(a.parsedMeta.priority)
+      let pb = priorityRank(b.parsedMeta.priority)
+      if pa != pb { return pa < pb }
+      if a.updated != b.updated { return a.updated > b.updated }
       if a.created != b.created { return a.created > b.created }
       return a.id < b.id
     }
@@ -781,7 +801,7 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
     case .board:
       let recent = records
         .filter { ($0.isTodo || $0.isTask || $0.isIdea) && $0.state != "canceled" }
-        .sorted { $0.created > $1.created }
+        .sorted { $0.updated > $1.updated }
         .prefix(24)
         .map(workRow)
       group("recent", "刚接入动态", Array(recent), always: true)
@@ -1206,6 +1226,9 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
             catalog = fresh
           }
         }
+      }
+      if let mStamp = data.memoriesStamp, mStamp != memoriesStamp {
+        memoriesStamp = mStamp
       }
     } catch { if serial == fetchSerial { notify(error.localizedDescription) } }
   }

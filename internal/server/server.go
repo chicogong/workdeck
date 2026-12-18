@@ -76,6 +76,7 @@ func serveAttachment(w http.ResponseWriter, r *http.Request, dir string) {
 type briefCache struct {
 	snapshot        string
 	catalogStamp    string
+	memoriesStamp   string
 	openNoticeStamp string
 	mu              sync.Mutex
 	previous        map[[sha256.Size]byte]workspace.Record
@@ -115,10 +116,12 @@ func (c *briefCache) read(dir string, in workspace.Input) (any, error) {
 	return workspace.ReadStore(dir, parse, func(s *workspace.Store) (any, error) {
 		result := s.Brief()
 		catStamp, _ := result["catalogStamp"].(string)
+		memStamp, _ := result["memoriesStamp"].(string)
 		noticeStamp := recordIDsStamp(result["open_notices"])
-		if changed || len(current) != len(c.previous) || catStamp != c.catalogStamp || noticeStamp != c.openNoticeStamp {
+		if changed || len(current) != len(c.previous) || catStamp != c.catalogStamp || memStamp != c.memoriesStamp || noticeStamp != c.openNoticeStamp {
 			c.snapshot = workspace.NewID("view")
 			c.catalogStamp = catStamp
+			c.memoriesStamp = memStamp
 			c.openNoticeStamp = noticeStamp
 		}
 		c.previous = current
