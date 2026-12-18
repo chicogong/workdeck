@@ -73,8 +73,14 @@ jobs:
             echo "workdeck@$version is already published on npmjs.org; skipping publish."
           else
             npm publish "$tarball" --access public --provenance --tag "$channel" --registry=https://registry.npmjs.org
-            sleep 5
           fi
-          npm install --prefix "$RUNNER_TEMP/verify" --ignore-scripts --no-audit "workdeck@$version" --registry=https://registry.npmjs.org
+          # Registry mirrors can lag behind a successful publish. Only retry the read.
+          for delay in 0 5 10 20 30 60; do
+            sleep "$delay"
+            if npm install --prefix "$RUNNER_TEMP/verify" --ignore-scripts --no-audit "workdeck@$version" --registry=https://registry.npmjs.org --prefer-online --fetch-retries=1; then
+              break
+            fi
+            if [[ "$delay" == 60 ]]; then exit 1; fi
+          done
           test "$("$RUNNER_TEMP/verify/node_modules/.bin/workdeck" --version)" = "$version"
           echo "Published and verified workdeck@$version (tag: $channel) on npmjs.org via OIDC Trusted Publishing." >> "$GITHUB_STEP_SUMMARY"
