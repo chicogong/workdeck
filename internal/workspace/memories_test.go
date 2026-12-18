@@ -587,6 +587,49 @@ links:
 	}
 }
 
+func TestParseInboxIgnoresFencedCodeBlocks(t *testing.T) {
+	raw := `# WorkDeck Memory Staging Inbox
+
+每条待审记录按以下格式追加：
+
+` + "```markdown" + `
+## [YYYY-MM-DD] <简短标题>
+- domain: global
+- note: <示例模板，不应被识别为真实待审项>
+` + "```" + `
+
+## [2026-12-18] 真实踩坑条目
+- domain: workdeck
+- source: TASK-123
+- actor: agy
+- note: 外层真实条目，包含代码块示例：
+
+~~~markdown
+## [2026-01-01] 代码块内的伪标题
+~~~
+`
+	header, sections := parseInboxMarkdown(raw)
+	if !strings.Contains(header, "## [YYYY-MM-DD] <简短标题>") {
+		t.Fatalf("expected fenced template preserved in header, got:\n%s", header)
+	}
+	if len(sections) != 1 {
+		t.Fatalf("expected exactly 1 real inbox entry, got %d: %+v", len(sections), sections)
+	}
+	if sections[0].item.Title != "真实踩坑条目" || sections[0].item.Domain != "workdeck" {
+		t.Fatalf("unexpected parsed section: %+v", sections[0].item)
+	}
+	if !strings.Contains(sections[0].item.Body, "## [2026-01-01] 代码块内的伪标题") {
+		t.Fatalf("expected inner fenced block kept inside body, got:\n%s", sections[0].item.Body)
+	}
+
+	// Header-only template file should yield 0 inbox entries.
+	templateOnly := strings.Split(raw, "## [2026-12-18]")[0]
+	_, empty := parseInboxMarkdown(templateOnly)
+	if len(empty) != 0 {
+		t.Fatalf("expected 0 entries for header-only template, got %d: %+v", len(empty), empty)
+	}
+}
+
 func DispatchOrFatal(t *testing.T, dir, root string, in Input) any {
 	t.Helper()
 	out, err := Dispatch(dir, root, in)

@@ -221,14 +221,41 @@ func buildMemoryLinkView(root string, link MemoryLink) MemoryLinkView {
 	return view
 }
 
+func markdownFenceMarker(trimmed string) (byte, int) {
+	if len(trimmed) < 3 {
+		return 0, 0
+	}
+	ch := trimmed[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0
+	}
+	return ch, n
+}
+
 func parseInboxMarkdown(raw string) (string, []parsedInboxSection) {
 	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
 	var headerLines []string
 	var rawSections [][]string
 	inSection := false
+	fenceChar := byte(0)
+	fenceLen := 0
 	for _, line := range lines {
-		if strings.HasPrefix(line, "## [") {
+		trimmed := strings.TrimSpace(line)
+		if ch, n := markdownFenceMarker(trimmed); n >= 3 {
+			if fenceChar == 0 {
+				fenceChar, fenceLen = ch, n
+			} else if ch == fenceChar && n >= fenceLen && strings.TrimSpace(trimmed[n:]) == "" {
+				fenceChar, fenceLen = 0, 0
+			}
+		} else if fenceChar == 0 && strings.HasPrefix(line, "## [") {
 			inSection = true
 			rawSections = append(rawSections, []string{line})
 			continue
