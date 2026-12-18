@@ -44,13 +44,13 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck task update TASK [--priority P1] [--assignee NAME] [--suggested-harness H] --actor human
 
 [任务流转]
-  workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容] [--after 5h|--at 03:00] [--assignee NAME]
+  workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容] [--after 5h|--at 03:00] [--assignee NAME] [--session-ref 会话引用]
   workdeck reclaim TASK --revision N --actor NAME --note 原因     (执行者中断后收回 doing 为 ready)
   workdeck task supersede OLD --by NEW --actor NAME [--note 原因] (由新任务替代旧任务并关闭旧卡)
   workdeck next --actor NAME [--idle]                             (只查看可领队列，不领取)
   workdeck poll --actor NAME [--idle]                             (空闲时直接领取下一条任务)
   workdeck check TASK --index 1 --actor NAME
-  workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题]
+  workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题] [--session-ref 会话引用]
   workdeck verify TASK --actor human [--assignee NAME]            (发起独立验收任务，兼容旧命令: delegate)
 
 [周期性任务]
@@ -87,7 +87,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck memory add --title 标题 [--id ID] [--path 路径|--source-url 链接|--body 摘要] [--target DOMAIN] [--mode always|on_demand|manual|off] [--tags a,b]
   workdeck memory set ID --mode always|on_demand|manual|off | remove ID | propose --title 标题 --note 候选记忆 [--target DOMAIN] [--actor NAME] | assemble [--target DOMAIN] [ID...]
   workdeck memory inbox | promote INBOX_ID [--id CUSTOM_ID] [--mode on_demand|always|manual|off] [--domain D] [--path P|--source-url U] [--tags a,b] | inbox.drop INBOX_ID | inbox.clear
-  workdeck agent.draft|agent.open --actor NAME [--state codex|claude|chatgpt|gemini|orca|t3code|linked] [--note 消息]
+  workdeck agent.draft|agent.open --actor NAME [--state cursor|codex|claude|chatgpt|gemini|orca|t3code|linked] [--note 消息]
   workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
   workdeck serve [--open]                        启动本机 Web 控制台（随机端口，输出带 #token 的访问链接）
   workdeck open | mcp [--http 127.0.0.1:8787] [--token SECRET]  启动桌面端或 MCP 服务（--http 固定端口）
@@ -290,6 +290,8 @@ func Run(args []string) error {
 			in.State = v
 		case "--path", "--output":
 			in.Path = v
+		case "--session-ref":
+			in.SessionRef = v
 		case "--before":
 			in.Before = v
 		case "--mode":

@@ -19,7 +19,10 @@ struct CoordinatorChatView: View {
               Task { await chat.selectProvider(next) }
             })
         ) {
-          ForEach(ChatProvider.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          ForEach(chat.availableProviders, id: \.self) { item in
+            let installed = ChatProviderRegistry.isInstalled(item)
+            Text(installed ? item.rawValue : "\(item.rawValue)（未安装）").tag(item)
+          }
         }.pickerStyle(.menu).labelsHidden().accessibilityLabel("对话工具").fixedSize().disabled(
           chat.busy)
         Spacer()
@@ -37,8 +40,8 @@ struct CoordinatorChatView: View {
           Divider()
           Button("添加执行者…") { model.panel("registeragent") }
           Menu("在其他宿主打开") {
-            ForEach(["claude", "chatgpt", "gemini"], id: \.self) { host in
-              Button(host == "chatgpt" ? "ChatGPT" : host.capitalized) { external(host) }
+            ForEach(["cursor", "claude", "chatgpt", "gemini"], id: \.self) { host in
+              Button(agentHostLabel(host)) { external(host) }
             }
             if model.records.contains(where: {
               $0.state == "agent" && $0.title == "coordinator" && $0.url != nil
@@ -185,9 +188,13 @@ struct CoordinatorChatView: View {
     Task {
       do {
         let result = try await model.api.get(
-          [String: Bool].self, "agent.open",
+          AgentOpenResult.self, "agent.open",
           ["actor": "coordinator", "state": host, "note": note])
-        model.notify(result["copied"] == true ? "已复制上下文，请在对话中粘贴" : "已打开对话")
+        let label = agentHostLabel(result.host ?? host)
+        model.notify(
+          result.copied == true
+            ? "已打开 \(label)（上下文已同步复制到剪贴板）"
+            : "已打开 \(label) 对话")
       } catch { model.notify(error.localizedDescription) }
     }
   }

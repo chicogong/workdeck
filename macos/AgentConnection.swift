@@ -8,45 +8,315 @@ struct ChatFailure: LocalizedError {
   init(_ message: String) { errorDescription = message }
 }
 
-enum ChatProvider: String, CaseIterable {
-  case codex = "Codex"
-  case openCode = "OpenCode"
-  case gemini = "Gemini CLI"
-  case claude = "Claude Code"
-  case codeBuddy = "CodeBuddy"
+struct ChatCommandCandidate: Hashable, Codable {
+  let executable: String
+  let arguments: [String]
+  let extraPaths: [String]
 
-  var isACP: Bool { self != .codex }
-  var executable: String {
-    switch self {
-    case .codex: return "codex"
-    case .openCode: return "opencode"
-    case .gemini: return "gemini"
-    case .claude: return "claude-code-acp"
-    case .codeBuddy: return "codebuddy"
-    }
+  init(executable: String, arguments: [String] = [], extraPaths: [String] = []) {
+    self.executable = executable
+    self.arguments = arguments
+    self.extraPaths = extraPaths
   }
-  var arguments: [String] {
-    switch self {
-    case .codex: return ["app-server", "--listen", "stdio://"]
-    case .openCode: return ["acp"]
-    case .gemini: return ["--experimental-acp"]
-    case .claude: return []
-    case .codeBuddy: return ["acp"]
-    }
-  }
-  var markerFile: String {
-    switch self {
-    case .codex: return "coordinator-thread"
-    case .openCode: return "coordinator-opencode-thread"
-    case .gemini: return "coordinator-gemini-thread"
-    case .claude: return "coordinator-claude-thread"
-    case .codeBuddy: return "coordinator-codebuddy-thread"
-    }
-  }
+}
+
+/// ACP Registry & config-driven provider descriptor.
+/// Preserves legacy rawValue / markerFile compatibility while supporting
+/// Cursor, Antigravity, and user/cached ACP Registry entries.
+struct ChatProvider: Identifiable, Hashable, Codable {
+  let id: String
+  let rawValue: String
+  let isACP: Bool
+  let candidates: [ChatCommandCandidate]
+  let markerFile: String
+  let aliases: [String]
+
+  var executable: String { candidates.first?.executable ?? id }
+  var arguments: [String] { candidates.first?.arguments ?? [] }
+
   var emptyHint: String {
-    self == .codex
+    !isACP
       ? "发送第一条消息后，即可在 Codex 打开同一对话。"
       : "\(rawValue) 通过通用 ACP 协议连接，使用本机已配置的模型与权限。"
+  }
+
+  static let codex = ChatProvider(
+    id: "codex",
+    rawValue: "Codex",
+    isACP: false,
+    candidates: [
+      ChatCommandCandidate(executable: "codex", arguments: ["app-server", "--listen", "stdio://"])
+    ],
+    markerFile: "coordinator-thread",
+    aliases: ["codex", "Codex", "codex-acp"]
+  )
+
+  static let cursor = ChatProvider(
+    id: "cursor",
+    rawValue: "Cursor",
+    isACP: true,
+    candidates: [
+      ChatCommandCandidate(executable: "cursor-agent", arguments: ["acp"]),
+      ChatCommandCandidate(executable: "agent", arguments: ["acp"]),
+    ],
+    markerFile: "coordinator-cursor-thread",
+    aliases: ["cursor", "Cursor", "cursor-agent"]
+  )
+
+  static let openCode = ChatProvider(
+    id: "opencode",
+    rawValue: "OpenCode",
+    isACP: true,
+    candidates: [
+      ChatCommandCandidate(
+        executable: "opencode", arguments: ["acp"],
+        extraPaths: [NSHomeDirectory() + "/.opencode/bin"])
+    ],
+    markerFile: "coordinator-opencode-thread",
+    aliases: ["opencode", "OpenCode"]
+  )
+
+  static let gemini = ChatProvider(
+    id: "gemini",
+    rawValue: "Gemini CLI",
+    isACP: true,
+    candidates: [
+      ChatCommandCandidate(executable: "gemini", arguments: ["--experimental-acp"])
+    ],
+    markerFile: "coordinator-gemini-thread",
+    aliases: ["gemini", "Gemini CLI", "gemini-cli"]
+  )
+
+  static let claude = ChatProvider(
+    id: "claude-acp",
+    rawValue: "Claude Code",
+    isACP: true,
+    candidates: [
+      ChatCommandCandidate(executable: "claude-agent-acp", arguments: []),
+      ChatCommandCandidate(executable: "claude-code-acp", arguments: []),
+    ],
+    markerFile: "coordinator-claude-thread",
+    aliases: ["claude", "claude-acp", "Claude Code", "claude-code-acp", "claude-agent-acp"]
+  )
+
+  static let codeBuddy = ChatProvider(
+    id: "codebuddy-code",
+    rawValue: "CodeBuddy",
+    isACP: true,
+    candidates: [
+      ChatCommandCandidate(executable: "codebuddy", arguments: ["acp"])
+    ],
+    markerFile: "coordinator-codebuddy-thread",
+    aliases: ["codebuddy", "codebuddy-code", "CodeBuddy"]
+  )
+
+  static let antigravity = ChatProvider(
+    id: "antigravity-acp",
+    rawValue: "Antigravity",
+    isACP: true,
+    candidates: [
+      ChatCommandCandidate(executable: "antigravity-acp", arguments: []),
+      ChatCommandCandidate(executable: "agy", arguments: ["acp"]),
+    ],
+    markerFile: "coordinator-antigravity-thread",
+    aliases: ["antigravity", "antigravity-acp", "Antigravity", "agy"]
+  )
+
+  static let allCases: [ChatProvider] = [
+    .codex, .cursor, .claude, .gemini, .openCode, .codeBuddy, .antigravity,
+  ]
+
+  init(
+    id: String, rawValue: String, isACP: Bool = true, candidates: [ChatCommandCandidate],
+    markerFile: String? = nil, aliases: [String] = []
+  ) {
+    self.id = id
+    self.rawValue = rawValue
+    self.isACP = isACP
+    self.candidates = candidates
+    self.markerFile = markerFile ?? "coordinator-\(id)-thread"
+    self.aliases = aliases.isEmpty ? [id, rawValue] : aliases
+  }
+
+  init?(rawValue: String) {
+    guard let matched = ChatProviderRegistry.resolve(rawValue, from: ChatProvider.allCases) else {
+      return nil
+    }
+    self = matched
+  }
+}
+
+enum ChatProviderRegistry {
+  struct CustomAgentEntry: Decodable {
+    let id: String
+    let name: String
+    let command: String?
+    let args: [String]?
+    let executable: String?
+    let arguments: [String]?
+    let extraPaths: [String]?
+    let aliases: [String]?
+  }
+
+  struct RegistryEnvelope: Decodable {
+    let agents: [ACPRegistryEntry]
+  }
+
+  struct ACPRegistryEntry: Decodable {
+    let id: String
+    let name: String
+    let distribution: ACPDistribution?
+  }
+
+  struct ACPDistribution: Decodable {
+    let binary: [String: ACPBinaryTarget]?
+    let npx: ACPNpxTarget?
+  }
+
+  struct ACPBinaryTarget: Decodable {
+    let cmd: String?
+    let args: [String]?
+  }
+
+  struct ACPNpxTarget: Decodable {
+    let package: String
+    let args: [String]?
+  }
+
+  static func defaultSearchPaths(
+    environment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> [String] {
+    let envPaths = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+    let home = NSHomeDirectory()
+    let standard = [
+      "/opt/homebrew/bin", "/usr/local/bin",
+      home + "/.local/bin", home + "/.npm-global/bin",
+      "/usr/bin", "/bin",
+    ]
+    var seen = Set<String>()
+    return (envPaths + standard).filter { $0.hasPrefix("/") && seen.insert($0).inserted }
+  }
+
+  static func resolveExecutable(
+    for provider: ChatProvider,
+    environment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> (executable: URL, arguments: [String], searchPaths: [String])? {
+    let basePaths = defaultSearchPaths(environment: environment)
+    for candidate in provider.candidates {
+      let extra = candidate.extraPaths.filter { $0.hasPrefix("/") }
+      var seen = Set<String>()
+      let searchPaths = (basePaths + extra).filter { seen.insert($0).inserted }
+      if candidate.executable.hasPrefix("/") {
+        let direct = URL(fileURLWithPath: candidate.executable)
+        if FileManager.default.isExecutableFile(atPath: direct.path) {
+          return (direct, candidate.arguments, searchPaths)
+        }
+        continue
+      }
+      if let found = searchPaths
+        .map({ URL(fileURLWithPath: $0).appendingPathComponent(candidate.executable) })
+        .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
+      {
+        return (found, candidate.arguments, searchPaths)
+      }
+    }
+    return nil
+  }
+
+  static func isInstalled(
+    _ provider: ChatProvider,
+    environment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> Bool {
+    resolveExecutable(for: provider, environment: environment) != nil
+  }
+
+  static func resolve(_ raw: String, from providers: [ChatProvider]) -> ChatProvider? {
+    let needle = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !needle.isEmpty else { return nil }
+    return providers.first { p in
+      p.id.lowercased() == needle
+        || p.rawValue.lowercased() == needle
+        || p.aliases.contains(where: { $0.lowercased() == needle })
+    }
+  }
+
+  /// Executable definitions must come from user configuration, never a shared workspace.
+  static func load() -> [ChatProvider] {
+    var result = ChatProvider.allCases
+    let home = URL(fileURLWithPath: NSHomeDirectory())
+    let candidateFiles: [URL] = [
+      home.appendingPathComponent(".workdeck/acp-registry.json"),
+      home.appendingPathComponent(".workdeck/acp-agents.json"),
+    ]
+    for file in candidateFiles {
+      guard let data = try? Data(contentsOf: file) else { continue }
+      for parsed in parseRegistryData(data) {
+        if let idx = result.firstIndex(where: { $0.id.caseInsensitiveCompare(parsed.id) == .orderedSame }) {
+          result[idx] = parsed
+        } else {
+          result.append(parsed)
+        }
+      }
+    }
+    return result
+  }
+
+  /// Parses either WorkDeck's custom `acp-agents.json` array or the official
+  /// ACP Registry `registry.json` (`{ "agents": [...] }`) format.
+  static func parseRegistryData(_ data: Data) -> [ChatProvider] {
+    let decoder = JSONDecoder()
+    if let custom = try? decoder.decode([CustomAgentEntry].self, from: data) {
+      return custom.compactMap { entry -> ChatProvider? in
+        let exe = (entry.command ?? entry.executable ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !entry.id.isEmpty, !entry.name.isEmpty, !exe.isEmpty else { return nil }
+        let args = entry.args ?? entry.arguments ?? []
+        let cleanID = sanitizeProviderID(entry.id)
+        return ChatProvider(
+          id: cleanID,
+          rawValue: entry.name,
+          isACP: true,
+          candidates: [ChatCommandCandidate(executable: exe, arguments: args, extraPaths: entry.extraPaths ?? [])],
+          aliases: entry.aliases ?? [cleanID, entry.name]
+        )
+      }
+    }
+    if let envelope = try? decoder.decode(RegistryEnvelope.self, from: data) {
+      #if arch(arm64)
+        let archKey = "darwin-aarch64"
+      #else
+        let archKey = "darwin-x86_64"
+      #endif
+      return envelope.agents.compactMap { entry -> ChatProvider? in
+        guard !entry.id.isEmpty, !entry.name.isEmpty else { return nil }
+        var specs: [ChatCommandCandidate] = []
+        if let bin = entry.distribution?.binary?[archKey] ?? entry.distribution?.binary?["darwin"],
+          let cmd = bin.cmd, !cmd.isEmpty
+        {
+          let base = URL(fileURLWithPath: cmd).lastPathComponent
+          specs.append(ChatCommandCandidate(executable: base, arguments: bin.args ?? []))
+        }
+        if let npx = entry.distribution?.npx, !npx.package.isEmpty {
+          specs.append(
+            ChatCommandCandidate(
+              executable: "npx", arguments: ["-y", npx.package] + (npx.args ?? [])))
+        }
+        guard !specs.isEmpty else { return nil }
+        let cleanID = sanitizeProviderID(entry.id)
+        return ChatProvider(
+          id: cleanID,
+          rawValue: entry.name,
+          isACP: true,
+          candidates: specs,
+          aliases: [cleanID, entry.name]
+        )
+      }
+    }
+    return []
+  }
+
+  private static func sanitizeProviderID(_ raw: String) -> String {
+    let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+    return raw.lowercased().unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" }.map(String.init).joined()
   }
 }
 
@@ -69,27 +339,15 @@ enum ChatProvider: String, CaseIterable {
     var environment = ProcessInfo.processInfo.environment.merging(environmentOverrides) { _, new in
       new
     }
-    let paths =
-      (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-      + [
-        "/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin",
-        NSHomeDirectory() + "/.npm-global/bin", "/usr/bin", "/bin",
-      ]
-    let candidates = paths + (provider == .openCode ? [NSHomeDirectory() + "/.opencode/bin"] : [])
-    let absolute = candidates.filter { $0.hasPrefix("/") }
-    guard
-      let exe = absolute.map({
-        URL(fileURLWithPath: $0).appendingPathComponent(provider.executable)
-      })
-      .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
-    else {
-      throw ChatFailure("找不到 \(provider.rawValue) CLI。请安装 \(provider.executable) 后重试。")
+    guard let resolved = ChatProviderRegistry.resolveExecutable(for: provider, environment: environment) else {
+      let names = provider.candidates.map(\.executable).joined(separator: " / ")
+      throw ChatFailure("找不到 \(provider.rawValue) CLI。请安装 \(names) 后重试。")
     }
-    environment["PATH"] = absolute.joined(separator: ":")
+    environment["PATH"] = resolved.searchPaths.joined(separator: ":")
     process.environment = environment
     process.currentDirectoryURL = directory
-    process.executableURL = exe
-    process.arguments = provider.arguments
+    process.executableURL = resolved.executable
+    process.arguments = resolved.arguments
     process.standardInput = input
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice

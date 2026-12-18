@@ -67,6 +67,7 @@ type Record struct {
 	SuggestedBot     string            `json:"suggested_bot,omitempty"`
 	SuggestReason    string            `json:"suggest_reason,omitempty"`
 	Owner            string            `json:"owner,omitempty"`
+	SessionRef       string            `json:"session_ref,omitempty"`
 	NeedsPlan        bool              `json:"review,omitempty"`
 	Approved         bool              `json:"approved,omitempty"`
 	PlanBy           string            `json:"planBy,omitempty"`

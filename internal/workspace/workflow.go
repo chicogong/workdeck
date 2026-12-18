@@ -73,6 +73,7 @@ type Input struct {
 	Query           string `json:"query,omitempty"`
 	State           string `json:"state,omitempty"`
 	Path            string `json:"path,omitempty"`
+	SessionRef      string `json:"session_ref,omitempty"`
 	SourceURL       string `json:"source_url,omitempty"`
 	SuggestionState string `json:"suggestion_state,omitempty"`
 	Target          string `json:"target,omitempty"`
@@ -224,6 +225,30 @@ func cleanIssueURL(raw string) (string, error) {
 		return "", errors.New("关联 Issue 链接须为有效 HTTPS 地址")
 	}
 	return link, nil
+}
+func cleanSessionRef(raw string) (string, error) {
+	ref := strings.TrimSpace(raw)
+	if ref == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(ref) > 512 || strings.ContainsAny(ref, " \t\r\n") {
+		return "", errors.New("会话引用须为 512 字符以内的单行无空格标识或对话链接")
+	}
+	if allowedConversation(ref) {
+		return ref, nil
+	}
+	if host, target, ok := resolveSessionRef(ref, ""); ok && host != "" && target != "" {
+		return ref, nil
+	}
+	prefix, tail, hasColon := strings.Cut(ref, ":")
+	if hasColon && chatID.MatchString(prefix) && strings.TrimSpace(tail) != "" {
+		lowerPrefix := strings.ToLower(prefix)
+		if lowerPrefix == "javascript" || lowerPrefix == "data" || lowerPrefix == "file" {
+			return "", errors.New("不支持的会话引用协议")
+		}
+		return ref, nil
+	}
+	return "", errors.New("会话引用格式无效，请使用对话链接或 host:session_id 格式")
 }
 func singleLine(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", " ")
@@ -871,6 +896,13 @@ func (s *Store) run(in Input) (any, error) {
 			if r.Owner != "" && !strings.EqualFold(r.Owner, in.Actor) {
 				return nil, fmt.Errorf("该待办已由 %s 领取，请先释放或协调交接", r.Owner)
 			}
+			if in.SessionRef != "" {
+				ref, err := cleanSessionRef(in.SessionRef)
+				if err != nil {
+					return nil, err
+				}
+				r.SessionRef = ref
+			}
 			r.Owner = in.Actor
 			r.log(in.Actor, "todo.claim", in.Note)
 			return r, s.save(r)
@@ -1441,6 +1473,13 @@ func (s *Store) run(in Input) (any, error) {
 		if !s.depsSatisfied(r) {
 			return nil, errors.New("前置依赖任务尚未全部验收完成")
 		}
+		if in.SessionRef != "" {
+			ref, err := cleanSessionRef(in.SessionRef)
+			if err != nil {
+				return nil, err
+			}
+			r.SessionRef = ref
+		}
 		r.take(in.Actor)
 	case "reclaim":
 		if e = need("doing"); e != nil {
@@ -1504,6 +1543,13 @@ func (s *Store) run(in Input) (any, error) {
 		if in.Note == "" {
 			return nil, errors.New("请填写进展")
 		}
+		if in.SessionRef != "" {
+			ref, err := cleanSessionRef(in.SessionRef)
+			if err != nil {
+				return nil, err
+			}
+			r.SessionRef = ref
+		}
 	case "release", "block":
 		if e = owned(); e != nil {
 			return nil, e
@@ -1564,6 +1610,13 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		if in.Note == "" || strings.TrimSpace(in.Evidence) == "" || strings.TrimSpace(in.Steps) == "" {
 			return nil, errors.New("交付须填写结果、证据和体验步骤")
+		}
+		if in.SessionRef != "" {
+			ref, err := cleanSessionRef(in.SessionRef)
+			if err != nil {
+				return nil, err
+			}
+			r.SessionRef = ref
 		}
 		r.Report = in.Note
 		r.ReportBy = in.Actor

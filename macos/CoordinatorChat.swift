@@ -41,6 +41,7 @@ struct ChatApproval: Identifiable {
   @Published private(set) var turnID: String?
   static let defaultBotName = "WorkDeck Bot"
   @Published private(set) var botName: String = defaultBotName
+  @Published private(set) var availableProviders: [ChatProvider] = ChatProvider.allCases
   @Published private(set) var provider: ChatProvider = .codex
   private var providerDrafts: [ChatProvider: String] = [:]
   private var codex: CodexSession?
@@ -48,7 +49,7 @@ struct ChatApproval: Identifiable {
   private var connection: AgentConnection?
   @Published private var threadID: String?
   var desktopURL: URL? {
-    guard provider == .codex else { return nil }
+    guard !provider.isACP else { return nil }
     return threadID.flatMap { URL(string: "codex://threads/" + $0) }
   }
   private var lockFD: Int32 = -1
@@ -59,8 +60,12 @@ struct ChatApproval: Identifiable {
     catalogRoot = root
     project =
       self.directory.path == root.appendingPathComponent(".workdeck").path ? root : self.directory
+    let loaded = ChatProviderRegistry.load()
+    availableProviders = loaded
     let preference = self.directory.appendingPathComponent("coordinator-provider")
-    if let name = try? Self.readMarker(preference), let saved = ChatProvider(rawValue: name) {
+    if let name = try? Self.readMarker(preference),
+      let saved = ChatProviderRegistry.resolve(name, from: loaded)
+    {
       provider = saved
     }
     let nameFile = self.directory.appendingPathComponent("coordinator-name")

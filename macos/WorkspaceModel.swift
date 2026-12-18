@@ -39,7 +39,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let revision: Int
   let order: Int?
   let product, priority, kind, doc, reporter, sourceChannel, reviewer, verifier, issueURL, owner,
-    assignee, plan, report, evidence, steps, issues, planBy, reportBy: String?
+    sessionRef, assignee, plan, report, evidence, steps, issues, planBy, reportBy: String?
   let suggestionState, decisionReason, supersededBy, suggestedHarness, suggestedModel, suggestedBot,
     suggestReason: String?
   let scheduleMode, scheduleSpec, timezone, missPolicy, scheduleTarget, dispatchMode, hostTag,
@@ -62,6 +62,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case timezone, severity, occurrences
     case sourceChannel = "source_channel"
     case issueURL = "issue_url"
+    case sessionRef = "session_ref"
     case needDecision = "need_decision"
     case dependsOn = "depends_on"
     case suggestionState = "suggestion_state"
@@ -1471,19 +1472,68 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
       showAgent(name)
       return
     }
+    let hasSessionRef = !(record?.sessionRef ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     let linked = records.contains { $0.state == "agent" && $0.title == name && $0.url != nil }
-    let lower = name.lowercased()
-    let host =
-      linked
-      ? "linked"
-      : lower.contains("claude") ? "claude" : lower.contains("gemini") ? "gemini" : "codex"
+    let host = hasSessionRef ? "session" : inferredAgentHost(for: name, linked: linked)
     Task {
       do {
-        let d = try await api.request(
-          "agent.open", ["actor": name, "state": host, "id": record?.id ?? ""])
-        let result = try JSONDecoder().decode([String: Bool].self, from: d)
-        notify(result["copied"] == true ? "已复制上下文，请在对话中粘贴" : "已打开对话")
+        let result = try await api.get(
+          AgentOpenResult.self,
+          "agent.open",
+          ["actor": name, "state": host, "id": record?.id ?? ""])
+        let label = agentHostLabel(result.host ?? host)
+        if result.resumed == true {
+          notify(
+            result.copied == true
+              ? "已回到 \(label) 原会话（上下文已复制到剪贴板）"
+              : "已回到 \(label) 原会话")
+        } else {
+          notify(
+            result.copied == true
+              ? "已打开 \(label)（上下文已同步复制到剪贴板）"
+              : "已打开 \(label) 对话")
+        }
       } catch { notify(error.localizedDescription) }
     }
+  }
+}
+
+struct AgentOpenResult: Decodable {
+  let opened: Bool?
+  let copied: Bool?
+  let host: String?
+  let resumed: Bool?
+  let sessionRef: String?
+  enum CodingKeys: String, CodingKey {
+    case opened, copied, host, resumed
+    case sessionRef = "session_ref"
+  }
+}
+
+func inferredAgentHost(for name: String, linked: Bool) -> String {
+  if linked { return "linked" }
+  let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  if lower.contains("cursor") { return "cursor" }
+  if lower.contains("claude") { return "claude" }
+  if lower.contains("gemini") { return "gemini" }
+  if lower.contains("chatgpt") || lower.contains("gpt") { return "chatgpt" }
+  if lower.contains("orca") { return "orca" }
+  if lower.contains("t3code") || lower.contains("t3-code") || lower.contains("t3 code") {
+    return "t3code"
+  }
+  return "codex"
+}
+
+func agentHostLabel(_ host: String) -> String {
+  switch host {
+  case "linked": return "已关联"
+  case "cursor": return "Cursor"
+  case "codex": return "Codex"
+  case "claude": return "Claude"
+  case "gemini": return "Gemini"
+  case "chatgpt": return "ChatGPT"
+  case "orca": return "Orca Worktree"
+  case "t3code": return "T3 Code"
+  default: return host
   }
 }

@@ -4,10 +4,10 @@ WorkDeck gives coding agents that use different tools a shared, local Markdown t
 
 ## Try a private example
 
-Install the development preview from npm or install the release tarball with `npm install -g ./workdeck-VERSION.tgz`. The CLI runs on macOS and Linux, on arm64 and x86_64. It includes the native binaries and both role skills.
+Install the stable release from npm or install the release tarball with `npm install -g ./workdeck-VERSION.tgz`. The CLI runs on macOS and Linux, on arm64 and x86_64. It includes the native binaries and both role skills.
 
 ```sh
-npm install -g workdeck@dev
+npm install -g workdeck@latest
 demo=$(mktemp -d)
 workdeck --dir "$demo" init
 workdeck --dir "$demo" inbox add --body "Let a reader save a coastal walk offline."

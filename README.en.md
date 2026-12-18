@@ -47,7 +47,7 @@ People decide what is worth doing and whether the result works. The Mac coordina
 ## Get v1.3.0
 
 - **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download v1.3.0](https://github.com/chicogong/workdeck/releases/tag/v1.3.0)
-- **CLI.** Run `npm install -g workdeck@dev` to install the preview from the public npm registry, then check `workdeck --version`. The package includes native executables for macOS and Linux on arm64 and x86_64. For offline installation, use the `.tgz` from the same release. [Public npm package](https://www.npmjs.com/package/workdeck) · [Package guide](packaging/npm/README.md)
+- **CLI.** Run `npm install -g workdeck@latest` to install the stable release from the public npm registry, then check `workdeck --version`. The package includes native executables for macOS and Linux on arm64 and x86_64. For offline installation, use the `.tgz` from the same release. [Public npm package](https://www.npmjs.com/package/workdeck) · [Package guide](packaging/npm/README.md)
 
 Try the CLI with fictional data in a temporary directory:
 

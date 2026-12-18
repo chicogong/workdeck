@@ -989,17 +989,33 @@ function showAgent(name) {
   const host = bound?.url ? "linked" : defaultHost(name);
   openDetail(
     modalHead(name === "coordinator" ? "主 Agent" : name, "Agent 对话") +
-      `<div class="section"><label for="agent-note">消息</label><textarea id="agent-note" placeholder="讨论什么？"></textarea><label for="agent-host">对话宿主</label><select id="agent-host">${[...(bound?.url ? [["linked", "已关联对话"]] : []), ["codex", "Codex 桌面端"], ["orca", "Orca Worktree"], ["t3code", "T3 Code"], ["claude", "Claude"], ["chatgpt", "ChatGPT"], ["gemini", "Gemini"]].map(([key, label]) => `<option value="${key}" ${key === host ? "selected" : ""}>${label}</option>`).join("")}</select><div class="actions">${btn("打开对话 ↗", "chat", name, "primary")}${btn("关联对话", "bindagent", name, "text-btn")}</div></div>` +
+      `<div class="section"><label for="agent-note">消息</label><textarea id="agent-note" placeholder="讨论什么？"></textarea><label for="agent-host">对话宿主</label><select id="agent-host">${[...(bound?.url ? [["linked", "已关联对话"]] : []), ["cursor", "Cursor"], ["codex", "Codex 桌面端"], ["orca", "Orca Worktree"], ["t3code", "T3 Code"], ["claude", "Claude"], ["chatgpt", "ChatGPT"], ["gemini", "Gemini"]].map(([key, label]) => `<option value="${key}" ${key === host ? "selected" : ""}>${label}</option>`).join("")}</select><div class="actions">${btn("打开对话 ↗", "chat", name, "primary")}${btn("关联对话", "bindagent", name, "text-btn")}</div></div>` +
       (name === "coordinator" ? "" : section("上次检查任务池", bound?.lastPoll ? stamp(bound.lastPoll) : "尚无检查记录")),
   );
 }
 function defaultHost(name) {
-  const n = name.toLowerCase();
-  return n.includes("claude")
-    ? "claude"
-    : n.includes("gemini")
-      ? "gemini"
-      : "codex";
+  const n = String(name || "").trim().toLowerCase();
+  if (n.includes("cursor")) return "cursor";
+  if (n.includes("claude")) return "claude";
+  if (n.includes("gemini")) return "gemini";
+  if (n.includes("chatgpt") || n.includes("gpt")) return "chatgpt";
+  if (n.includes("orca")) return "orca";
+  if (n.includes("t3code") || n.includes("t3-code") || n.includes("t3 code")) return "t3code";
+  return "codex";
+}
+function hostDisplayName(host) {
+  return (
+    {
+      linked: "已关联对话",
+      cursor: "Cursor",
+      codex: "Codex",
+      claude: "Claude",
+      gemini: "Gemini",
+      chatgpt: "ChatGPT",
+      orca: "Orca Worktree",
+      t3code: "T3 Code",
+    }[host] || host
+  );
 }
 function showSkills() {
   current = "";
@@ -1291,13 +1307,16 @@ async function deskAction(a, arg) {
       const inAgentPanel =
         !detail.hidden && sideView?.a === "agent" && sideView.arg === arg;
       const bound = byState("agent").find((r) => r.title === arg)?.url;
-      const host = inAgentPanel
-        ? $("#agent-host").value
-        : bound
-          ? "linked"
-          : defaultHost(arg);
       const taskContext =
         !detail.hidden && sideView?.a === "show" ? current : undefined;
+      const taskRecord = taskContext ? records.find((r) => r.id === taskContext) : null;
+      const host = inAgentPanel
+        ? $("#agent-host").value
+        : taskRecord?.session_ref
+          ? "session"
+          : bound
+            ? "linked"
+            : defaultHost(arg);
       const message = inAgentPanel
         ? $("#agent-note").value
         : taskContext
@@ -1309,12 +1328,17 @@ async function deskAction(a, arg) {
         note: message,
         id: taskContext,
       });
+      const label = hostDisplayName(result.host || host);
       toast(
-        result.copied
-          ? "已复制上下文，请在对话中粘贴"
-          : host === "linked"
-            ? "已打开关联对话"
-            : "已打开 Codex 对话草稿",
+        result.resumed
+          ? result.copied
+            ? `已回到 ${label} 原会话（上下文已复制到剪贴板）`
+            : `已回到 ${label} 原会话`
+          : result.copied
+            ? `已打开 ${label}（上下文已同步复制到剪贴板）`
+            : host === "linked"
+              ? "已打开关联对话"
+              : `已打开 ${label} 对话`,
       );
       return true;
     }

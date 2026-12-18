@@ -317,9 +317,10 @@ func mcpTools() []mcpTool {
 				"type":     "object",
 				"required": []string{"id", "actor"},
 				"properties": map[string]any{
-					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
-					"actor":    map[string]any{"type": "string", "description": "Worker agent identifier."},
-					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+					"id":          map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":       map[string]any{"type": "string", "description": "Worker agent identifier."},
+					"session_ref": map[string]any{"type": "string", "description": "Optional session reference (conversation URL or host:session_id) for one-click resume."},
+					"revision":    map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -358,13 +359,14 @@ func mcpTools() []mcpTool {
 				"type":     "object",
 				"required": []string{"id", "actor", "note", "evidence", "steps"},
 				"properties": map[string]any{
-					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
-					"actor":    map[string]any{"type": "string", "description": "Current owner agent identifier."},
-					"note":     map[string]any{"type": "string", "description": "Delivery result summary."},
-					"evidence": map[string]any{"type": "string", "description": "Concrete test/command verification evidence."},
-					"steps":    map[string]any{"type": "string", "description": "Step-by-step experience/verification instructions (include PR/preview URLs or workspace paths)."},
-					"issues":   map[string]any{"type": "string", "description": "Optional known limitations or follow-up issues."},
-					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+					"id":          map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":       map[string]any{"type": "string", "description": "Current owner agent identifier."},
+					"note":        map[string]any{"type": "string", "description": "Delivery result summary."},
+					"evidence":    map[string]any{"type": "string", "description": "Concrete test/command verification evidence."},
+					"steps":       map[string]any{"type": "string", "description": "Step-by-step experience/verification instructions (include PR/preview URLs or workspace paths)."},
+					"issues":      map[string]any{"type": "string", "description": "Optional known limitations or follow-up issues."},
+					"session_ref": map[string]any{"type": "string", "description": "Optional session reference (conversation URL or host:session_id) for one-click resume."},
+					"revision":    map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -966,6 +968,7 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		SnoozeFor        string   `json:"snooze_for"`
 		Channel          string   `json:"channel"`
 		Path             string   `json:"path"`
+		SessionRef       string   `json:"session_ref"`
 		Domain           string   `json:"domain"`
 		InjectMode       string   `json:"inject_mode"`
 		Mode             string   `json:"mode"`
@@ -1019,6 +1022,7 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Idle:            args.Idle,
 		Index:           args.Index,
 		Revision:        args.Revision,
+		SessionRef:      args.SessionRef,
 		SourceURL:       args.SourceURL,
 		SuggestionState: args.SuggestionState,
 		Target:          args.Target,
