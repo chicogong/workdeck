@@ -98,19 +98,33 @@ private struct CoordinatorHeroCard: View {
 private struct WorkerSidebarRow: View {
   let agent: AgentInfo
   var body: some View {
-    let isWorking = !agent.active.isEmpty
-    let subtitle =
-      agent.active.first?.title
-      ?? agent.recent.first.map { "最近 · " + $0.0.title }
-      ?? "空闲 · 等待领取"
+    let dotColor: Color =
+      agent.hasFreshActive
+      ? Color.purple
+      : (agent.isStaleOnly ? Color.orange : Color.secondary.opacity(0.38))
+    let subtitle: String = {
+      if let first = agent.freshActive.first {
+        if !agent.staleActive.isEmpty {
+          return first.title + "（含 \(agent.staleActive.count) 项超24h）"
+        }
+        return first.title
+      }
+      if let stale = agent.staleActive.first {
+        return "待跟进 · 超24h · " + stale.title
+      }
+      return agent.recent.first.map { "最近 · " + $0.0.title } ?? "空闲 · 等待领取"
+    }()
     HStack(alignment: .center, spacing: 8) {
       Circle()
-        .fill(isWorking ? Color.purple : Color.secondary.opacity(0.38))
+        .fill(dotColor)
         .frame(width: 7, height: 7)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 1) {
         Text(agent.id).font(.system(size: 13, weight: .medium)).lineLimit(1)
-        Text(subtitle).font(.caption).foregroundStyle(Color.secondary).lineLimit(1)
+        Text(subtitle)
+          .font(.caption)
+          .foregroundStyle(agent.isStaleOnly ? Color.orange : Color.secondary)
+          .lineLimit(1)
       }
     }
     .badge(agent.active.count)

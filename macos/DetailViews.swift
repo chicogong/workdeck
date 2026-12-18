@@ -511,6 +511,29 @@ struct RecordDetail: View {
               Label(model.L("↻ 查看所属周期模板", "↻ View Parent Schedule") + (r.periodKey.map { " · " + $0 } ?? ""), systemImage: "repeat.circle")
             }.buttonStyle(.bordered).controlSize(.small)
           }
+          if r.isReadyToVerify {
+            HStack(alignment: .center, spacing: 10) {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(model.L("全部验收项已完成（\(r.checks?.count ?? 0)/\(r.checks?.count ?? 0)）", "All checks complete"))
+                  .font(.subheadline.weight(.semibold))
+                  .foregroundStyle(adaptivePine)
+                Text(model.L("可直接提交交付并转入待验收（verify）。", "Ready to submit delivery and move to verify."))
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+              }
+              Spacer()
+              Button(model.L("一键转入验收", "Move to Verify")) { model.quickVerify(r) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(model.isInFlight(r.id))
+            }
+            .padding(10)
+            .background(
+              RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(adaptivePine.opacity(0.08))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(adaptivePine.opacity(0.25), lineWidth: 1))
+            )
+          }
           HStack {
             if ["backlog", "blocked"].contains(r.state) {
               Button("开放领取") { model.act("ready", r) }.buttonStyle(.borderedProminent)
@@ -545,7 +568,12 @@ struct RecordDetail: View {
             if ["backlog", "ready"].contains(r.state) {
               Button("调整任务") { model.panel("edit", r.id) }
             }
-            if r.state == "doing" { Button("收回领取") { model.panel("reclaim", r.id) } }
+            if r.state == "doing" {
+              if r.isReadyToVerify {
+                Button("一键转入验收") { model.quickVerify(r) }.buttonStyle(.borderedProminent)
+              }
+              Button("收回领取") { model.panel("reclaim", r.id) }
+            }
             if r.state == "done" { Button("重新打开") { model.panel("reopen", r.id) } }
           }.disabled(model.isInFlight(r.id))
           ExperienceBar(model: model, actions: experience)

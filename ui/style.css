@@ -884,6 +884,9 @@ main {
 .status-dot.busy {
   background: #7b61d1;
 }
+.status-dot.stale {
+  background: #d97706;
+}
 .status-dot.idle {
   background: #b5b7c2;
 }
@@ -2557,4 +2560,35 @@ details[open] > summary + * {
 .pill.sev-info {
   background: color-mix(in srgb, #2563eb 12%, transparent);
   color: #1d4ed8;
+}
+
+.ready-verify-banner {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 101, 84, 0.28);
+  background: rgba(20, 101, 84, 0.08);
+}
+.ready-verify-banner strong {
+  display: block;
+  font-size: 13px;
+  color: #146554;
+  margin-bottom: 4px;
+}
+.ready-verify-banner p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: #3f4a46;
+}
+@media (prefers-color-scheme: dark) {
+  .ready-verify-banner {
+    border-color: rgba(66, 184, 152, 0.35);
+    background: rgba(20, 101, 84, 0.18);
+  }
+  .ready-verify-banner strong {
+    color: #5fd3b3;
+  }
+  .ready-verify-banner p {
+    color: #c8d6d1;
+  }
 }
