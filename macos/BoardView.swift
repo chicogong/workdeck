@@ -69,7 +69,10 @@ struct BoardOverview: View {
     model.records.filter { $0.isTodo || $0.isTask || $0.isIdea }
   }
   private var doingTasks: [WorkRecord] {
-    model.records.filter { $0.isTask && $0.state == "doing" }
+    model.records.filter {
+      ($0.isTask && $0.state == "doing")
+        || ($0.isTodo && $0.state == "todo" && !($0.owner ?? "").isEmpty)
+    }
   }
   private var waitingTasks: [WorkRecord] {
     model.records

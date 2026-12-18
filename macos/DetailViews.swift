@@ -1289,6 +1289,8 @@ struct MemoryDetail: View {
       }
     }.task {
       await reload()
+    }.onChange(of: model.memoriesStamp) { _ in
+      Task { await reload() }
     }.onDisappear {
       previewTask?.cancel()
     }
