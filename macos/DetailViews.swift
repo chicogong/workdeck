@@ -748,6 +748,7 @@ struct AgentDetail: View {
       HStack {
         Picker("宿主", selection: $host) {
           if linked { Text("已关联对话").tag("linked") }
+          Text("Cursor").tag("cursor")
           Text("Codex").tag("codex")
           Text("Orca Worktree").tag("orca")
           Text("T3 Code").tag("t3code")
@@ -758,10 +759,13 @@ struct AgentDetail: View {
         Button("打开对话") {
           Task {
             do {
-              let data = try await model.api.request(
-                "agent.open", ["actor": name, "state": host, "note": note])
-              let r = try JSONDecoder().decode([String: Bool].self, from: data)
-              model.notify(r["copied"] == true ? "已复制上下文，请在对话中粘贴" : "已打开对话")
+              let r = try await model.api.get(
+                AgentOpenResult.self, "agent.open", ["actor": name, "state": host, "note": note])
+              let label = agentHostLabel(r.host ?? host)
+              model.notify(
+                r.copied == true
+                  ? "已打开 \(label)（上下文已同步复制到剪贴板）"
+                  : "已打开 \(label) 对话")
             } catch { model.notify(error.localizedDescription) }
           }
         }.buttonStyle(.borderedProminent)
@@ -789,11 +793,7 @@ struct AgentDetail: View {
         }
       }
     }.onAppear {
-      host =
-        linked
-        ? "linked"
-        : name.lowercased().contains("claude")
-          ? "claude" : name.lowercased().contains("gemini") ? "gemini" : "codex"
+      host = inferredAgentHost(for: name, linked: linked)
     }
   }
 }

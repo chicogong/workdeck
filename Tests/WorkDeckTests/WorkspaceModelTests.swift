@@ -187,4 +187,98 @@ final class WorkspaceModelTests: XCTestCase {
     XCTAssertEqual(sorted[2].severityLabel, "WARN")
     XCTAssertEqual(sorted[3].severityLabel, "INFO")
   }
+
+  func testInferredAgentHostMatchesCanonicalHosts() {
+    XCTAssertEqual(inferredAgentHost(for: "cursor", linked: false), "cursor")
+    XCTAssertEqual(inferredAgentHost(for: "Cursor-Worker", linked: false), "cursor")
+    XCTAssertEqual(inferredAgentHost(for: "claude-code", linked: false), "claude")
+    XCTAssertEqual(inferredAgentHost(for: "gemini", linked: false), "gemini")
+    XCTAssertEqual(inferredAgentHost(for: "chatgpt", linked: false), "chatgpt")
+    XCTAssertEqual(inferredAgentHost(for: "orca", linked: false), "orca")
+    XCTAssertEqual(inferredAgentHost(for: "t3-code", linked: false), "t3code")
+    XCTAssertEqual(inferredAgentHost(for: "coordinator", linked: false), "codex")
+    XCTAssertEqual(inferredAgentHost(for: "cursor", linked: true), "linked")
+  }
+
+  func testAgentOpenResultDecodesMixedPayload() throws {
+    let json = """
+      {"opened": true, "copied": true, "host": "orca", "command": "orca new", "prompt": "hi", "resumed": true, "session_ref": "cursor:ag-42"}
+      """.data(using: .utf8)!
+    let res = try JSONDecoder().decode(AgentOpenResult.self, from: json)
+    XCTAssertEqual(res.opened, true)
+    XCTAssertEqual(res.copied, true)
+    XCTAssertEqual(res.host, "orca")
+    XCTAssertEqual(res.resumed, true)
+    XCTAssertEqual(res.sessionRef, "cursor:ag-42")
+  }
+
+  func testWorkRecordDecodesSessionRef() throws {
+    let json = """
+      {
+        "id": "TASK-sess001",
+        "title": "Resume cursor session",
+        "state": "doing",
+        "body": "Work in progress",
+        "created": "2026-12-17T01:00:00Z",
+        "updated": "2026-12-17T01:00:00Z",
+        "revision": 2,
+        "owner": "cursor",
+        "session_ref": "cursor:ag-42"
+      }
+      """.data(using: .utf8)!
+
+    let record = try JSONDecoder().decode(WorkRecord.self, from: json)
+    XCTAssertEqual(record.sessionRef, "cursor:ag-42")
+  }
+
+  func testChatProviderRegistryParsesCustomAndOfficialRegistrySchemas() throws {
+    let customJSON = """
+      [
+        {
+          "id": "kimi-code",
+          "name": "Kimi Code",
+          "aliases": ["kimi"],
+          "executable": "kimi-acp",
+          "arguments": ["--stdio"]
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let custom = ChatProviderRegistry.parseRegistryData(customJSON)
+    XCTAssertEqual(custom.count, 1)
+    XCTAssertEqual(custom.first?.arguments, ["--stdio"])
+    guard !custom.isEmpty else { return }
+    XCTAssertEqual(custom[0].id, "kimi-code")
+    XCTAssertEqual(custom[0].rawValue, "Kimi Code")
+    XCTAssertEqual(custom[0].candidates.first?.executable, "kimi-acp")
+    XCTAssertEqual(ChatProviderRegistry.resolve("kimi", from: custom)?.id, "kimi-code")
+
+    let officialJSON = """
+      {
+        "version": "1",
+        "agents": [
+          {
+            "id": "qwen-code",
+            "name": "Qwen Code",
+            "distribution": {
+              "npx": {
+                "package": "@qwen-code/qwen-code-acp",
+                "args": ["--acp"]
+              }
+            }
+          }
+        ]
+      }
+      """.data(using: .utf8)!
+
+    let official = ChatProviderRegistry.parseRegistryData(officialJSON)
+    XCTAssertEqual(official.count, 1)
+    guard !official.isEmpty else { return }
+    XCTAssertEqual(official[0].id, "qwen-code")
+    XCTAssertEqual(official[0].candidates.first?.executable, "npx")
+    XCTAssertEqual(official[0].candidates.first?.arguments, ["-y", "@qwen-code/qwen-code-acp", "--acp"])
+
+    XCTAssertEqual(ChatProviderRegistry.resolve("cursor", from: ChatProvider.allCases)?.id, "cursor")
+    XCTAssertEqual(ChatProviderRegistry.resolve("codex", from: ChatProvider.allCases)?.id, "codex")
+  }
 }
