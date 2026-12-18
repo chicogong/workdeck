@@ -1527,7 +1527,11 @@ func renderWorkerStatusTable(w io.Writer, res workspace.WorkerStatusResult, useC
 	for _, a := range res.Agents {
 		st := paint(a.EffectiveStatus, ansiGreen, useColor)
 		if strings.HasPrefix(a.EffectiveStatus, "paused") {
-			st = paint(a.EffectiveStatus, ansiYellow, useColor)
+			lbl := a.EffectiveStatus
+			if a.ResumeAt != "" {
+				lbl = "paused→" + shortTime(a.ResumeAt)
+			}
+			st = paint(lbl, ansiYellow, useColor)
 		}
 		mode := a.SessionMode
 		if a.ReadOnly {
@@ -1540,6 +1544,14 @@ func renderWorkerStatusTable(w io.Writer, res workspace.WorkerStatusResult, useC
 		q := "0 ready"
 		if a.ReadyCount > 0 {
 			q = fmt.Sprintf("%d ready (%s %s)", a.ReadyCount, a.NextTaskPriority, truncateDisplay(a.NextTaskTitle, 24))
+		}
+		if a.DeferredCount > 0 {
+			defNote := fmt.Sprintf("%d deferred (@%s)", a.DeferredCount, shortTime(a.NextDeferredAt))
+			if a.ReadyCount > 0 {
+				q += " · " + defNote
+			} else {
+				q = defNote
+			}
 		}
 		rows = append(rows, []string{
 			a.Name,
@@ -1565,8 +1577,15 @@ func renderWorkerStatusMD(w io.Writer, res workspace.WorkerStatusResult) error {
 		if a.NextTaskID != "" {
 			next = fmt.Sprintf("%s [%s] %s", a.NextTaskID, a.NextTaskPriority, a.NextTaskTitle)
 		}
-		fmt.Fprintf(w, "- `%s` [%s | %s/%s | runs:%s] ready:%d next:%s\n",
-			a.Name, a.EffectiveStatus, dashIfEmpty(a.Harness), a.SessionMode, runs, a.ReadyCount, next)
+		extra := ""
+		if a.ResumeAt != "" {
+			extra += fmt.Sprintf(" resume_at:%s", a.ResumeAt)
+		}
+		if a.DeferredCount > 0 {
+			extra += fmt.Sprintf(" deferred:%d(%s@%s)", a.DeferredCount, a.NextDeferredID, a.NextDeferredAt)
+		}
+		fmt.Fprintf(w, "- `%s` [%s | %s/%s | runs:%s%s] ready:%d next:%s\n",
+			a.Name, a.EffectiveStatus, dashIfEmpty(a.Harness), a.SessionMode, runs, extra, a.ReadyCount, next)
 	}
 	return nil
 }

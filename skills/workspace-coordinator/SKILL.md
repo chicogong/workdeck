@@ -35,7 +35,9 @@ description: Initialize a WorkDeck workspace and its document catalog, or organi
 2. **指定任意 Agent 智能排班（`workdeck roster plan` / `workdeck_roster_plan`）**：
    - 用户说「把这些活分给 codex、opencode 和 agy」时，**先默认只读预演（不加 `--apply`）**，把每条任务的分配对象与理由表呈报用户确认，获批后再执行 `--apply`（可按需附带 `--open-ready`）。
    - `read_only` Agent 受硬门禁保护，绝不会被分到代码修改任务。
-3. **随时查看水位与一键急停（`workdeck worker status` / `workdeck_worker_*`）**：
-   - 查全员状态、今日已用额度与待领队列：`workdeck worker status --format md`（或 `workdeck_worker_status`）。
-   - 用户说「先暂停 agy」或「额度紧，先全停」时，立刻调用 `workdeck roster pause <NAME>` / `workdeck worker pause-all`（1ms 拦截、0 Token）。
+3. **随时查看水位、定时延迟启动与 5 小时额度窗口轮换（`workdeck worker` / `workdeck_ready_task` / `workdeck_roster_pause`）**：
+   - 查全员状态、今日已用额度与待领/延迟队列：`workdeck worker status --format md`（或 `workdeck_worker_status`）。
+   - 用户说「5 小时后再让 codex 开干」「凌晨 3 点再跑这条任务」时，调 `workdeck ready <TASK> --after 5h` / `--at 03:00`（或 `workdeck_ready_task`），到期前自动 0 Token 静默等待。
+   - 用户说「codex 这轮 5 小时窗口用完了，休息 5 小时后自动继续」时，调 `workdeck roster pause codex --for 5h`（或 `workdeck_roster_pause(name="codex", for="5h")`），窗口到期后自动恢复为 `active`。
+   - 用户说「额度紧，先全停」时，立刻调 `workdeck worker pause-all`（1ms 拦截、0 Token）。
    - 需要跑一次轻量无头巡检时先 `workdeck worker sweep --dry-run` 预演，确认后再执行或通过 `workdeck worker install-daemon` 安装统一后台扫描守护。

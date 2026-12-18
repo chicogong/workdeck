@@ -717,7 +717,7 @@ func mcpTools() []mcpTool {
 				"required": []string{"name"},
 				"properties": map[string]any{
 					"name":         map[string]any{"type": "string", "description": "Unique agent/actor name (e.g. agy-lite, codex-eng, claude-arch)."},
-					"harness":      map[string]any{"type": "string", "enum": []string{"agy", "codex", "claude", "opencode", "gemini", "cursor", "custom"}},
+					"harness":      map[string]any{"type": "string", "enum": []string{"agy", "codex", "claude", "opencode", "gemini", "cursor", "grok-build", "custom"}},
 					"session_mode": map[string]any{"type": "string", "enum": []string{"interactive", "headless", "acp"}, "description": "interactive (native TUI, default), headless (short read-only -p/exec), or acp."},
 					"model":        map[string]any{"type": "string", "description": "Optional model slug (e.g. gemini-4-hydrogen-low)."},
 					"effort":       map[string]any{"type": "string", "enum": []string{"none", "low", "medium", "high", "xhigh", "max"}},
@@ -752,14 +752,32 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_roster_pause",
-			Description: "Pause a specific registered agent in the WorkDeck roster so future ticks exit immediately with 0 tokens.",
+			Description: "Pause a specific registered agent in the WorkDeck roster (optionally for a timed cooldown like '5h' or until '03:00' so it auto-resumes when quota resets).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"name"},
 				"properties": map[string]any{
 					"name":  map[string]any{"type": "string", "description": "Registered agent name to pause."},
+					"for":   map[string]any{"type": "string", "description": "Optional auto-resume cooldown duration (e.g. '5h', '30m', '1d')."},
+					"until": map[string]any{"type": "string", "description": "Optional auto-resume clock/timestamp (e.g. '03:00', '2026-12-19 03:00', or RFC3339)."},
 					"note":  map[string]any{"type": "string"},
 					"actor": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_ready_task",
+			Description: "Open a backlog/blocked task into the ready queue (or reschedule an existing ready task), optionally setting assignee and a deferred start time (after='5h' or at='03:00') so workers claim it only after the specified time.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"assignee": map[string]any{"type": "string", "description": "Optional target agent name."},
+					"after":    map[string]any{"type": "string", "description": "Optional delay before claiming (e.g. '5h', '30m', '1d', or '0' to clear)."},
+					"at":       map[string]any{"type": "string", "description": "Optional exact start time ('03:00', '2026-12-19 03:00', RFC3339, or 'clear')."},
+					"note":     map[string]any{"type": "string"},
+					"actor":    map[string]any{"type": "string"},
 				},
 			},
 		},
@@ -978,6 +996,10 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Apply            bool     `json:"apply"`
 		Reassign         bool     `json:"reassign"`
 		OpenReady        bool     `json:"open_ready"`
+		For              string   `json:"for"`
+		After            string   `json:"after"`
+		At               string   `json:"at"`
+		Until            string   `json:"until"`
 		DryRunPtr        *bool    `json:"-"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
@@ -1211,6 +1233,18 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 	case "workdeck_roster_pause":
 		in.Action = "roster.pause"
 		in.ID = firstNonEmpty(args.Name, args.ID)
+		in.SnoozeFor = firstNonEmpty(args.For, args.SnoozeFor)
+		in.After = args.After
+		in.StartAfter = firstNonEmpty(args.Until, args.At)
+	case "workdeck_ready_task":
+		in.Action = "ready"
+		in.ID = args.ID
+		if args.Assignee != "" {
+			in.Assignee = args.Assignee
+			in.AssignSet = true
+		}
+		in.After = args.After
+		in.StartAfter = firstNonEmpty(args.At, args.Until)
 	case "workdeck_roster_resume":
 		in.Action = "roster.resume"
 		in.ID = firstNonEmpty(args.Name, args.ID)

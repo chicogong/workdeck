@@ -76,6 +76,7 @@ type Record struct {
 	Target           string            `json:"target,omitempty"`
 	Exclude          string            `json:"exclude,omitempty"`
 	SupersededBy     string            `json:"superseded_by,omitempty"`
+	StartAfter       string            `json:"start_after,omitempty"`
 	History          []Event           `json:"history,omitempty"`
 	Body             string            `json:"body"`
 	Checks           []Check           `json:"checks,omitempty"`
@@ -117,6 +118,7 @@ type Record struct {
 	AgentPriorities  []string          `json:"agent_priorities,omitempty"`
 	AgentReadOnly    bool              `json:"agent_read_only,omitempty"`
 	AgentStatus      string            `json:"agent_status,omitempty"`
+	AgentResumeAt    string            `json:"agent_resume_at,omitempty"`
 	AgentMaxDaily    int               `json:"agent_max_daily,omitempty"`
 	AgentTimeoutSec  int               `json:"agent_timeout_sec,omitempty"`
 	AgentCommand     []string          `json:"agent_command,omitempty"`

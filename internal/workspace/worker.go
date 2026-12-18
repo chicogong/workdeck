@@ -27,14 +27,18 @@ type WorkerAgentStatus struct {
 	ReadOnly         bool   `json:"read_only,omitempty"`
 	RosterStatus     string `json:"roster_status"`
 	EffectiveStatus  string `json:"effective_status"`
+	ResumeAt         string `json:"resume_at,omitempty"`
 	RunsToday        int    `json:"runs_today"`
 	MaxDaily         int    `json:"max_daily"`
 	TimeoutSec       int    `json:"timeout_sec"`
 	ActiveTasks      int    `json:"active_tasks"`
 	ReadyCount       int    `json:"ready_count"`
+	DeferredCount    int    `json:"deferred_count,omitempty"`
 	NextTaskID       string `json:"next_task_id,omitempty"`
 	NextTaskPriority string `json:"next_task_priority,omitempty"`
 	NextTaskTitle    string `json:"next_task_title,omitempty"`
+	NextDeferredID   string `json:"next_deferred_id,omitempty"`
+	NextDeferredAt   string `json:"next_deferred_at,omitempty"`
 }
 
 // WorkerStatusResult provides a complete quota & dispatch overview for humans and Super Agents.
@@ -347,7 +351,8 @@ func workerStatus(dir string, in Input) (WorkerStatusResult, error) {
 			} else if a.Status == "paused" {
 				eff = "paused(roster)"
 			}
-			q := s.queue(Input{Actor: a.Name, Idle: in.Idle})
+			q := s.queue(Input{Actor: a.Name, Idle: in.Idle, Now: in.Now})
+			dq := s.deferredQueue(Input{Actor: a.Name, Idle: in.Idle, Now: in.Now})
 			row := WorkerAgentStatus{
 				Name:            a.Name,
 				Harness:         a.Harness,
@@ -356,16 +361,22 @@ func workerStatus(dir string, in Input) (WorkerStatusResult, error) {
 				ReadOnly:        a.ReadOnly,
 				RosterStatus:    a.Status,
 				EffectiveStatus: eff,
+				ResumeAt:        a.ResumeAt,
 				RunsToday:       readWorkerBudget(a.Name, dateStr),
 				MaxDaily:        a.MaxDaily,
 				TimeoutSec:      a.TimeoutSec,
 				ActiveTasks:     a.ActiveTasks,
 				ReadyCount:      len(q),
+				DeferredCount:   len(dq),
 			}
 			if len(q) > 0 {
 				row.NextTaskID = q[0].ID
 				row.NextTaskPriority = q[0].Priority
 				row.NextTaskTitle = q[0].Title
+			}
+			if len(dq) > 0 {
+				row.NextDeferredID = dq[0].ID
+				row.NextDeferredAt = dq[0].StartAfter
 			}
 			items = append(items, row)
 		}
@@ -476,12 +487,16 @@ func resolveHarnessCommand(agent RosterAgentView, interactive bool, root, dataDi
 	case "opencode":
 		bin = lookupBinary("opencode", "/opt/homebrew/bin/opencode")
 		if interactive {
-			args = append(args, "--prompt", prompt, root)
-		} else {
-			args = append(args, "run", prompt)
 			if agent.Model != "" {
 				args = append(args, "-m", agent.Model)
 			}
+			args = append(args, "--prompt", prompt, root)
+		} else {
+			args = append(args, "run")
+			if agent.Model != "" {
+				args = append(args, "-m", agent.Model)
+			}
+			args = append(args, prompt)
 		}
 		return bin, args, false, nil
 	case "gemini":
@@ -495,12 +510,18 @@ func resolveHarnessCommand(agent RosterAgentView, interactive bool, root, dataDi
 			args = append(args, "-p", prompt)
 		}
 		return bin, args, false, nil
-	case "cursor":
-		bin = lookupBinary("cursor-agent", "")
-		if bin == "cursor-agent" {
-			if _, e := exec.LookPath("cursor-agent"); e != nil {
-				bin = lookupBinary("agent", "")
+	case "cursor", "grok-build":
+		bin = lookupBinary("agent", filepath.Join(userHomeOrEmpty(), ".local/bin/agent"))
+		if bin == "agent" {
+			if _, e := exec.LookPath("agent"); e != nil {
+				bin = lookupBinary("cursor-agent", filepath.Join(userHomeOrEmpty(), ".local/bin/cursor-agent"))
 			}
+		}
+		if agent.ReadOnly {
+			args = append(args, "--mode", "plan")
+		}
+		if agent.Model != "" {
+			args = append(args, "--model", agent.Model)
 		}
 		if interactive {
 			args = append(args, prompt)
@@ -571,15 +592,25 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 	}
 	dateStr := time.Now().Format("2006-01-02")
 
-	// Load agent profile from roster (read-only).
+	// Load agent profile from roster; auto-resume if a timed cooldown has expired.
+	ref := refTimeOrNow(in.Now)
+	var needsAutoResume bool
 	profAny, err := readOnlyStore(dir, func(s *Store) (any, error) {
 		active, ready := s.agentLoads()
 		if rec, ok := s.findAgentRecord(target); ok {
-			return s.rosterViewFromRecord(rec, active, ready), nil
+			if isAgentCooldownExpired(rec, ref) {
+				needsAutoResume = true
+			}
+			v := s.rosterViewFromRecord(rec, active, ready)
+			v.Status = effectiveAgentStatusAt(rec, ref)
+			if v.Status == "active" {
+				v.ResumeAt = ""
+			}
+			return v, nil
 		}
 		lower := strings.ToLower(target)
 		h := ""
-		if strings.Contains("agy codex claude opencode gemini cursor", lower) {
+		if strings.Contains("agy codex claude opencode gemini cursor grok-build", lower) {
 			h = lower
 		}
 		return RosterAgentView{
@@ -593,6 +624,17 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 	})
 	if err != nil {
 		return WorkerRunResult{}, err
+	}
+	if needsAutoResume && !in.DryRun {
+		_, _ = withStore(dir, func(s *Store) (any, error) {
+			if rec, ok := s.findAgentRecord(target); ok && isAgentCooldownExpired(rec, ref) {
+				rec.AgentStatus = "active"
+				rec.AgentResumeAt = ""
+				rec.log("scheduler", "roster.auto-resume", "冷却窗口到期自动恢复")
+				return rec, s.save(rec)
+			}
+			return nil, nil
+		})
 	}
 	agent := profAny.(RosterAgentView)
 	if in.AgentModelSet || strings.TrimSpace(in.AgentModel) != "" {
@@ -696,7 +738,7 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 
 	// Gate 4: Atomic pure-Go `workdeck poll` (~15ms, 0 tokens when idle/busy).
 	pollAny, err := withStore(dir, func(s *Store) (any, error) {
-		return s.run(Input{Action: "poll", Actor: agent.Name, Idle: in.Idle})
+		return s.run(Input{Action: "poll", Actor: agent.Name, Idle: in.Idle, Now: in.Now})
 	})
 	if err != nil {
 		return res, err

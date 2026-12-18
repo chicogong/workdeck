@@ -118,3 +118,89 @@ func TestWorkerQuotaGatesCustomHarnessAndDaemonPlist(t *testing.T) {
 	}
 	DispatchOrFatal(t, dir, dir, Input{Action: "worker.uninstall-daemon", Path: plistPath})
 }
+
+func TestDeferredStartAndAgentCooldownAutoResume(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := t.TempDir()
+	t.Setenv("WORKDECK_WORKER_STATE_DIR", stateDir)
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	DispatchOrFatal(t, dir, dir, Input{
+		Action:           "roster.set",
+		ID:               "win-bot",
+		Actor:            "human",
+		AgentHarness:     "custom",
+		AgentSessionMode: "headless",
+		AgentMaxDaily:    5,
+		AgentMaxDailySet: true,
+		Status:           "active",
+		AgentCommandRaw:  `/bin/sh -c "printf 'ran {task_id}\n'"`,
+	})
+	task := DispatchOrFatal(t, dir, dir, Input{
+		Action: "add",
+		Actor:  "human",
+		Proposal: Proposal{
+			Title:    "5小时后延迟启动任务",
+			Body:     "等待额度窗口重置后执行",
+			Priority: "P1",
+			Criteria: []string{"完成"},
+		},
+	}).(Record)
+
+	t0 := "2026-12-18T14:00:00Z"
+	t4h := "2026-12-18T18:00:00Z"
+	t5h := "2026-12-18T19:01:00Z"
+
+	// 1. Open task with --after 5h and assign to win-bot.
+	readyTask := DispatchOrFatal(t, dir, dir, Input{
+		Action:    "ready",
+		ID:        task.ID,
+		Proposal:  Proposal{Assignee: "win-bot"},
+		AssignSet: true,
+		After:     "5h",
+		Now:       t0,
+		Actor:     "human",
+	}).(Record)
+	if readyTask.State != "ready" || readyTask.Assignee != "win-bot" || readyTask.StartAfter != "2026-12-18T19:00:00Z" {
+		t.Fatalf("unexpected deferred ready task: %+v", readyTask)
+	}
+
+	// At +4h, task is still deferred (idle, 0 tokens) and visible in worker.status deferred_count.
+	st4h := DispatchOrFatal(t, dir, dir, Input{Action: "worker.status", Now: t4h}).(WorkerStatusResult)
+	if len(st4h.Agents) != 1 || st4h.Agents[0].ReadyCount != 0 || st4h.Agents[0].DeferredCount != 1 {
+		t.Fatalf("expected 0 ready & 1 deferred at +4h, got %+v", st4h)
+	}
+	earlyRun := DispatchOrFatal(t, dir, dir, Input{Action: "worker.run", ID: "win-bot", Now: t4h}).(WorkerRunResult)
+	if earlyRun.Status != "idle" || earlyRun.RunsToday != 0 {
+		t.Fatalf("expected idle before start_after, got %+v", earlyRun)
+	}
+
+	// 2. Pause win-bot for a 5h cooldown window (from t0 -> 19:00Z).
+	paused := DispatchOrFatal(t, dir, dir, Input{
+		Action:    "roster.pause",
+		ID:        "win-bot",
+		SnoozeFor: "5h",
+		Now:       t0,
+		Actor:     "human",
+	}).(RosterAgentView)
+	if paused.Status != "paused" || paused.ResumeAt != "2026-12-18T19:00:00Z" {
+		t.Fatalf("unexpected timed pause: %+v", paused)
+	}
+	stillPaused := DispatchOrFatal(t, dir, dir, Input{Action: "worker.run", ID: "win-bot", Now: t4h}).(WorkerRunResult)
+	if stillPaused.Status != "paused" {
+		t.Fatalf("expected paused at +4h, got %+v", stillPaused)
+	}
+
+	// 3. At +5h01m, BOTH cooldown auto-resumes AND deferred start_after unlocks -> task executes!
+	after5h := DispatchOrFatal(t, dir, dir, Input{Action: "worker.run", ID: "win-bot", Now: t5h}).(WorkerRunResult)
+	if after5h.Status != "completed" || after5h.TaskID != task.ID || after5h.RunsToday != 1 {
+		t.Fatalf("expected auto-resume & deferred task execution at +5h01m, got %+v", after5h)
+	}
+	// Verify agent_resume_at was cleared on disk after auto-resume.
+	listAfter := DispatchOrFatal(t, dir, dir, Input{Action: "roster.list"}).(RosterListResult)
+	if listAfter.Agents[0].Status != "active" || listAfter.Agents[0].ResumeAt != "" {
+		t.Fatalf("expected agent persisted as active with cleared resume_at, got %+v", listAfter.Agents[0])
+	}
+}

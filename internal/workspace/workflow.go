@@ -132,6 +132,8 @@ type Input struct {
 	Apply              bool     `json:"apply,omitempty"`
 	Reassign           bool     `json:"reassign,omitempty"`
 	Interactive        bool     `json:"interactive,omitempty"`
+	StartAfter         string   `json:"start_after,omitempty"`
+	After              string   `json:"after,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
@@ -1409,9 +1411,22 @@ func (s *Store) run(in Input) (any, error) {
 		r.SuggestedModel = p.SuggestedModel
 		r.SuggestedBot = p.SuggestedBot
 		r.SuggestReason = p.SuggestReason
+		if ts, changed, err := resolveDeferredTime(in.After, in.StartAfter, refTimeOrNow(in.Now)); err != nil {
+			return nil, err
+		} else if changed {
+			r.StartAfter = ts
+		}
 	case "ready":
-		if e = need("backlog", "blocked"); e != nil {
+		if e = need("backlog", "blocked", "ready"); e != nil {
 			return nil, e
+		}
+		if in.AssignSet || strings.TrimSpace(in.Assignee) != "" {
+			r.Assignee = strings.TrimSpace(in.Assignee)
+		}
+		if ts, changed, err := resolveDeferredTime(in.After, in.StartAfter, refTimeOrNow(in.Now)); err != nil {
+			return nil, err
+		} else if changed {
+			r.StartAfter = ts
 		}
 		r.State = "ready"
 		r.Owner = ""
@@ -1643,10 +1658,72 @@ func (r *Record) take(actor string) {
 	r.State = "doing"
 }
 
+func refTimeOrNow(raw string) time.Time {
+	if strings.TrimSpace(raw) != "" {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(raw)); err == nil {
+			return t
+		}
+	}
+	return time.Now()
+}
+
+func resolveDeferredTime(afterRaw, atRaw string, ref time.Time) (string, bool, error) {
+	after := strings.TrimSpace(afterRaw)
+	at := strings.TrimSpace(atRaw)
+	if after == "" && at == "" {
+		return "", false, nil
+	}
+	if strings.EqualFold(after, "0") || strings.EqualFold(after, "clear") || strings.EqualFold(at, "clear") || strings.EqualFold(at, "now") {
+		return "", true, nil
+	}
+	if after != "" {
+		d, err := parseNoticeDuration(after)
+		if err != nil {
+			return "", false, fmt.Errorf("无效延迟时长 %q（示例：30m、5h、1d）", after)
+		}
+		return ref.Add(d).UTC().Format(time.RFC3339), true, nil
+	}
+	// Parse --at / --until: RFC3339, "YYYY-MM-DD HH:MM", or local "HH:MM".
+	if t, err := time.Parse(time.RFC3339, at); err == nil {
+		return t.UTC().Format(time.RFC3339), true, nil
+	}
+	loc := ref.Location()
+	if loc == nil {
+		loc = time.Local
+	}
+	if t, err := time.ParseInLocation("2006-01-02 15:04", at, loc); err == nil {
+		return t.UTC().Format(time.RFC3339), true, nil
+	}
+	if t, err := time.ParseInLocation("2006-01-02T15:04", at, loc); err == nil {
+		return t.UTC().Format(time.RFC3339), true, nil
+	}
+	if mins, ok := parseClockMinutes(at); ok {
+		localRef := ref.In(loc)
+		cand := time.Date(localRef.Year(), localRef.Month(), localRef.Day(), mins/60, mins%60, 0, 0, loc)
+		if !cand.After(localRef) {
+			cand = cand.Add(24 * time.Hour)
+		}
+		return cand.UTC().Format(time.RFC3339), true, nil
+	}
+	return "", false, fmt.Errorf("无效时间格式 %q（支持 5h、03:00、2026-12-19 03:00 或 RFC3339）", at)
+}
+
+func isTaskDeferred(r Record, ref time.Time) bool {
+	if strings.TrimSpace(r.StartAfter) == "" {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(r.StartAfter))
+	if err != nil {
+		return false
+	}
+	return t.After(ref)
+}
+
 func (s *Store) queue(in Input) []Record {
+	ref := refTimeOrNow(in.Now)
 	out := []Record{}
 	for _, r := range s.Records {
-		if r.State == "ready" && eligible(r, in.Actor) && s.depsSatisfied(r) && (in.Idle || r.Priority != "P4") &&
+		if r.State == "ready" && eligible(r, in.Actor) && s.depsSatisfied(r) && !isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
 			(in.Product == "" || strings.EqualFold(r.Product, in.Product)) && (in.State == "" || in.State == r.State) {
 			out = append(out, r)
 		}
@@ -1660,6 +1737,24 @@ func (s *Store) queue(in Input) []Record {
 			return a.Created < b.Created
 		}
 		return a.ID < b.ID
+	})
+	return out
+}
+
+func (s *Store) deferredQueue(in Input) []Record {
+	ref := refTimeOrNow(in.Now)
+	out := []Record{}
+	for _, r := range s.Records {
+		if r.State == "ready" && eligible(r, in.Actor) && s.depsSatisfied(r) && isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
+			(in.Product == "" || strings.EqualFold(r.Product, in.Product)) {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].StartAfter != out[j].StartAfter {
+			return out[i].StartAfter < out[j].StartAfter
+		}
+		return out[i].Priority < out[j].Priority
 	})
 	return out
 }

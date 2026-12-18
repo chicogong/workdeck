@@ -8,9 +8,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
-var validHarnesses = []string{"agy", "codex", "claude", "opencode", "gemini", "cursor", "custom"}
+var validHarnesses = []string{"agy", "codex", "claude", "opencode", "gemini", "cursor", "grok-build", "custom"}
 var validSessionModes = []string{"interactive", "headless", "acp"}
 var validAgentStatuses = []string{"active", "paused"}
 var validEfforts = []string{"none", "low", "medium", "high", "xhigh", "max"}
@@ -29,6 +30,7 @@ type RosterAgentView struct {
 	Priorities  []string `json:"priorities,omitempty"`
 	ReadOnly    bool     `json:"read_only,omitempty"`
 	Status      string   `json:"status"`
+	ResumeAt    string   `json:"resume_at,omitempty"`
 	MaxDaily    int      `json:"max_daily,omitempty"`
 	TimeoutSec  int      `json:"timeout_sec,omitempty"`
 	Command     []string `json:"command,omitempty"`
@@ -143,14 +145,35 @@ func isConfiguredRosterAgent(r Record) bool {
 		r.AgentReadOnly || r.AgentStatus != "" || r.AgentMaxDaily > 0 || len(r.AgentCommand) > 0
 }
 
-func effectiveAgentStatus(r Record) string {
-	if r.AgentStatus == "paused" || r.AgentStatus == "active" {
-		return r.AgentStatus
+func isAgentCooldownExpired(r Record, ref time.Time) bool {
+	if r.AgentStatus != "paused" || strings.TrimSpace(r.AgentResumeAt) == "" {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(r.AgentResumeAt))
+	if err != nil {
+		return false
+	}
+	return !t.After(ref)
+}
+
+func effectiveAgentStatusAt(r Record, ref time.Time) string {
+	if r.AgentStatus == "paused" {
+		if isAgentCooldownExpired(r, ref) {
+			return "active"
+		}
+		return "paused"
+	}
+	if r.AgentStatus == "active" {
+		return "active"
 	}
 	if r.AgentSessionMode == "headless" {
 		return "paused"
 	}
 	return "active"
+}
+
+func effectiveAgentStatus(r Record) string {
+	return effectiveAgentStatusAt(r, time.Now())
 }
 
 func effectiveSessionMode(r Record) string {
@@ -201,6 +224,11 @@ func (s *Store) rosterViewFromRecord(r Record, active, ready map[string]int) Ros
 	if desc == r.Title {
 		desc = ""
 	}
+	resumeAt := r.AgentResumeAt
+	effStatus := effectiveAgentStatus(r)
+	if effStatus == "active" {
+		resumeAt = ""
+	}
 	return RosterAgentView{
 		ID:          r.ID,
 		Name:        r.Title,
@@ -213,7 +241,8 @@ func (s *Store) rosterViewFromRecord(r Record, active, ready map[string]int) Ros
 		Products:    r.AgentProducts,
 		Priorities:  r.AgentPriorities,
 		ReadOnly:    r.AgentReadOnly,
-		Status:      effectiveAgentStatus(r),
+		Status:      effStatus,
+		ResumeAt:    resumeAt,
 		MaxDaily:    r.AgentMaxDaily,
 		TimeoutSec:  r.AgentTimeoutSec,
 		Command:     r.AgentCommand,
@@ -401,12 +430,40 @@ func (s *Store) rosterSetStatus(in Input, status string) (RosterAgentView, error
 		return RosterAgentView{}, fmt.Errorf("找不到 Agent %q（请先通过 workdeck roster set 登记）", name)
 	}
 	r.AgentStatus = status
-	r.log(who(in.Actor), "roster."+status, in.Note)
+	note := in.Note
+	if status == "paused" {
+		after := firstNonEmptyStr(in.SnoozeFor, in.After)
+		if ts, changed, err := resolveDeferredTime(after, in.StartAfter, refTimeOrNow(in.Now)); err != nil {
+			return RosterAgentView{}, err
+		} else if changed {
+			r.AgentResumeAt = ts
+			if ts != "" {
+				if note != "" {
+					note += " · "
+				}
+				note += "auto-resume " + ts
+			}
+		} else {
+			r.AgentResumeAt = ""
+		}
+	} else {
+		r.AgentResumeAt = ""
+	}
+	r.log(who(in.Actor), "roster."+status, note)
 	if err := s.save(r); err != nil {
 		return RosterAgentView{}, err
 	}
 	active, ready := s.agentLoads()
 	return s.rosterViewFromRecord(r, active, ready), nil
+}
+
+func firstNonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 func (s *Store) rosterRemove(in Input) (map[string]any, error) {
@@ -451,6 +508,9 @@ var roleKeywords = map[string][]string{
 	"infra":        {"infra", "ci", "workflow", "release", "npm", "homebrew", "vercel", "发版", "打包", "通道"},
 	"architecture": {"architecture", "rfc", "design", "spec", "架构", "方案", "标准"},
 	"fix":          {"fix", "bug", "error", "修复", "问题", "兜底"},
+	"browser":      {"browser", "playwright", "cdp", "chrome", "web", "e2e", "浏览器", "截图", "网页", "小红书", "公众号"},
+	"computer-use": {"computer-use", "gui", "desktop", "click", "账号", "演练", "桌面操作", "浏览器操作"},
+	"chore":        {"chore", "cleanup", "sync", "ops", "杂活", "清理", "整理", "巡检", "汇总"},
 }
 
 var writeActionKeywords = []string{
