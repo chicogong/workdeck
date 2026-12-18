@@ -698,6 +698,58 @@ func mcpTools() []mcpTool {
 				"properties": map[string]any{},
 			},
 		},
+		{
+			Name:        "workdeck_roster_list",
+			Description: "List all registered agents in the workspace roster (harness, session_mode, model, roles, products, status, daily cap, live task load).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"status":  map[string]any{"type": "string", "enum": []string{"active", "paused"}, "description": "Optional status filter."},
+					"harness": map[string]any{"type": "string", "description": "Optional harness filter (agy/codex/claude/opencode/gemini/cursor/custom)."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_roster_set",
+			Description: "Register or update any agent profile in the WorkDeck roster (supports arbitrary N agents with official CLI harnesses, session_mode, model, roles, products, priorities, read_only boundary, and daily cap).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"name"},
+				"properties": map[string]any{
+					"name":         map[string]any{"type": "string", "description": "Unique agent/actor name (e.g. agy-lite, codex-eng, claude-arch)."},
+					"harness":      map[string]any{"type": "string", "enum": []string{"agy", "codex", "claude", "opencode", "gemini", "cursor", "custom"}},
+					"session_mode": map[string]any{"type": "string", "enum": []string{"interactive", "headless", "acp"}, "description": "interactive (native TUI, default), headless (short read-only -p/exec), or acp."},
+					"model":        map[string]any{"type": "string", "description": "Optional model slug (e.g. gemini-4-hydrogen-low)."},
+					"effort":       map[string]any{"type": "string", "enum": []string{"none", "low", "medium", "high", "xhigh", "max"}},
+					"roles":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Capability tags (e.g. audit, memory, docs, refactor, swift, frontend, backend, test, review, content)."},
+					"products":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional focused product names (empty = generalist)."},
+					"priorities":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional allowed priorities (e.g. P2, P3, P4)."},
+					"read_only":    map[string]any{"type": "boolean", "description": "When true, restricts this agent to read-only inspection/audit tasks."},
+					"status":       map[string]any{"type": "string", "enum": []string{"active", "paused"}},
+					"max_daily":    map[string]any{"type": "integer", "description": "Hard daily execution cap (0 = unlimited)."},
+					"timeout_sec":  map[string]any{"type": "integer", "description": "Hard per-run timeout in seconds (>=30)."},
+					"command":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Custom argv template when harness=custom."},
+					"body":         map[string]any{"type": "string", "description": "Optional description of this agent's persona."},
+					"actor":        map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_roster_plan",
+			Description: "Preview (dry-run by default) or apply generic N-agent task routing across unassigned open tasks using roles, products, read_only safety boundaries, and load balancing.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"agents":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional list of N agent names to assign across (defaults to all configured roster agents)."},
+					"state":      map[string]any{"type": "string", "enum": []string{"backlog", "ready", "all"}},
+					"product":    map[string]any{"type": "string"},
+					"reassign":   map[string]any{"type": "boolean", "description": "Include already-assigned backlog/ready tasks."},
+					"apply":      map[string]any{"type": "boolean", "description": "Set true to commit assignments; false (default) previews only."},
+					"open_ready": map[string]any{"type": "boolean", "description": "With apply=true, also promote assigned backlog tasks to ready."},
+					"actor":      map[string]any{"type": "string"},
+				},
+			},
+		},
 	}
 }
 
@@ -846,6 +898,22 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Tags             []string `json:"tags"`
 		Q                string   `json:"q"`
 		Broken           bool     `json:"broken"`
+		Name             string   `json:"name"`
+		Harness          string   `json:"harness"`
+		SessionMode      string   `json:"session_mode"`
+		Model            string   `json:"model"`
+		Effort           string   `json:"effort"`
+		Roles            []string `json:"roles"`
+		Products         []string `json:"products"`
+		Priorities       []string `json:"priorities"`
+		ReadOnly         *bool    `json:"read_only"`
+		MaxDaily         *int     `json:"max_daily"`
+		TimeoutSec       *int     `json:"timeout_sec"`
+		Command          []string `json:"command"`
+		Agents           []string `json:"agents"`
+		Apply            bool     `json:"apply"`
+		Reassign         bool     `json:"reassign"`
+		OpenReady        bool     `json:"open_ready"`
 	}
 	if len(rawArgs) > 0 && string(rawArgs) != "null" {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -1023,6 +1091,58 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "memory.inbox.clear"
 	case "workdeck_memory_doctor":
 		in.Action = "memory.doctor"
+	case "workdeck_roster_list":
+		in.Action = "roster.list"
+		in.Status = args.Status
+		in.AgentHarness = args.Harness
+	case "workdeck_roster_set":
+		in.Action = "roster.set"
+		in.ID = firstNonEmpty(args.Name, args.ID)
+		in.AgentHarness = args.Harness
+		in.AgentSessionMode = firstNonEmpty(args.SessionMode, args.Mode)
+		if args.Model != "" {
+			in.AgentModel = args.Model
+			in.AgentModelSet = true
+		}
+		in.AgentEffort = args.Effort
+		if len(args.Roles) > 0 {
+			in.AgentRoles = args.Roles
+			in.AgentRolesSet = true
+		}
+		if len(args.Products) > 0 {
+			in.AgentProducts = args.Products
+			in.AgentProductsSet = true
+		}
+		if len(args.Priorities) > 0 {
+			in.AgentPriorities = args.Priorities
+			in.AgentPrioritiesSet = true
+		}
+		if args.ReadOnly != nil {
+			in.AgentReadOnly = *args.ReadOnly
+			in.AgentReadOnlySet = true
+		}
+		in.Status = args.Status
+		if args.MaxDaily != nil {
+			in.AgentMaxDaily = *args.MaxDaily
+			in.AgentMaxDailySet = true
+		}
+		if args.TimeoutSec != nil {
+			in.AgentTimeoutSec = *args.TimeoutSec
+			in.AgentTimeoutSet = true
+		}
+		if len(args.Command) > 0 {
+			in.AgentCommand = args.Command
+			in.AgentCommandSet = true
+		}
+		in.Body = args.Body
+	case "workdeck_roster_plan":
+		in.Action = "roster.plan"
+		in.Agents = args.Agents
+		in.State = args.State
+		in.Product = args.Product
+		in.Reassign = args.Reassign
+		in.Apply = args.Apply
+		in.AutoReady = args.OpenReady
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}

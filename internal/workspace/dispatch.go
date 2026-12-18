@@ -145,6 +145,21 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.extensionsSnapshot().Views, nil })
 	case "views.show":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.showView(in.ID) })
+	case "roster.list":
+		return readOnlyStore(dir, func(s *Store) (any, error) { return s.rosterList(in), nil })
+	case "roster.set":
+		return withStore(dir, func(s *Store) (any, error) { return s.rosterSet(in) })
+	case "roster.pause":
+		return withStore(dir, func(s *Store) (any, error) { return s.rosterSetStatus(in, "paused") })
+	case "roster.resume":
+		return withStore(dir, func(s *Store) (any, error) { return s.rosterSetStatus(in, "active") })
+	case "roster.remove":
+		return withStore(dir, func(s *Store) (any, error) { return s.rosterRemove(in) })
+	case "roster.plan":
+		if in.Apply {
+			return withStore(dir, func(s *Store) (any, error) { return s.rosterPlan(in) })
+		}
+		return readOnlyStore(dir, func(s *Store) (any, error) { return s.rosterPlan(in) })
 	case "schedule.tick":
 		res, err := withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 		if err != nil {

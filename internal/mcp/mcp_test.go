@@ -42,8 +42,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 41 {
-		t.Fatalf("unexpected tools/list response (want 41 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 44 {
+		t.Fatalf("unexpected tools/list response (want 44 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
 	}
 
 	var addResp struct {
@@ -810,6 +810,51 @@ func TestMCPMemoryWorkbenchV2Tools(t *testing.T) {
 	after, err := os.ReadFile(docFile)
 	if err != nil || string(after) != docOrig {
 		t.Fatalf("original file was modified: err=%v", err)
+	}
+}
+
+func TestMCPRosterTools(t *testing.T) {
+	dir := t.TempDir()
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	srv := &mcpServer{dir: dir, root: dir}
+	call := func(name string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return srv.callTool(name, raw)
+	}
+
+	ro := true
+	mustCallMCP(t, call, "workdeck_roster_set", map[string]any{
+		"name":         "agy-audit",
+		"harness":      "agy",
+		"session_mode": "headless",
+		"model":        "gemini-4-hydrogen-low",
+		"roles":        []string{"audit", "memory"},
+		"read_only":    ro,
+	})
+	mustCallMCP(t, call, "workdeck_roster_set", map[string]any{
+		"name":         "codex-dev",
+		"harness":      "codex",
+		"session_mode": "interactive",
+		"roles":        []string{"refactor", "backend"},
+	})
+	listed := mustCallMCP(t, call, "workdeck_roster_list", map[string]any{}).(workspace.RosterListResult)
+	if listed.Total != 2 {
+		t.Fatalf("expected 2 roster agents, got %+v", listed)
+	}
+	mustCallMCP(t, call, "workdeck_add_task", map[string]any{
+		"title":    "后端模块重构",
+		"body":     "重构 Go CLI",
+		"priority": "P1",
+		"criteria": []string{"单测通过"},
+	})
+	planned := mustCallMCP(t, call, "workdeck_roster_plan", map[string]any{
+		"agents": []string{"agy-audit", "codex-dev"},
+		"apply":  true,
+	}).(workspace.RosterPlanResult)
+	if !planned.Applied || len(planned.Assignments) != 1 || planned.Assignments[0].Agent != "codex-dev" {
+		t.Fatalf("expected refactor task routed to codex-dev, got %+v", planned)
 	}
 }
 

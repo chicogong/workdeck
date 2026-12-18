@@ -60,6 +60,12 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck schedule tick [--now RFC3339] [--host TAG] [--with-sync] [--dry-run] [--actor NAME]
   workdeck schedule install-daemon [--interval 900] [--host TAG] [--with-sync] [--dry-run] | uninstall-daemon | daemon-status
 
+[执行者名册与智能派工]
+  workdeck roster list [--state active|paused] [--harness NAME]
+  workdeck roster set NAME [--harness agy|codex|claude|opencode|gemini|cursor|custom] [--mode interactive|headless|acp] [--model SLUG] [--effort low|medium|high] [--roles a,b] [--products p1,p2] [--priorities P2,P3] [--read-only|--read-write] [--status active|paused] [--max-daily N] [--timeout N] [--command "cmd {prompt}"] [--body 说明]
+  workdeck roster pause|resume|remove NAME
+  workdeck roster plan [--agents a,b,c] [--state backlog|ready|all] [--product 产品] [--reassign] [--apply] [--open-ready]
+
 [信号与通知]
   workdeck notice report --key KEY [--status ok|fail] [--severity info|warn|critical] [--title 标题] [--body 详情] [--threshold N] [--source-kind probe] [--product 产品]
   workdeck notice list [--state open|snoozed|resolved|promoted] [--severity info|warn|critical] [--key KEY] [--product 产品]
@@ -136,6 +142,24 @@ func Run(args []string) error {
 			continue
 		case "--with-sync":
 			in.WithSync = true
+			continue
+		case "--read-only":
+			in.AgentReadOnlySet = true
+			in.AgentReadOnly = true
+			continue
+		case "--read-write":
+			in.AgentReadOnlySet = true
+			in.AgentReadOnly = false
+			continue
+		case "--apply":
+			in.Apply = true
+			continue
+		case "--reassign":
+			in.Reassign = true
+			continue
+		case "--open-ready":
+			in.AutoReadySet = true
+			in.AutoReady = true
 			continue
 		case "--include-archived":
 			in.IncludeArchived = true
@@ -305,6 +329,43 @@ func Run(args []string) error {
 				return fmt.Errorf("%s 需要正整数", k)
 			}
 			in.Interval = x
+		case "--harness":
+			in.AgentHarness = v
+		case "--session-mode":
+			in.AgentSessionMode = v
+		case "--model":
+			in.AgentModel = v
+			in.AgentModelSet = true
+		case "--effort":
+			in.AgentEffort = v
+		case "--roles":
+			in.AgentRoles = append(in.AgentRoles, v)
+			in.AgentRolesSet = true
+		case "--products":
+			in.AgentProducts = append(in.AgentProducts, v)
+			in.AgentProductsSet = true
+		case "--priorities":
+			in.AgentPriorities = append(in.AgentPriorities, v)
+			in.AgentPrioritiesSet = true
+		case "--agents":
+			in.Agents = append(in.Agents, v)
+		case "--command":
+			in.AgentCommandRaw = v
+			in.AgentCommandSet = true
+		case "--max-daily":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 0 {
+				return fmt.Errorf("%s 需要非负整数", k)
+			}
+			in.AgentMaxDaily = x
+			in.AgentMaxDailySet = true
+		case "--timeout":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 1 {
+				return fmt.Errorf("%s 需要正整数", k)
+			}
+			in.AgentTimeoutSec = x
+			in.AgentTimeoutSet = true
 		case "--http":
 			mcpHTTP = v
 		case "--token":
@@ -374,6 +435,16 @@ func Run(args []string) error {
 			pos = pos[1:]
 		} else {
 			in.Action = "schedule.list"
+		}
+	case "roster", "rosters":
+		if len(pos) > 0 {
+			in.Action = "roster." + pos[0]
+			pos = pos[1:]
+		} else {
+			in.Action = "roster.list"
+		}
+		if in.Action == "roster.set" && in.AgentSessionMode == "" && in.ScheduleMode != "" {
+			in.AgentSessionMode = in.ScheduleMode
 		}
 	case "notice", "notices":
 		if len(pos) > 0 {
@@ -604,8 +675,9 @@ func isBoolFlag(k string) bool {
 	switch k {
 	case "--review", "--no-review",
 		"--need-decision", "--no-need-decision",
-		"--idle", "--due", "--dry-run", "--include-archived", "--broken",
+		"--idle", "--due", "--dry-run", "--with-sync", "--include-archived", "--broken",
 		"--compact", "--pending",
+		"--read-only", "--read-write", "--apply", "--reassign", "--open-ready",
 		"--ready", "--auto-ready", "--no-auto-ready",
 		"--parent", "--open", "--json", "--id-only",
 		"--help", "-h", "--version":

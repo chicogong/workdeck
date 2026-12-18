@@ -154,6 +154,16 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 			return renderMemoryListMD(w, v)
 		}
 		return renderMemoryListTable(w, v, opts.UseColor)
+	case workspace.RosterListResult:
+		if opts.Format == formatMD {
+			return renderRosterListMD(w, v)
+		}
+		return renderRosterListTable(w, v, opts.UseColor)
+	case workspace.RosterPlanResult:
+		if opts.Format == formatMD {
+			return renderRosterPlanMD(w, v)
+		}
+		return renderRosterPlanTable(w, v, opts.UseColor)
 	case workspace.Catalog:
 		if opts.Format == formatMD {
 			return renderCatalogMD(w, v)
@@ -1364,6 +1374,119 @@ func renderMemoryListMD(w io.Writer, res workspace.MemoryListResult) error {
 			status = "missing"
 		}
 		fmt.Fprintf(w, "- `%s` [%s | %s | %s] %s (%s)\n", m.ID, m.InjectMode, dashIfEmpty(m.Domain), status, m.Title, dashIfEmpty(loc))
+	}
+	return nil
+}
+
+func renderRosterListTable(w io.Writer, res workspace.RosterListResult, useColor bool) error {
+	if len(res.Agents) == 0 {
+		fmt.Fprintln(w, "暂无已登记 Agent。运行 `workdeck roster set <NAME> --harness agy|codex|claude|opencode|gemini|cursor|custom` 登记。")
+		return nil
+	}
+	headers := []string{"AGENT", "STATUS", "HARNESS", "MODE", "MODEL", "ROLES", "LOAD", "CAP/DAY"}
+	rows := make([][]string, 0, len(res.Agents))
+	for _, a := range res.Agents {
+		st := paint("active", ansiGreen, useColor)
+		if a.Status == "paused" {
+			st = paint("paused", ansiYellow, useColor)
+		}
+		mode := a.SessionMode
+		if a.ReadOnly {
+			mode += "/ro"
+		}
+		roles := strings.Join(a.Roles, ",")
+		if roles == "" {
+			roles = "-"
+		}
+		capStr := "-"
+		if a.MaxDaily > 0 {
+			capStr = fmt.Sprintf("%d", a.MaxDaily)
+		}
+		loadStr := fmt.Sprintf("%d doing / %d ready", a.ActiveTasks, a.ReadyTasks)
+		rows = append(rows, []string{
+			a.Name,
+			st,
+			dashIfEmpty(a.Harness),
+			dashIfEmpty(mode),
+			truncateDisplay(dashIfEmpty(a.Model), 24),
+			truncateDisplay(roles, 24),
+			loadStr,
+			capStr,
+		})
+	}
+	if err := writeTable(w, headers, rows, useColor); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(w, "\n%s\n", paint(fmt.Sprintf("共 %d 个 Agent", len(res.Agents)), ansiDim, useColor))
+	return err
+}
+
+func renderRosterListMD(w io.Writer, res workspace.RosterListResult) error {
+	fmt.Fprintf(w, "# Agent Roster (%d)\n", len(res.Agents))
+	for _, a := range res.Agents {
+		roles := strings.Join(a.Roles, ",")
+		if roles == "" {
+			roles = "-"
+		}
+		ro := ""
+		if a.ReadOnly {
+			ro = " | read_only"
+		}
+		fmt.Fprintf(w, "- `%s` [%s | %s/%s%s] model=%s roles=%s load=%d/%d\n",
+			a.Name, a.Status, dashIfEmpty(a.Harness), dashIfEmpty(a.SessionMode), ro,
+			dashIfEmpty(a.Model), roles, a.ActiveTasks, a.ReadyTasks)
+	}
+	return nil
+}
+
+func renderRosterPlanTable(w io.Writer, res workspace.RosterPlanResult, useColor bool) error {
+	modeLabel := "预演（未落盘，加 --apply 生效）"
+	if res.Applied {
+		modeLabel = "已应用"
+		if res.OpenReady {
+			modeLabel += " + 已开放 ready"
+		}
+	}
+	fmt.Fprintf(w, "参与排班 Agent (%d)：%s · %s\n\n", len(res.SelectedAgents), strings.Join(res.SelectedAgents, ", "), modeLabel)
+	if len(res.Assignments) == 0 {
+		fmt.Fprintln(w, "暂无可分配任务。")
+	} else {
+		headers := []string{"TASK", "PRIO", "AGENT", "MODE", "TITLE", "REASON"}
+		rows := make([][]string, 0, len(res.Assignments))
+		for _, asgn := range res.Assignments {
+			rows = append(rows, []string{
+				paint(asgn.TaskID, ansiDim, useColor),
+				asgn.Priority,
+				paint(asgn.Agent, ansiGreen, useColor),
+				dashIfEmpty(asgn.SessionMode),
+				truncateDisplay(asgn.Title, 32),
+				truncateDisplay(asgn.Reason, 38),
+			})
+		}
+		if err := writeTable(w, headers, rows, useColor); err != nil {
+			return err
+		}
+	}
+	if len(res.Unassigned) > 0 {
+		fmt.Fprintf(w, "\n未自动分配 (%d)：\n", len(res.Unassigned))
+		for _, u := range res.Unassigned {
+			fmt.Fprintf(w, "  - %s [%s] %s（%s）\n", u.TaskID, u.Priority, truncateDisplay(u.Title, 36), u.Reason)
+		}
+	}
+	return nil
+}
+
+func renderRosterPlanMD(w io.Writer, res workspace.RosterPlanResult) error {
+	status := "dry-run"
+	if res.Applied {
+		status = "applied"
+	}
+	fmt.Fprintf(w, "# Roster Plan (%s) · agents: %s\n", status, strings.Join(res.SelectedAgents, ", "))
+	for _, asgn := range res.Assignments {
+		fmt.Fprintf(w, "- `%s` [%s] -> `@%s` (%s): %s — %s\n", asgn.TaskID, asgn.Priority, asgn.Agent, dashIfEmpty(asgn.SessionMode), asgn.Title, asgn.Reason)
+	}
+	for _, u := range res.Unassigned {
+		fmt.Fprintf(w, "- `%s` [%s] -> unassigned: %s (%s)\n", u.TaskID, u.Priority, u.Title, u.Reason)
 	}
 	return nil
 }

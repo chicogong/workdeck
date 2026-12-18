@@ -108,6 +108,18 @@ type Record struct {
 	ResolvedAt       string            `json:"resolved_at,omitempty"`
 	SnoozedUntil     string            `json:"snoozed_until,omitempty"`
 	NotifiedAt       string            `json:"notified_at,omitempty"`
+	AgentHarness     string            `json:"agent_harness,omitempty"`
+	AgentSessionMode string            `json:"agent_session_mode,omitempty"`
+	AgentModel       string            `json:"agent_model,omitempty"`
+	AgentEffort      string            `json:"agent_effort,omitempty"`
+	AgentRoles       []string          `json:"agent_roles,omitempty"`
+	AgentProducts    []string          `json:"agent_products,omitempty"`
+	AgentPriorities  []string          `json:"agent_priorities,omitempty"`
+	AgentReadOnly    bool              `json:"agent_read_only,omitempty"`
+	AgentStatus      string            `json:"agent_status,omitempty"`
+	AgentMaxDaily    int               `json:"agent_max_daily,omitempty"`
+	AgentTimeoutSec  int               `json:"agent_timeout_sec,omitempty"`
+	AgentCommand     []string          `json:"agent_command,omitempty"`
 }
 
 type UpstreamSummary struct {

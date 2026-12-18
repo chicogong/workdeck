@@ -105,9 +105,32 @@ type Input struct {
 	InboxID          string   `json:"inbox_id,omitempty"`
 	Tag              string   `json:"tag,omitempty"`
 	Tags             []string `json:"tags,omitempty"`
-	Q                string   `json:"q,omitempty"`
-	BrokenOnly       bool     `json:"broken,omitempty"`
-	WithSync         bool     `json:"with_sync,omitempty"`
+	Q                  string   `json:"q,omitempty"`
+	BrokenOnly         bool     `json:"broken,omitempty"`
+	WithSync           bool     `json:"with_sync,omitempty"`
+	AgentHarness       string   `json:"agent_harness,omitempty"`
+	AgentSessionMode   string   `json:"agent_session_mode,omitempty"`
+	AgentModel         string   `json:"agent_model,omitempty"`
+	AgentModelSet      bool     `json:"-"`
+	AgentEffort        string   `json:"agent_effort,omitempty"`
+	AgentRoles         []string `json:"agent_roles,omitempty"`
+	AgentRolesSet      bool     `json:"-"`
+	AgentProducts      []string `json:"agent_products,omitempty"`
+	AgentProductsSet   bool     `json:"-"`
+	AgentPriorities    []string `json:"agent_priorities,omitempty"`
+	AgentPrioritiesSet bool     `json:"-"`
+	AgentReadOnly      bool     `json:"agent_read_only,omitempty"`
+	AgentReadOnlySet   bool     `json:"-"`
+	AgentMaxDaily      int      `json:"agent_max_daily,omitempty"`
+	AgentMaxDailySet   bool     `json:"-"`
+	AgentTimeoutSec    int      `json:"agent_timeout_sec,omitempty"`
+	AgentTimeoutSet    bool     `json:"-"`
+	AgentCommand       []string `json:"agent_command,omitempty"`
+	AgentCommandRaw    string   `json:"agent_command_raw,omitempty"`
+	AgentCommandSet    bool     `json:"-"`
+	Agents             []string `json:"agents,omitempty"`
+	Apply              bool     `json:"apply,omitempty"`
+	Reassign           bool     `json:"reassign,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
