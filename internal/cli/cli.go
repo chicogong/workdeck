@@ -44,7 +44,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck task update TASK [--priority P1] [--assignee NAME] [--suggested-harness H] --actor human
 
 [任务流转]
-  workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容]
+  workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容] [--after 5h|--at 03:00] [--assignee NAME]
   workdeck reclaim TASK --revision N --actor NAME --note 原因     (执行者中断后收回 doing 为 ready)
   workdeck task supersede OLD --by NEW --actor NAME [--note 原因] (由新任务替代旧任务并关闭旧卡)
   workdeck next --actor NAME [--idle]                             (只查看可领队列，不领取)
@@ -62,8 +62,8 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
 
 [执行者名册与智能派工]
   workdeck roster list [--state active|paused] [--harness NAME]
-  workdeck roster set NAME [--harness agy|codex|claude|opencode|gemini|cursor|custom] [--mode interactive|headless|acp] [--model SLUG] [--effort low|medium|high] [--roles a,b] [--products p1,p2] [--priorities P2,P3] [--read-only|--read-write] [--status active|paused] [--max-daily N] [--timeout N] [--command "cmd {prompt}"] [--body 说明]
-  workdeck roster pause|resume|remove NAME
+  workdeck roster set NAME [--harness agy|codex|claude|opencode|gemini|cursor|grok-build|custom] [--mode interactive|headless|acp] [--model SLUG] [--effort low|medium|high] [--roles a,b] [--products p1,p2] [--priorities P2,P3] [--read-only|--read-write] [--status active|paused] [--max-daily N] [--timeout N] [--command "cmd {prompt}"] [--body 说明]
+  workdeck roster pause NAME [--for 5h|--until 03:00] | resume|remove NAME
   workdeck roster plan [--agents a,b,c] [--state backlog|ready|all] [--product 产品] [--reassign] [--apply] [--open-ready]
   workdeck worker status [NAME] | run NAME [--interactive] [--dry-run] [--idle] | sweep [--dry-run] [--idle]
   workdeck worker pause-all | resume-all | install-daemon [--interval 1800] [--dry-run] | uninstall-daemon | daemon-status
@@ -320,6 +320,10 @@ func Run(args []string) error {
 			in.SourceKind = v
 		case "--for":
 			in.SnoozeFor = v
+		case "--after":
+			in.After = v
+		case "--at", "--until", "--start-after":
+			in.StartAfter = v
 		case "--channel":
 			in.Channel = v
 		case "--threshold":
