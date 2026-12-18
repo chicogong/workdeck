@@ -12,8 +12,8 @@
   - 新增 `--format auto|table|md|json`（支持 `WORKDECK_FORMAT` 环境变量）、`--compact` 与 `--limit N`：交互终端（TTY）默认渲染中英文对齐表格、详情卡片（`show`）与单行流转确认，管道与脚本默认保持 JSON 向下兼容；面向 AI/Agent 的 `--format md` 将 `brief`/`list` 输出体积压缩 91%–99%。
   - 新增 `workdeck status` 工作区精简总览（计数、Doing/Verify/高优 P0-P1 焦点、到期周期、未关闭信号与 Git 同步脏文件告警），并新增 `idea list --pending` / `suggestion list --pending` 快捷筛选。
   - 新增 `task supersede`、`--ready`、`--id-only`、工作区绝对 `--doc` 路径归一化、严格参数校验与子命令 `--help`。
-- **指针式记忆工作台与手动 Skill 装卸**：
-  - 新增指针式记忆管理（`memory list|show|add|remove|set|propose|assemble|inbox`）与全套 8 个 MCP 记忆工具，同步落地 Web UI 与 macOS 原生侧栏视图；支持手动装卸与更新随包 Skill（`skills.install` / `skills.uninstall`）。
+- **指针式记忆工作台 v2 与手动 Skill 装卸**：
+  - 新增指针式记忆管理（`memory list|show|add|remove|set|propose|assemble|inbox|promote|inbox.drop|inbox.clear|doctor`）、标签/关键词/断链巡检过滤及完整 MCP 记忆工具，同步落地 Web UI 与 macOS 原生侧栏视图；支持手动装卸与更新随包 Skill（`skills.install` / `skills.uninstall`）；`workdeck sync auto` 完整纳入 `memories/` 协议目录。
 - **macOS 原生端自动拉取与顶部信号横幅**：
   - 支持桌面端可选 fast-forward 自动拉取（`auto-pull`）与紧凑型顶部 `NoticeBannerStrip` 异常横幅及一键静默/处理操作。
 
