@@ -57,8 +57,8 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck schedule list [--state active|paused|archived] [--mode fixed|after_completion|flexible] [--due]
   workdeck schedule add --title 标题 --body 说明 --mode fixed|after_completion|flexible --spec 规则 [--target todo|task] [--tz Asia/Shanghai] [--host any] [--auto-ready]
   workdeck schedule update|run|pause|resume|archive SCHED [--actor NAME]
-  workdeck schedule tick [--now RFC3339] [--host TAG] [--dry-run] [--actor NAME]
-  workdeck schedule install-daemon [--interval 900] [--host TAG] [--dry-run] | uninstall-daemon | daemon-status
+  workdeck schedule tick [--now RFC3339] [--host TAG] [--with-sync] [--dry-run] [--actor NAME]
+  workdeck schedule install-daemon [--interval 900] [--host TAG] [--with-sync] [--dry-run] | uninstall-daemon | daemon-status
 
 [信号与通知]
   workdeck notice report --key KEY [--status ok|fail] [--severity info|warn|critical] [--title 标题] [--body 详情] [--threshold N] [--source-kind probe] [--product 产品]
@@ -133,6 +133,9 @@ func Run(args []string) error {
 			continue
 		case "--dry-run":
 			in.DryRun = true
+			continue
+		case "--with-sync":
+			in.WithSync = true
 			continue
 		case "--include-archived":
 			in.IncludeArchived = true

@@ -27,6 +27,7 @@ type DaemonStatus struct {
 	DataDir    string `json:"data_dir,omitempty"`
 	HostTag    string `json:"host_tag,omitempty"`
 	LogPath    string `json:"log_path,omitempty"`
+	WithSync   bool   `json:"with_sync,omitempty"`
 	PlistXML   string `json:"plist_xml,omitempty"`
 	DryRun     bool   `json:"dry_run,omitempty"`
 }
@@ -48,6 +49,13 @@ func xmlEscape(s string) string {
 // RenderLaunchdPlist builds a standard macOS LaunchAgent plist running a single
 // periodic `workdeck schedule tick` command (RunAtLoad + StartInterval).
 func RenderLaunchdPlist(binaryPath, dataDir, hostTag, logPath string, intervalSeconds int) string {
+	return RenderLaunchdPlistWithSync(binaryPath, dataDir, hostTag, logPath, intervalSeconds, false)
+}
+
+// RenderLaunchdPlistWithSync builds the macOS LaunchAgent plist and optionally
+// appends `--with-sync` so the single heartbeat daemon also runs conflict-safe
+// `sync auto` silently without creating noisy TODO/TASK records.
+func RenderLaunchdPlistWithSync(binaryPath, dataDir, hostTag, logPath string, intervalSeconds int, withSync bool) string {
 	if intervalSeconds < 60 {
 		intervalSeconds = 900
 	}
@@ -62,6 +70,9 @@ func RenderLaunchdPlist(binaryPath, dataDir, hostTag, logPath string, intervalSe
 	}
 	if strings.TrimSpace(hostTag) != "" {
 		args = append(args, "--host", strings.TrimSpace(hostTag))
+	}
+	if withSync {
+		args = append(args, "--with-sync")
 	}
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
@@ -122,7 +133,7 @@ func scheduleInstallDaemon(dir string, in Input) (DaemonStatus, error) {
 	}
 	binPath := resolveWorkdeckBinary()
 	logPath := filepath.Join(os.TempDir(), LaunchdLabel+".log")
-	content := RenderLaunchdPlist(binPath, dir, in.HostTag, logPath, interval)
+	content := RenderLaunchdPlistWithSync(binPath, dir, in.HostTag, logPath, interval, in.WithSync)
 
 	st := DaemonStatus{
 		Platform:   runtime.GOOS,
@@ -135,6 +146,7 @@ func scheduleInstallDaemon(dir string, in Input) (DaemonStatus, error) {
 		DataDir:    dir,
 		HostTag:    strings.TrimSpace(in.HostTag),
 		LogPath:    logPath,
+		WithSync:   in.WithSync,
 		DryRun:     in.DryRun,
 	}
 	if in.DryRun {

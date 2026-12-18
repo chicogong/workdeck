@@ -107,6 +107,7 @@ type Input struct {
 	Tags             []string `json:"tags,omitempty"`
 	Q                string   `json:"q,omitempty"`
 	BrokenOnly       bool     `json:"broken,omitempty"`
+	WithSync         bool     `json:"with_sync,omitempty"`
 }
 
 func cleanDocPath(raw string) (string, error) {
