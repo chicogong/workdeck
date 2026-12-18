@@ -1,8 +1,12 @@
 name: WorkDeck checks
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+    branches: [main]
+concurrency:
+  group: workdeck-checks-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
