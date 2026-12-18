@@ -921,9 +921,22 @@ struct WorkspaceSettings: View {
       }
       Divider()
       VStack(alignment: .leading, spacing: 6) {
-        Text("双节奏提醒").font(.headline)
-        Toggle("任务阻塞、需拍板或待方案评审时发送即时 macOS 通知", isOn: $model.notifyEnabled)
-        Text("常规待验收交付会静默累计在 Dock 图标角标与工作台徽章中，方便你随时批量验收，不打断思路。")
+        Text("macOS 原生通知（双节奏提醒）").font(.headline)
+        Toggle("任务阻塞、需拍板、待方案评审或新告警时发送原生应用通知", isOn: $model.notifyEnabled)
+        Toggle("Agent 提交待验收交付（verify）时也发送原生应用通知", isOn: $model.notifyOnVerify)
+          .disabled(!model.notifyEnabled)
+        HStack(spacing: 10) {
+          Button("发送测试原生通知") { model.sendTestNativeNotification() }
+          Button("打开系统通知设置") {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+              NSWorkspace.shared.open(url)
+            }
+          }
+        }
+        if !model.notificationAuthStatus.isEmpty {
+          Text(model.notificationAuthStatus).font(.caption).foregroundStyle(.secondary)
+        }
+        Text("所有本地桌面提醒均由 WorkDeck.app 原生投递（带 WorkDeck 图标且点击直达任务）；无需再启用旧版 osascript 脚本通道。")
           .font(.caption).foregroundStyle(.secondary)
       }
       Divider()

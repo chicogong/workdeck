@@ -217,35 +217,59 @@ func extractExperienceActions(
   return results
 }
 
-/// V3.2 双节奏提醒：仅对阻塞/需拍板/方案评审发送即时通知；verify 交付静默累计到 Dock 角标，留给人批量验收。
+/// V3.2 双节奏提醒：默认对阻塞/需拍板/方案评审与新开告警 Notice 发送原生应用通知；
+/// verify 交付默认静默累计到 Dock 角标，也可按需开启即时通知。
 func detectNotificationCandidates(
   previousStates: [String: String],
-  records: [WorkRecord]
+  records: [WorkRecord],
+  notifyOnVerify: Bool = false
 ) -> [NotificationCandidate] {
   var out: [NotificationCandidate] = []
-  for r in records where r.isTask {
+  for r in records {
     let prev = previousStates[r.id]
     guard prev != r.state else { continue }
-    switch r.state {
-    case "review":
-      let actor = r.planBy ?? r.owner ?? "Agent"
+    if r.isTask {
+      switch r.state {
+      case "review":
+        let actor = r.planBy ?? r.owner ?? "Agent"
+        out.append(
+          NotificationCandidate(
+            recordID: r.id,
+            title: "待方案评审 · WorkDeck",
+            body: "\(r.title)（\(actor) 已提交方案）"
+          ))
+      case "blocked":
+        let actor = r.owner ?? "Agent"
+        let urgent = r.needDecision == true
+        out.append(
+          NotificationCandidate(
+            recordID: r.id,
+            title: urgent ? "急需拍板 · WorkDeck" : "任务受阻 · WorkDeck",
+            body: "\(r.title)（\(actor) \(urgent ? "需要你拍板后继续" : "登记了阻塞")）"
+          ))
+      case "verify" where notifyOnVerify:
+        let actor = r.reportBy ?? r.owner ?? "Agent"
+        let summary = (r.report ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = summary.isEmpty ? "\(actor) 已提交交付，点击验收" : summary
+        out.append(
+          NotificationCandidate(
+            recordID: r.id,
+            title: "待验收：\(r.title)",
+            body: detail
+          ))
+      default:
+        break
+      }
+    } else if r.isNotice && r.state == "open" {
+      let sev = (r.severity ?? "warn").lowercased()
+      let prefix = sev == "critical" ? "严重告警" : (sev == "info" ? "工作区提醒" : "运行告警")
+      let detail = r.body.trimmingCharacters(in: .whitespacesAndNewlines)
       out.append(
         NotificationCandidate(
           recordID: r.id,
-          title: "待方案评审 · WorkDeck",
-          body: "\(r.title)（\(actor) 已提交方案）"
+          title: "\(prefix) · \(r.title)",
+          body: detail.isEmpty ? "点击打开 WorkDeck 处理该信号" : detail
         ))
-    case "blocked":
-      let actor = r.owner ?? "Agent"
-      let urgent = r.needDecision == true
-      out.append(
-        NotificationCandidate(
-          recordID: r.id,
-          title: urgent ? "急需拍板 · WorkDeck" : "任务受阻 · WorkDeck",
-          body: "\(r.title)（\(actor) \(urgent ? "需要你拍板后继续" : "登记了阻塞")）"
-        ))
-    default:
-      break
     }
   }
   return out
