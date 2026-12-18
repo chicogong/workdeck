@@ -272,6 +272,38 @@ func TestScheduleFlexibleHostTagAndLaunchdPlist(t *testing.T) {
 	if _, err := os.Stat(plistPath); !os.IsNotExist(err) {
 		t.Fatalf("expected plist removed after uninstall")
 	}
+
+	// Verify --with-sync renders into plist and tick --with-sync gracefully records sync_error in non-git dir.
+	stSyncOut, err := Dispatch(dir, dir, Input{
+		Action:   "schedule.install-daemon",
+		Path:     plistPath,
+		Interval: 900,
+		WithSync: true,
+	})
+	if err != nil {
+		t.Fatalf("install-daemon --with-sync failed: %v", err)
+	}
+	if !stSyncOut.(DaemonStatus).WithSync {
+		t.Fatalf("expected DaemonStatus.WithSync=true, got %+v", stSyncOut)
+	}
+	rawSync, err := os.ReadFile(plistPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawSync), "<string>--with-sync</string>") {
+		t.Fatalf("expected --with-sync in plist:\n%s", string(rawSync))
+	}
+	tickSyncOut, err := Dispatch(dir, dir, Input{
+		Action:   "schedule.tick",
+		WithSync: true,
+		Actor:    "launchd",
+	})
+	if err != nil {
+		t.Fatalf("schedule.tick --with-sync should not fail on non-git dir: %v", err)
+	}
+	if tickSyncOut.(TickReport).SyncError == "" {
+		t.Fatalf("expected non-empty SyncError in non-git temp dir, got %+v", tickSyncOut)
+	}
 }
 
 func TestScheduleRunAndAgentClaim(t *testing.T) {

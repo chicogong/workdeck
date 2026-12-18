@@ -37,6 +37,8 @@ type TickReport struct {
 	Skipped   int                  `json:"skipped"`
 	Created   []Record             `json:"created"`
 	Due       []ScheduleDueSummary `json:"due"`
+	Sync      any                  `json:"sync,omitempty"`
+	SyncError string               `json:"sync_error,omitempty"`
 }
 
 var weekdayNames = map[string]time.Weekday{
