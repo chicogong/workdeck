@@ -1,0 +1,79 @@
+name: Publish WorkDeck CLI to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish (for example v1.3.0)
+        required: true
+        type: string
+
+concurrency:
+  group: npm-publish-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish workdeck to npm (OIDC Trusted Publishing)
+    if: startsWith(inputs.tag || github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tagged release
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+
+      - name: Setup Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node.js 24 (npm >= 11.5.1 for OIDC Trusted Publishing)
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          node -v
+          npm -v
+          node -e '
+            const [maj, min, pat] = require("child_process").execSync("npm -v").toString().trim().split(".").map(Number);
+            if (maj < 11 || (maj === 11 && min < 5) || (maj === 11 && min === 5 && pat < 1)) {
+              process.exit(1);
+            }
+          ' || npm install -g npm@latest
+          npm -v
+
+      - name: Build cross-platform CLI tarball and publish to npmjs.org
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            echo "::error::The release tag ($RELEASE_TAG) must match VERSION ($version)."
+            exit 1
+          fi
+          case "$version" in
+            *-*) channel=dev ;;
+            *) channel=latest ;;
+          esac
+          ./scripts/package-npm.sh npm
+          tarball="./build/workdeck-$version.tgz"
+          test -s "$tarball"
+          if npm view "workdeck@$version" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "workdeck@$version is already published on npmjs.org; skipping publish."
+          else
+            npm publish "$tarball" --access public --provenance --tag "$channel" --registry=https://registry.npmjs.org
+            sleep 5
+          fi
+          npm install --prefix "$RUNNER_TEMP/verify" --ignore-scripts --no-audit "workdeck@$version" --registry=https://registry.npmjs.org
+          test "$("$RUNNER_TEMP/verify/node_modules/.bin/workdeck" --version)" = "$version"
+          echo "Published and verified workdeck@$version (tag: $channel) on npmjs.org via OIDC Trusted Publishing." >> "$GITHUB_STEP_SUMMARY"
