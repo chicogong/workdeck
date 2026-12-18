@@ -1338,7 +1338,7 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
     }
   }
   func quickVerify(_ r: WorkRecord) {
-    let lastProgress = (r.history ?? []).reversed().first(where: { $0.action == "progress" && !$0.note.isEmpty })?.note
+    let lastProgress = (r.history ?? []).reversed().first(where: { $0.action == "progress" && !($0.note ?? "").isEmpty })?.note
     let count = r.checks?.count ?? 0
     let note = (r.report?.isEmpty == false ? r.report! : nil) ?? lastProgress ?? "全部 \(count) 项验收标准已完成，转入待验收"
     let evidence = (r.evidence?.isEmpty == false ? r.evidence! : nil) ?? "验收清单 \(count)/\(count) 已全部勾选完成"
