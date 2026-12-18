@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-146554)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.0-146554)](https://github.com/chicogong/workdeck/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/release-v1.3.0-146554)](https://github.com/chicogong/workdeck/releases/tag/v1.3.0)
 [![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
 [![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
 
@@ -45,9 +45,9 @@
 
 ![WorkDeck 内置使用指南：一键复制 AI 接入指令与一键载入或清空演示数据](docs/images/guide-v1.png)
 
-## 获取正式版（v1.0.0）
+## 获取正式版（v1.3.0）
 
-- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载 v1.0.0](https://github.com/chicogong/workdeck/releases/tag/v1.0.0)
+- **Mac 应用**适用于 Apple Silicon、macOS 13 及以上。解压 ZIP 后打开 WorkDeck.app。开发包使用 ad-hoc 签名，尚未经过 Apple 公证。[下载 v1.3.0](https://github.com/chicogong/workdeck/releases/tag/v1.3.0)
 - **CLI** 支持 macOS 和 Linux 的 arm64、x86_64。运行 `npm install -g workdeck@dev` 安装公共 npm 开发版，再用 `workdeck --version` 核对版本。离线安装可使用同一 Release 的 `.tgz`。Mac 应用已自带 CLI。[公共 npm 包](https://www.npmjs.com/package/workdeck) · [包说明](packaging/npm/README.md)
 
 想先体验，可以直接用临时目录：

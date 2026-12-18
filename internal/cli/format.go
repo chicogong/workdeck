@@ -177,6 +177,12 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 			}
 			return renderSyncTable(w, v, opts.UseColor)
 		}
+		if opts.Action == "notice.report" {
+			if opts.Format == formatMD {
+				return renderNoticeReportMD(w, v)
+			}
+			return renderNoticeReportTable(w, v, opts.UseColor)
+		}
 	}
 
 	if opts.Action == "poll" {
@@ -1469,6 +1475,10 @@ func compactToRecords(items []workspace.CompactRecord) []workspace.Record {
 			Updated:         c.Updated,
 			Revision:        c.Revision,
 			Checks:          checks,
+			Severity:        c.Severity,
+			NoticeKey:       c.NoticeKey,
+			Occurrences:     c.Occurrences,
+			LastSeenAt:      c.LastSeenAt,
 		})
 	}
 	return out
@@ -1579,4 +1589,34 @@ func renderStatusMD(w io.Writer, st workspace.WorkspaceStatus) error {
 		}
 	}
 	return nil
+}
+
+func renderNoticeReportTable(w io.Writer, m map[string]any, useColor bool) error {
+	act, _ := m["action"].(string)
+	key, _ := m["key"].(string)
+	if rec, ok := m["notice"].(workspace.Record); ok && rec.ID != "" {
+		fmt.Fprintf(w, "%s notice.report (%s)  %s  [%s|%s|key:%s]  %s\n",
+			paint("✓", ansiGreen, useColor),
+			dashIfEmpty(act),
+			paint(rec.ID, ansiCyan, useColor),
+			paint(rec.State, stateColor(rec.State), useColor),
+			paint(dashIfEmpty(rec.Severity), stateColor(rec.Severity), useColor),
+			dashIfEmpty(rec.NoticeKey),
+			oneLine(rec.Title),
+		)
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "%s notice.report (%s)  key=%s\n", paint("✓", ansiGreen, useColor), dashIfEmpty(act), dashIfEmpty(key))
+	return err
+}
+
+func renderNoticeReportMD(w io.Writer, m map[string]any) error {
+	act, _ := m["action"].(string)
+	key, _ := m["key"].(string)
+	if rec, ok := m["notice"].(workspace.Record); ok && rec.ID != "" {
+		_, err := fmt.Fprintf(w, "OK `notice.report` (%s) -> %s\n", dashIfEmpty(act), formatRecordBulletMD(rec)[2:])
+		return err
+	}
+	_, err := fmt.Fprintf(w, "OK `notice.report` (%s) key=%s\n", dashIfEmpty(act), dashIfEmpty(key))
+	return err
 }

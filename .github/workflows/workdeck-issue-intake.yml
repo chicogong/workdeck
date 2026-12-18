@@ -10,21 +10,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout WorkDeck tooling
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           path: workdeck-tool
 
       - name: Checkout private .workdeck data repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           repository: ${{ vars.WORKDECK_DATA_REPO }}
           token: ${{ secrets.WORKDECK_DATA_TOKEN }}
           path: workdeck-data
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.24"
+          go-version-file: workdeck-tool/go.mod
 
       - name: Build workdeck CLI
         working-directory: workdeck-tool
@@ -37,13 +37,8 @@ jobs:
             --dir ./workdeck-data \
             import --event "${{ github.event_path }}"
 
-      - name: Commit and push .workdeck
-        working-directory: workdeck-data
+      - name: Sync .workdeck safely via workdeck sync auto
         run: |
-          git config user.name "WorkDeck Bot"
-          git config user.email "workdeck-bot@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(intake): import issue #${{ github.event.issue.number }}"
-            git push
-          fi
+          git -C ./workdeck-data config user.name "WorkDeck Bot"
+          git -C ./workdeck-data config user.email "workdeck-bot@users.noreply.github.com"
+          ./workdeck-bin --dir ./workdeck-data --json sync auto

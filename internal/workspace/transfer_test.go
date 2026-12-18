@@ -118,6 +118,40 @@ func TestGitSyncAutoProtocolOnlyAndRebasePush(t *testing.T) {
 	}
 }
 
+func TestGitSyncAutoIncludesMemories(t *testing.T) {
+	_, localA, localB := setupGitSyncPair(t)
+
+	memDir := filepath.Join(localA, "memories")
+	if err := os.MkdirAll(memDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	linksPath := filepath.Join(memDir, "links.yaml")
+	if err := os.WriteFile(linksPath, []byte("links:\n  - id: m1\n    title: Memory pointer\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	resA, err := gitSync(localA, "auto")
+	if err != nil {
+		t.Fatalf("localA sync auto failed: %v", err)
+	}
+	mapA := resA.(map[string]any)
+	if !mapA["committed"].(bool) || !mapA["pushed"].(bool) {
+		t.Fatalf("expected memories/links.yaml committed and pushed: %+v", mapA)
+	}
+	if !strings.Contains(mapA["summary"].(string), "+1 memory") {
+		t.Fatalf("expected +1 memory in summary, got: %q", mapA["summary"])
+	}
+
+	// Pull into localB and verify memories/links.yaml arrived cleanly.
+	if _, err := gitSync(localB, "pull"); err != nil {
+		t.Fatalf("localB sync pull failed: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(localB, "memories", "links.yaml"))
+	if err != nil || !strings.Contains(string(got), "Memory pointer") {
+		t.Fatalf("expected memories/links.yaml synced to localB, err=%v got=%q", err, string(got))
+	}
+}
+
 func TestGitSyncAutoConflictAbortsCleanly(t *testing.T) {
 	_, localA, localB := setupGitSyncPair(t)
 

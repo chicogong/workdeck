@@ -340,3 +340,65 @@ func TestStatusAndPendingReadableFormats(t *testing.T) {
 		t.Fatalf("unexpected pending md:\n%s", pendMD)
 	}
 }
+
+func TestNoticeReportAndStatusNoticeFields(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	t.Setenv("WORKDECK_FORMAT", "")
+
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	repTable, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "notice", "report",
+			"--key", "ci-lint",
+			"--severity", "warn",
+			"--title", "Lint warning on main",
+			"--body", "2 unused vars",
+			"--format", "table",
+		})
+	})
+	if err != nil {
+		t.Fatalf("notice report --format table failed: %v", err)
+	}
+	for _, want := range []string{"✓", "ci-lint", "warn", "Lint warning on main"} {
+		if !strings.Contains(repTable, want) {
+			t.Fatalf("notice report table missing %q:\n%s", want, repTable)
+		}
+	}
+
+	repMD, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "notice", "report",
+			"--key", "ci-lint",
+			"--severity", "warn",
+			"--title", "Lint warning on main",
+			"--body", "2 unused vars",
+			"--format", "md",
+		})
+	})
+	if err != nil {
+		t.Fatalf("notice report --format md failed: %v", err)
+	}
+	for _, want := range []string{"OK `notice.report`", "key:ci-lint(2)", "warn", "Lint warning on main"} {
+		if !strings.Contains(repMD, want) {
+			t.Fatalf("notice report md missing %q:\n%s", want, repMD)
+		}
+	}
+
+	stTable, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "status", "--format", "table"})
+	})
+	if err != nil {
+		t.Fatalf("status --format table failed: %v", err)
+	}
+	for _, want := range []string{"[未关闭信号]", "ci-lint", "warn", "2", "Lint warning on main"} {
+		if !strings.Contains(stTable, want) {
+			t.Fatalf("status table missing notice detail %q:\n%s", want, stTable)
+		}
+	}
+}
+
