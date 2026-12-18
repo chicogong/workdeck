@@ -176,6 +176,10 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return workerUninstallDaemon(in)
 	case "worker.daemon-status":
 		return workerDaemonStatus(in)
+	case "doctor":
+		return runDoctor(dir, root)
+	case "setup":
+		return runSetup(dir, root, in)
 	case "schedule.tick":
 		res, err := withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 		if err != nil {

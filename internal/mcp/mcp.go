@@ -834,6 +834,14 @@ func mcpTools() []mcpTool {
 				},
 			},
 		},
+		{
+			Name:        "workdeck_doctor",
+			Description: "Run a read-only multi-pillar health check across workspace Git status, locally installed AI CLIs (codex/grok-build/agy/opencode/claude/gemini), agent roster, LaunchAgent daemons, memory links, bundled skills, and notification config.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
 	}
 }
 
@@ -1267,6 +1275,8 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		if _, explicit := rawMap["dry_run"]; !explicit {
 			in.DryRun = true
 		}
+	case "workdeck_doctor":
+		in.Action = "doctor"
 	default:
 		return nil, fmt.Errorf("未知工具 %s", name)
 	}

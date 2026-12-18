@@ -42,8 +42,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 51 {
-		t.Fatalf("unexpected tools/list response (want 51 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 52 {
+		t.Fatalf("unexpected tools/list response (want 52 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
 	}
 
 	var addResp struct {

@@ -179,6 +179,16 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 			return renderWorkerSweepMD(w, v)
 		}
 		return renderWorkerSweepTable(w, v, opts.UseColor)
+	case workspace.DoctorReport:
+		if opts.Format == formatMD {
+			return renderDoctorMD(w, v)
+		}
+		return renderDoctorTable(w, v, opts.UseColor)
+	case workspace.SetupReport:
+		if opts.Format == formatMD {
+			return renderSetupMD(w, v)
+		}
+		return renderSetupTable(w, v, opts.UseColor)
 	case workspace.Catalog:
 		if opts.Format == formatMD {
 			return renderCatalogMD(w, v)
@@ -1644,6 +1654,107 @@ func renderWorkerSweepMD(w io.Writer, res workspace.WorkerSweepResult) error {
 	fmt.Fprintf(w, "# Worker Sweep (%s) · dry_run:%v · global_paused:%v\n", res.Date, res.DryRun, res.GlobalPaused)
 	for _, r := range res.Results {
 		_ = renderWorkerRunMD(w, r)
+	}
+	return nil
+}
+
+func renderDoctorTable(w io.Writer, res workspace.DoctorReport, useColor bool) error {
+	badge := paint("HEALTHY", ansiGreen, useColor)
+	if !res.Healthy {
+		badge = paint(fmt.Sprintf("%d 项待优化", len(res.Warnings)), ansiYellow, useColor)
+	}
+	fmt.Fprintf(w, "WorkDeck Doctor v%s · %s\n", res.Version, badge)
+	fmt.Fprintf(w, "工作区：%s（根目录：%s）\n\n", res.Workspace, res.Root)
+
+	headers := []string{"HARNESS", "STATUS", "BINARY", "ROLE HINT"}
+	rows := make([][]string, 0, len(res.Harnesses))
+	for _, h := range res.Harnesses {
+		st := paint("installed", ansiGreen, useColor)
+		if !h.Installed {
+			st = paint("missing", ansiDim, useColor)
+		}
+		rows = append(rows, []string{h.Harness, st, truncateDisplay(dashIfEmpty(h.Binary), 36), truncateDisplay(h.RoleHint, 38)})
+	}
+	if err := writeTable(w, headers, rows, useColor); err != nil {
+		return err
+	}
+
+	syncedSkills := 0
+	for _, sk := range res.Skills {
+		if sk.Matches {
+			syncedSkills++
+		}
+	}
+	fmt.Fprintf(w, "\n核心子系统：名册 %d 个 Agent · 记忆 %d/%d 健康 (inbox=%d) · Skills %d/%d 同步 · Tick守护=%v · Worker守护=%v\n",
+		res.RosterCount, res.Memory.Summary.HealthyLinks, res.Memory.Summary.TotalLinks, res.Memory.Summary.InboxCount,
+		syncedSkills, len(res.Skills), res.TickDaemon.Loaded, res.WorkerStatus.Daemon.Loaded)
+
+	if len(res.Warnings) > 0 {
+		fmt.Fprintln(w, "\n提醒与建议：")
+		for i, warn := range res.Warnings {
+			fmt.Fprintf(w, "  %d. %s\n", i+1, warn)
+			if i < len(res.Recommendations) {
+				fmt.Fprintf(w, "     -> %s\n", res.Recommendations[i])
+			}
+		}
+	}
+	return nil
+}
+
+func renderDoctorMD(w io.Writer, res workspace.DoctorReport) error {
+	fmt.Fprintf(w, "# WorkDeck Doctor v%s · healthy:%v · installed_cli:%d · roster:%d\n", res.Version, res.Healthy, res.InstalledCount, res.RosterCount)
+	for _, h := range res.Harnesses {
+		st := "missing"
+		if h.Installed {
+			st = "ok"
+		}
+		fmt.Fprintf(w, "- cli `%s`: %s (%s)\n", h.Harness, st, dashIfEmpty(h.Binary))
+	}
+	fmt.Fprintf(w, "- memory: healthy=%v links=%d/%d inbox=%d | tick_daemon=%v | worker_daemon=%v | legacy_osascript=%v\n",
+		res.Memory.Healthy, res.Memory.Summary.HealthyLinks, res.Memory.Summary.TotalLinks, res.Memory.Summary.InboxCount,
+		res.TickDaemon.Loaded, res.WorkerStatus.Daemon.Loaded, res.LegacyMacNotify)
+	for _, warn := range res.Warnings {
+		fmt.Fprintf(w, "- warn: %s\n", warn)
+	}
+	for _, rec := range res.Recommendations {
+		fmt.Fprintf(w, "- next: %s\n", rec)
+	}
+	return nil
+}
+
+func renderSetupTable(w io.Writer, res workspace.SetupReport, useColor bool) error {
+	mode := "预演（未落盘，加 --apply 生效）"
+	if res.Applied {
+		mode = "已应用"
+	}
+	fmt.Fprintf(w, "WorkDeck 双会话一键起步（%s）\n\n", mode)
+	headers := []string{"KIND", "TARGET", "STATUS", "SUMMARY"}
+	rows := make([][]string, 0, len(res.Actions))
+	for _, a := range res.Actions {
+		st := a.Status
+		switch st {
+		case "applied":
+			st = paint(st, ansiGreen, useColor)
+		case "failed":
+			st = paint(st, ansiRed, useColor)
+		case "planned":
+			st = paint(st, ansiYellow, useColor)
+		default:
+			st = paint(st, ansiDim, useColor)
+		}
+		rows = append(rows, []string{a.Kind, a.Target, st, a.Summary})
+	}
+	if err := writeTable(w, headers, rows, useColor); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "\n%s\n", res.StarterPrompt)
+	return nil
+}
+
+func renderSetupMD(w io.Writer, res workspace.SetupReport) error {
+	fmt.Fprintf(w, "# WorkDeck Setup · applied:%v · with_daemons:%v\n", res.Applied, res.WithDaemons)
+	for _, a := range res.Actions {
+		fmt.Fprintf(w, "- [%s] `%s/%s`: %s\n", a.Status, a.Kind, a.Target, a.Summary)
 	}
 	return nil
 }
