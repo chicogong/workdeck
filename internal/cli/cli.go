@@ -65,6 +65,8 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck roster set NAME [--harness agy|codex|claude|opencode|gemini|cursor|custom] [--mode interactive|headless|acp] [--model SLUG] [--effort low|medium|high] [--roles a,b] [--products p1,p2] [--priorities P2,P3] [--read-only|--read-write] [--status active|paused] [--max-daily N] [--timeout N] [--command "cmd {prompt}"] [--body 说明]
   workdeck roster pause|resume|remove NAME
   workdeck roster plan [--agents a,b,c] [--state backlog|ready|all] [--product 产品] [--reassign] [--apply] [--open-ready]
+  workdeck worker status [NAME] | run NAME [--interactive] [--dry-run] [--idle] | sweep [--dry-run] [--idle]
+  workdeck worker pause-all | resume-all | install-daemon [--interval 1800] [--dry-run] | uninstall-daemon | daemon-status
 
 [信号与通知]
   workdeck notice report --key KEY [--status ok|fail] [--severity info|warn|critical] [--title 标题] [--body 详情] [--threshold N] [--source-kind probe] [--product 产品]
@@ -160,6 +162,9 @@ func Run(args []string) error {
 		case "--open-ready":
 			in.AutoReadySet = true
 			in.AutoReady = true
+			continue
+		case "--interactive":
+			in.Interactive = true
 			continue
 		case "--include-archived":
 			in.IncludeArchived = true
@@ -446,6 +451,13 @@ func Run(args []string) error {
 		if in.Action == "roster.set" && in.AgentSessionMode == "" && in.ScheduleMode != "" {
 			in.AgentSessionMode = in.ScheduleMode
 		}
+	case "worker", "workers":
+		if len(pos) > 0 {
+			in.Action = "worker." + pos[0]
+			pos = pos[1:]
+		} else {
+			in.Action = "worker.status"
+		}
 	case "notice", "notices":
 		if len(pos) > 0 {
 			sub := pos[0]
@@ -677,7 +689,7 @@ func isBoolFlag(k string) bool {
 		"--need-decision", "--no-need-decision",
 		"--idle", "--due", "--dry-run", "--with-sync", "--include-archived", "--broken",
 		"--compact", "--pending",
-		"--read-only", "--read-write", "--apply", "--reassign", "--open-ready",
+		"--read-only", "--read-write", "--apply", "--reassign", "--open-ready", "--interactive",
 		"--ready", "--auto-ready", "--no-auto-ready",
 		"--parent", "--open", "--json", "--id-only",
 		"--help", "-h", "--version":

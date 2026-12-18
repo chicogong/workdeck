@@ -42,8 +42,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 44 {
-		t.Fatalf("unexpected tools/list response (want 44 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 50 {
+		t.Fatalf("unexpected tools/list response (want 50 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
 	}
 
 	var addResp struct {
@@ -855,6 +855,21 @@ func TestMCPRosterTools(t *testing.T) {
 	}).(workspace.RosterPlanResult)
 	if !planned.Applied || len(planned.Assignments) != 1 || planned.Assignments[0].Agent != "codex-dev" {
 		t.Fatalf("expected refactor task routed to codex-dev, got %+v", planned)
+	}
+
+	// Verify Super Agent pause/resume + worker status + safe default dry-run sweep via MCP.
+	t.Setenv("WORKDECK_WORKER_STATE_DIR", t.TempDir())
+	mustCallMCP(t, call, "workdeck_roster_resume", map[string]any{"name": "agy-audit"})
+	mustCallMCP(t, call, "workdeck_roster_pause", map[string]any{"name": "agy-audit"})
+	mustCallMCP(t, call, "workdeck_worker_pause_all", map[string]any{})
+	stPaused := mustCallMCP(t, call, "workdeck_worker_status", map[string]any{}).(workspace.WorkerStatusResult)
+	if !stPaused.GlobalPaused || len(stPaused.Agents) != 2 {
+		t.Fatalf("expected global_paused=true and 2 agents, got %+v", stPaused)
+	}
+	mustCallMCP(t, call, "workdeck_worker_resume_all", map[string]any{})
+	sweepDry := mustCallMCP(t, call, "workdeck_worker_sweep", map[string]any{}).(workspace.WorkerSweepResult)
+	if !sweepDry.DryRun {
+		t.Fatalf("expected MCP workdeck_worker_sweep to default to dry_run=true, got %+v", sweepDry)
 	}
 }
 

@@ -164,6 +164,21 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 			return renderRosterPlanMD(w, v)
 		}
 		return renderRosterPlanTable(w, v, opts.UseColor)
+	case workspace.WorkerStatusResult:
+		if opts.Format == formatMD {
+			return renderWorkerStatusMD(w, v)
+		}
+		return renderWorkerStatusTable(w, v, opts.UseColor)
+	case workspace.WorkerRunResult:
+		if opts.Format == formatMD {
+			return renderWorkerRunMD(w, v)
+		}
+		return renderWorkerRunTable(w, v, opts.UseColor)
+	case workspace.WorkerSweepResult:
+		if opts.Format == formatMD {
+			return renderWorkerSweepMD(w, v)
+		}
+		return renderWorkerSweepTable(w, v, opts.UseColor)
 	case workspace.Catalog:
 		if opts.Format == formatMD {
 			return renderCatalogMD(w, v)
@@ -1487,6 +1502,129 @@ func renderRosterPlanMD(w io.Writer, res workspace.RosterPlanResult) error {
 	}
 	for _, u := range res.Unassigned {
 		fmt.Fprintf(w, "- `%s` [%s] -> unassigned: %s (%s)\n", u.TaskID, u.Priority, u.Title, u.Reason)
+	}
+	return nil
+}
+
+func renderWorkerStatusTable(w io.Writer, res workspace.WorkerStatusResult, useColor bool) error {
+	gState := paint("active", ansiGreen, useColor)
+	if res.GlobalPaused {
+		gState = paint("PAUSED(global)", ansiYellow, useColor)
+	}
+	dState := "off"
+	if res.Daemon.Loaded {
+		dState = paint("loaded", ansiGreen, useColor)
+	} else if res.Daemon.Installed {
+		dState = "installed"
+	}
+	fmt.Fprintf(w, "WorkDeck Workers (%s) · global=%s · daemon=%s\n\n", res.Date, gState, dState)
+	if len(res.Agents) == 0 {
+		fmt.Fprintln(w, "暂无已登记 Agent。运行 `workdeck roster set <NAME> --harness ...` 或让主 Agent 帮你配置。")
+		return nil
+	}
+	headers := []string{"AGENT", "HARNESS", "MODE", "STATUS", "MODEL", "RUNS", "QUEUE"}
+	rows := make([][]string, 0, len(res.Agents))
+	for _, a := range res.Agents {
+		st := paint(a.EffectiveStatus, ansiGreen, useColor)
+		if strings.HasPrefix(a.EffectiveStatus, "paused") {
+			st = paint(a.EffectiveStatus, ansiYellow, useColor)
+		}
+		mode := a.SessionMode
+		if a.ReadOnly {
+			mode += "/ro"
+		}
+		runs := fmt.Sprintf("%d/∞", a.RunsToday)
+		if a.MaxDaily > 0 {
+			runs = fmt.Sprintf("%d/%d", a.RunsToday, a.MaxDaily)
+		}
+		q := "0 ready"
+		if a.ReadyCount > 0 {
+			q = fmt.Sprintf("%d ready (%s %s)", a.ReadyCount, a.NextTaskPriority, truncateDisplay(a.NextTaskTitle, 24))
+		}
+		rows = append(rows, []string{
+			a.Name,
+			dashIfEmpty(a.Harness),
+			mode,
+			st,
+			truncateDisplay(dashIfEmpty(a.Model), 22),
+			runs,
+			q,
+		})
+	}
+	return writeTable(w, headers, rows, useColor)
+}
+
+func renderWorkerStatusMD(w io.Writer, res workspace.WorkerStatusResult) error {
+	fmt.Fprintf(w, "# Workers (%s) · global_paused:%v · daemon_loaded:%v\n", res.Date, res.GlobalPaused, res.Daemon.Loaded)
+	for _, a := range res.Agents {
+		runs := fmt.Sprintf("%d/∞", a.RunsToday)
+		if a.MaxDaily > 0 {
+			runs = fmt.Sprintf("%d/%d", a.RunsToday, a.MaxDaily)
+		}
+		next := "-"
+		if a.NextTaskID != "" {
+			next = fmt.Sprintf("%s [%s] %s", a.NextTaskID, a.NextTaskPriority, a.NextTaskTitle)
+		}
+		fmt.Fprintf(w, "- `%s` [%s | %s/%s | runs:%s] ready:%d next:%s\n",
+			a.Name, a.EffectiveStatus, dashIfEmpty(a.Harness), a.SessionMode, runs, a.ReadyCount, next)
+	}
+	return nil
+}
+
+func renderWorkerRunTable(w io.Writer, res workspace.WorkerRunResult, useColor bool) error {
+	st := res.Status
+	switch st {
+	case "completed":
+		st = paint(st, ansiGreen, useColor)
+	case "failed":
+		st = paint(st, ansiRed, useColor)
+	case "paused", "budget_reached", "locked":
+		st = paint(st, ansiYellow, useColor)
+	}
+	fmt.Fprintf(w, "worker %s [%s/%s] -> %s", res.Agent, dashIfEmpty(res.Harness), dashIfEmpty(res.SessionMode), st)
+	if res.TaskID != "" {
+		fmt.Fprintf(w, " · %s [%s] %s", res.TaskID, res.TaskPriority, res.TaskTitle)
+	}
+	if res.Note != "" {
+		fmt.Fprintf(w, " (%s)", res.Note)
+	}
+	fmt.Fprintln(w)
+	return nil
+}
+
+func renderWorkerRunMD(w io.Writer, res workspace.WorkerRunResult) error {
+	fmt.Fprintf(w, "- `%s` [%s/%s] status=`%s` runs=%d/%d", res.Agent, dashIfEmpty(res.Harness), dashIfEmpty(res.SessionMode), res.Status, res.RunsToday, res.MaxDaily)
+	if res.TaskID != "" {
+		fmt.Fprintf(w, " task=`%s`", res.TaskID)
+	}
+	if res.Note != "" {
+		fmt.Fprintf(w, " — %s", res.Note)
+	}
+	fmt.Fprintln(w)
+	return nil
+}
+
+func renderWorkerSweepTable(w io.Writer, res workspace.WorkerSweepResult, useColor bool) error {
+	if res.GlobalPaused && !res.DryRun {
+		fmt.Fprintln(w, paint("已跳过：全局暂停生效（0 Token）。", ansiYellow, useColor))
+		return nil
+	}
+	if len(res.Results) == 0 {
+		fmt.Fprintln(w, "名册中暂无 headless 模式 Agent（0 Token）。")
+		return nil
+	}
+	for _, r := range res.Results {
+		if err := renderWorkerRunTable(w, r, useColor); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderWorkerSweepMD(w io.Writer, res workspace.WorkerSweepResult) error {
+	fmt.Fprintf(w, "# Worker Sweep (%s) · dry_run:%v · global_paused:%v\n", res.Date, res.DryRun, res.GlobalPaused)
+	for _, r := range res.Results {
+		_ = renderWorkerRunMD(w, r)
 	}
 	return nil
 }
