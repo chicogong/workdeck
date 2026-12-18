@@ -25,17 +25,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tagged release
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
       - name: Setup Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
       - name: Setup Node.js 24 (npm >= 11.5.1 for OIDC Trusted Publishing)
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
 
@@ -72,8 +73,14 @@ jobs:
             echo "workdeck@$version is already published on npmjs.org; skipping publish."
           else
             npm publish "$tarball" --access public --provenance --tag "$channel" --registry=https://registry.npmjs.org
-            sleep 5
           fi
-          npm install --prefix "$RUNNER_TEMP/verify" --ignore-scripts --no-audit "workdeck@$version" --registry=https://registry.npmjs.org
+          # Registry mirrors can lag behind a successful publish. Only retry the read.
+          for delay in 0 5 10 20 30 60 60 60 60 65; do
+            sleep "$delay"
+            if npm install --prefix "$RUNNER_TEMP/verify" --ignore-scripts --no-audit "workdeck@$version" --registry=https://registry.npmjs.org --prefer-online --fetch-retries=1; then
+              break
+            fi
+            if [[ "$delay" == 65 ]]; then exit 1; fi
+          done
           test "$("$RUNNER_TEMP/verify/node_modules/.bin/workdeck" --version)" = "$version"
           echo "Published and verified workdeck@$version (tag: $channel) on npmjs.org via OIDC Trusted Publishing." >> "$GITHUB_STEP_SUMMARY"
