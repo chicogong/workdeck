@@ -458,7 +458,7 @@ func collectSyncableAttachments(dir string, git func(args ...string) (string, er
 }
 
 func summarizeStagedChanges(nameStatus string) string {
-	var addedTodo, addedIdea, addedTask, addedSched, addedNotice, addedAtt, updated, removed int
+	var addedTodo, addedIdea, addedTask, addedSched, addedNotice, addedMem, addedAtt, updated, removed int
 	for _, line := range strings.Split(nameStatus, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -483,6 +483,8 @@ func summarizeStagedChanges(nameStatus string) string {
 				addedSched++
 			case strings.HasPrefix(path, "notices/"):
 				addedNotice++
+			case strings.HasPrefix(path, "memories/"):
+				addedMem++
 			case strings.HasPrefix(path, "attachments/"):
 				addedAtt++
 			default:
@@ -510,6 +512,9 @@ func summarizeStagedChanges(nameStatus string) string {
 	if addedNotice > 0 {
 		parts = append(parts, fmt.Sprintf("+%d notice", addedNotice))
 	}
+	if addedMem > 0 {
+		parts = append(parts, fmt.Sprintf("+%d memory", addedMem))
+	}
 	if addedAtt > 0 {
 		parts = append(parts, fmt.Sprintf("+%d attachment", addedAtt))
 	}
@@ -526,7 +531,7 @@ func summarizeStagedChanges(nameStatus string) string {
 }
 
 func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, error) {
-	protocolPaths := []string{"inbox", "todos", "tasks", "schedules", "notices", "catalog", "catalog.json", fm}
+	protocolPaths := []string{"inbox", "todos", "tasks", "schedules", "notices", "memories", "catalog", "catalog.json", fm}
 	var existing []string
 	for _, p := range protocolPaths {
 		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
