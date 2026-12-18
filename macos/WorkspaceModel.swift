@@ -585,6 +585,10 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
   }() {
     didSet { UserDefaults.standard.set(notifyEnabled, forKey: "workdeck.notifyEnabled") }
   }
+  @Published var notifyOnVerify: Bool = UserDefaults.standard.bool(forKey: "workdeck.notifyOnVerify") {
+    didSet { UserDefaults.standard.set(notifyOnVerify, forKey: "workdeck.notifyOnVerify") }
+  }
+  @Published private(set) var notificationAuthStatus = ""
   @Published var captureFocus = 0
   private var snapshot = ""
   private var lastCatalogStamp: String?
@@ -638,7 +642,11 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
     guard let prev = previousStates, notifyEnabled, Bundle.main.bundleIdentifier != nil else {
       return
     }
-    let candidates = detectNotificationCandidates(previousStates: prev, records: records)
+    let candidates = detectNotificationCandidates(
+      previousStates: prev,
+      records: records,
+      notifyOnVerify: notifyOnVerify
+    )
     guard !candidates.isEmpty else { return }
     let center = UNUserNotificationCenter.current()
     let appActive = NSApp?.isActive == true
@@ -655,6 +663,45 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
         trigger: nil
       )
       center.add(req, withCompletionHandler: nil)
+    }
+  }
+  func sendTestNativeNotification() {
+    guard Bundle.main.bundleIdentifier != nil else {
+      notificationAuthStatus = "当前为开发运行态，请从 /Applications/WorkDeck.app 启动后测试原生通知。"
+      return
+    }
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      let center = UNUserNotificationCenter.current()
+      let settings = await center.notificationSettings()
+      switch settings.authorizationStatus {
+      case .denied:
+        self.notificationAuthStatus = "系统已禁用 WorkDeck 通知权限，请在「系统设置 → 通知 → WorkDeck」开启。"
+        return
+      case .notDetermined:
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        if !granted {
+          self.notificationAuthStatus = "未授予通知权限，可在「系统设置 → 通知 → WorkDeck」中开启。"
+          return
+        }
+      default:
+        break
+      }
+      let content = UNMutableNotificationContent()
+      content.title = "WorkDeck 原生通知测试"
+      content.body = "通知由 WorkDeck.app 直接投递，点击即可唤起并定位到对应任务。"
+      content.sound = .default
+      let req = UNNotificationRequest(
+        identifier: "workdeck-test-" + String(Date().timeIntervalSince1970),
+        content: content,
+        trigger: nil
+      )
+      do {
+        try await center.add(req)
+        self.notificationAuthStatus = "已发送原生通知（若未弹出，请检查勿扰模式或系统通知设置）。"
+      } catch {
+        self.notificationAuthStatus = "发送失败：\(error.localizedDescription)"
+      }
     }
   }
   var products: [ProductInfo] {

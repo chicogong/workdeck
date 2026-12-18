@@ -474,3 +474,32 @@ func TestExistingWorkspaceIgnoresRuntimeOnNoticeReportAndSyncInit(t *testing.T) 
 		t.Fatalf("expected syncInit to append .runtime/ to existing .gitignore, got:\n%s", string(updatedIgnore))
 	}
 }
+
+func TestMacOSNotifierDelegatesToRunningNativeAppAndIsolatesTests(t *testing.T) {
+	// 1. Without WORKDECK_NOTIFIERS_CONFIG set, go test must never dispatch to real user config.
+	t.Setenv("WORKDECK_DISABLE_NOTIFIERS", "")
+	t.Setenv("WORKDECK_NOTIFIERS_CONFIG", "")
+	if got := dispatchNotifiers(NotifyEvent{Transition: "opened", Title: "test", Body: "body", Severity: "warn"}, time.Now(), ""); got != nil {
+		t.Fatalf("expected nil deliveries when WORKDECK_NOTIFIERS_CONFIG is unset during go test, got %+v", got)
+	}
+
+	// 2. When WorkDeck.app is running, macos channel delegates to native UNUserNotificationCenter instead of osascript.
+	cfgPath := filepath.Join(t.TempDir(), "notifiers.yaml")
+	if err := os.WriteFile(cfgPath, []byte("channels:\n  - name: mac\n    type: macos\n    enabled: true\n    min_severity: info\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WORKDECK_NOTIFIERS_CONFIG", cfgPath)
+	prev := workDeckDesktopRunning
+	workDeckDesktopRunning = func() bool { return true }
+	defer func() { workDeckDesktopRunning = prev }()
+
+	deliveries := dispatchNotifiers(NotifyEvent{
+		Transition: "opened",
+		Title:      "待验收：任务",
+		Body:       "交付完成",
+		Severity:   "info",
+	}, time.Now(), "")
+	if len(deliveries) != 1 || deliveries[0].Status != "skipped" || deliveries[0].Reason != "delegated_to_native_app" {
+		t.Fatalf("expected macos channel skipped as delegated_to_native_app, got %+v", deliveries)
+	}
+}

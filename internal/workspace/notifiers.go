@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -70,6 +71,13 @@ type NotifyDelivery struct {
 }
 
 var notifierHTTPClient = &http.Client{Timeout: 6 * time.Second}
+
+var workDeckDesktopRunning = func() bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	return exec.Command("pgrep", "-x", "WorkDeck").Run() == nil
+}
 
 func notifierConfigPath() string {
 	if env := strings.TrimSpace(os.Getenv("WORKDECK_NOTIFIERS_CONFIG")); env != "" {
@@ -228,6 +236,11 @@ func dispatchNotifiers(ev NotifyEvent, ref time.Time, onlyChannel string) []Noti
 	if strings.TrimSpace(os.Getenv("WORKDECK_DISABLE_NOTIFIERS")) == "1" {
 		return nil
 	}
+	// Never read the developer's real ~/.config/workdeck/notifiers.yaml during `go test`
+	// unless a test explicitly points WORKDECK_NOTIFIERS_CONFIG to a fixture.
+	if testing.Testing() && strings.TrimSpace(os.Getenv("WORKDECK_NOTIFIERS_CONFIG")) == "" {
+		return nil
+	}
 	cfg, _, exists, err := loadNotifierConfig()
 	if err != nil || !exists || len(cfg.Channels) == 0 {
 		return nil
@@ -270,6 +283,18 @@ func dispatchNotifiers(ev NotifyEvent, ref time.Time, onlyChannel string) []Noti
 		case "webhook":
 			sendErr = sendWebhook(ch, ev)
 		case "macos":
+			// When WorkDeck.app is running, delegate desktop notifications to its native
+			// UNUserNotificationCenter (WorkDeck app icon + click-to-reveal) instead of
+			// spawning Script Editor's `osascript` banners.
+			if ev.Transition != "test" && workDeckDesktopRunning() {
+				results = append(results, NotifyDelivery{
+					Channel: ch.Name,
+					Type:    chType,
+					Status:  "skipped",
+					Reason:  "delegated_to_native_app",
+				})
+				continue
+			}
 			sendErr = sendMacOSNotification(ev)
 		default:
 			sendErr = fmt.Errorf("不支持的通知通道类型: %s", ch.Type)
@@ -458,7 +483,7 @@ func sendMacOSNotification(ev NotifyEvent) error {
 		return errors.New("macos 通知仅支持 macOS 系统")
 	}
 	script := `on run argv
-display notification (item 2 of argv) with title (item 1 of argv)
+display notification (item 2 of argv) with title (item 1 of argv) subtitle "WorkDeck"
 end run`
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()

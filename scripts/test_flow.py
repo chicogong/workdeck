@@ -22,8 +22,11 @@ class Flow(unittest.TestCase):
         self.cli("init")
 
     def cli(self, *args, ok=True, dest=None):
+        env = dict(os.environ)
+        env["WORKDECK_DISABLE_NOTIFIERS"] = "1"
+        env["WORKDECK_NOTIFIERS_CONFIG"] = str(self.base / "notifiers.yaml")
         p = subprocess.run(
-            [CLI, "--dir", dest or self.data, *args], text=True, capture_output=True
+            [CLI, "--dir", dest or self.data, *args], text=True, capture_output=True, env=env
         )
         if not ok:
             self.assertNotEqual(p.returncode, 0, args)
