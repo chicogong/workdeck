@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -22,6 +23,16 @@ func TestDoctorAndSetupIdempotentBootstrap(t *testing.T) {
 	doc := docAny.(DoctorReport)
 	if doc.Workspace != dir || len(doc.Harnesses) < 6 {
 		t.Fatalf("unexpected doctor report: %+v", doc)
+	}
+	var geminiProbe *HarnessProbe
+	for i := range doc.Harnesses {
+		if doc.Harnesses[i].Harness == "gemini" {
+			geminiProbe = &doc.Harnesses[i]
+			break
+		}
+	}
+	if geminiProbe == nil || !geminiProbe.Optional || !strings.Contains(geminiProbe.RoleHint, "agy") {
+		t.Fatalf("expected gemini probe to be marked optional with agy guidance, got %+v", geminiProbe)
 	}
 
 	// 2. Setup dry-run does not mutate roster or install skills.

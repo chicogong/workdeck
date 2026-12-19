@@ -16,6 +16,7 @@ type HarnessProbe struct {
 	Harness   string `json:"harness"`
 	Binary    string `json:"binary,omitempty"`
 	Installed bool   `json:"installed"`
+	Optional  bool   `json:"optional,omitempty"`
 	RoleHint  string `json:"role_hint"`
 }
 
@@ -60,10 +61,11 @@ type SetupReport struct {
 func probeLocalHarnesses() []HarnessProbe {
 	home := userHomeOrEmpty()
 	type spec struct {
-		harness  string
-		bins     []string
+		harness   string
+		bins      []string
 		fallbacks []string
-		hint     string
+		optional  bool
+		hint      string
 	}
 	specs := []spec{
 		{
@@ -96,9 +98,10 @@ func probeLocalHarnesses() []HarnessProbe {
 			hint:    "架构评审与代码开发（推荐自有 API Key / 兼容端点）",
 		},
 		{
-			harness: "gemini",
-			bins:    []string{"gemini"},
-			hint:    "长上下文文档整理与调研",
+			harness:  "gemini",
+			bins:     []string{"gemini"},
+			optional: true,
+			hint:     "可选兼容（推荐 agy 或 API Key）",
 		},
 	}
 
@@ -125,6 +128,7 @@ func probeLocalHarnesses() []HarnessProbe {
 			Harness:   sp.harness,
 			Binary:    found,
 			Installed: found != "",
+			Optional:  sp.optional,
 			RoleHint:  sp.hint,
 		})
 	}
@@ -167,7 +171,7 @@ func runDoctor(dir, root string) (DoctorReport, error) {
 	warnings := []string{}
 	recs := []string{}
 	if installed == 0 {
-		warnings = append(warnings, "本机未检测到常见 AI CLI（codex / agent / agy / opencode / claude / gemini）")
+		warnings = append(warnings, "本机未检测到常见 AI CLI（codex / agent / agy / opencode / claude）")
 		recs = append(recs, "安装至少 1 个本地 AI CLI，或使用 `workdeck roster set <name> --harness custom --command ...` 接入自定义工具")
 	}
 	if len(workerSt.Agents) == 0 {
@@ -299,7 +303,7 @@ func runSetup(dir, root string, in Input) (SetupReport, error) {
 			AgentMaxDaily:    3,
 			AgentMaxDailySet: true,
 			Status:           "active",
-			Proposal:         Proposal{Body: "长上下文文档整理与调研"},
+			Proposal:         Proposal{Body: "可选兼容：长上下文文档整理与调研（推荐 agy 或 API Key）"},
 		},
 	}
 

@@ -168,7 +168,7 @@ catalog-index.json
 2. **完整覆盖两类 PR 评论并处理行号漂移**：RFC 评审意见既包含行内评论（PR Review Comments），也包含 PR 主评论区（Issue Comments）的整体结论；阅读器需同时拉取两类评论，并对文档修改后变为 `outdated` 的行内批注显式标注状态，避免遗漏上下文。
 3. **Actions 写入防刷与防命令注入**：`issue-to-workdeck.yml` 必须校验 `github.event.issue.author_association` 仅允许 `OWNER` / `COLLABORATOR` 触发；解析 Issue 标题与正文时严禁直接拼接进 Shell 命令，必须通过环境变量或 `--file` 传给 `workdeck` CLI，且在 push 前自跑一次 `workdeck brief` 校验。
 4. **不同版本与同步时机**。新增字段需保持旧版可读。WorkDeck 1.2 启动和定时刷新时读取本地记录，跨设备接手前请显式拉取。
-5. **公开模板仓脱敏与 CI 二进制获取**：公开的 `workdeck-workspace-template` 严禁包含任何个人路径（如私有的 `catalog.json`）；`validate.yml` 与 `issue-to-workdeck.yml` 应通过全局安装 `workdeck@dev`（正式版发布后切 `latest`）或固定版本 Release 二进制运行校验，避免每次 CI 重新编译 Go。
+5. **公开模板仓脱敏与 CI 二进制获取**：公开的 `workdeck-workspace-template` 严禁包含任何个人路径（如私有的 `catalog.json`）；`validate.yml` 与 `issue-to-workdeck.yml` 应通过全局安装 `workdeck@latest` 或固定版本 Release 二进制运行校验，避免每次 CI 重新编译 Go。
 
 ## 9. 架构评审决议（2026-12-08，远程记录与同步行为于 2026-12-15 核对）
 

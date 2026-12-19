@@ -152,7 +152,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  WORKDECK_NPM_SPEC: workdeck@dev
+  WORKDECK_NPM_SPEC: workdeck@latest
 
 jobs:
   validate:
