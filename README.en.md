@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/chicogong/workdeck/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/chicogong/workdeck/actions/workflows/check.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-146554)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.3.0-146554)](https://github.com/chicogong/workdeck/releases/tag/v1.3.0)
+[![Release](https://img.shields.io/badge/release-v1.4.0-146554)](https://github.com/chicogong/workdeck/releases/tag/v1.4.0)
 [![Mac app](https://img.shields.io/badge/Mac_app-Apple_Silicon-333333)](https://github.com/chicogong/workdeck/releases)
 [![CLI](https://img.shields.io/badge/CLI-macOS_%7C_Linux-29495a)](packaging/npm/README.md)
 
@@ -44,9 +44,11 @@ People decide what is worth doing and whether the result works. The Mac coordina
 
 ![WorkDeck built-in user guide with one-click AI setup copy and demo data controls](docs/images/guide-v1.png)
 
-## Get v1.3.0
+## Get v1.4.0
 
-- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download v1.3.0](https://github.com/chicogong/workdeck/releases/tag/v1.3.0)
+[Codex workers](docs/codex-worker.md) can pick up assigned tasks by product and priority. Coding runs use isolated Git worktrees in locally authorized repositories and submit evidence for independent review.
+
+- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download v1.4.0](https://github.com/chicogong/workdeck/releases/tag/v1.4.0)
 - **CLI.** Run `npm install -g workdeck@latest` to install the stable release from the public npm registry, then check `workdeck --version`. The package includes native executables for macOS and Linux on arm64 and x86_64. For offline installation, use the `.tgz` from the same release. [Public npm package](https://www.npmjs.com/package/workdeck) · [Package guide](packaging/npm/README.md)
 
 Try the CLI with fictional data in a temporary directory:

@@ -14,6 +14,8 @@
 
 ## 使用与工作流文档（`docs/`）
 
+- [Codex 后台接单与验收](./codex-worker.md)说明定时扫描、授权范围、冷却恢复和漏报处理。
+
 - [用 AI 远程记待办](./remote-and-agents-guide.md)按电脑、iPhone、iPad、Android 与云环境列出各工具的连接步骤，说明本机刷新和跨机同步的区别。
 - [`agent-workflow.md`](./agent-workflow.md)：主 Agent 与执行 Agent 的标准协作与验收协议。
 - [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（远程 AI 记入、自动领取、大盘盯盘与闭环验收）。

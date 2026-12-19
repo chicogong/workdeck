@@ -43,6 +43,8 @@ type Pack struct {
 	Tasks []Proposal `json:"tasks"`
 }
 type Input struct {
+	workerProfile *RosterAgentView // Only set by the local worker, never by wire input.
+
 	Since               string   `json:"since,omitempty"`
 	Before              string   `json:"before,omitempty"`
 	Shape               string   `json:"shape"`
@@ -895,6 +897,9 @@ func (s *Store) run(in Input) (any, error) {
 			}
 			if r.Owner != "" && !strings.EqualFold(r.Owner, in.Actor) {
 				return nil, fmt.Errorf("该待办已由 %s 领取，请先释放或协调交接", r.Owner)
+			}
+			if !s.depsSatisfied(r) {
+				return nil, errors.New("前置依赖尚未全部完成")
 			}
 			if in.SessionRef != "" {
 				ref, err := cleanSessionRef(in.SessionRef)
@@ -1776,7 +1781,7 @@ func (s *Store) queue(in Input) []Record {
 	ref := refTimeOrNow(in.Now)
 	out := []Record{}
 	for _, r := range s.Records {
-		if r.State == "ready" && eligible(r, in.Actor) && s.depsSatisfied(r) && !isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
+		if r.State == "ready" && eligible(r, in.Actor) && workerAllows(in.workerProfile, r) && s.depsSatisfied(r) && !isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
 			(in.Product == "" || strings.EqualFold(r.Product, in.Product)) && (in.State == "" || in.State == r.State) {
 			out = append(out, r)
 		}
@@ -1798,7 +1803,7 @@ func (s *Store) deferredQueue(in Input) []Record {
 	ref := refTimeOrNow(in.Now)
 	out := []Record{}
 	for _, r := range s.Records {
-		if r.State == "ready" && eligible(r, in.Actor) && s.depsSatisfied(r) && isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
+		if r.State == "ready" && eligible(r, in.Actor) && workerAllows(in.workerProfile, r) && s.depsSatisfied(r) && isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
 			(in.Product == "" || strings.EqualFold(r.Product, in.Product)) {
 			out = append(out, r)
 		}

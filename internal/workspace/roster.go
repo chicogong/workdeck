@@ -218,14 +218,14 @@ func (s *Store) agentLoads() (active map[string]int, ready map[string]int) {
 	return active, ready
 }
 
-func (s *Store) rosterViewFromRecord(r Record, active, ready map[string]int) RosterAgentView {
+func (s *Store) rosterViewFromRecord(r Record, active, ready map[string]int, ref time.Time) RosterAgentView {
 	key := strings.ToLower(strings.TrimSpace(r.Title))
 	desc := strings.TrimSpace(r.Body)
 	if desc == r.Title {
 		desc = ""
 	}
 	resumeAt := r.AgentResumeAt
-	effStatus := effectiveAgentStatus(r)
+	effStatus := effectiveAgentStatusAt(r, ref)
 	if effStatus == "active" {
 		resumeAt = ""
 	}
@@ -269,7 +269,7 @@ func (s *Store) rosterList(in Input) RosterListResult {
 		if r.State != "agent" {
 			continue
 		}
-		v := s.rosterViewFromRecord(r, active, ready)
+		v := s.rosterViewFromRecord(r, active, ready, refTimeOrNow(in.Now))
 		if statusFilter != "" && v.Status != statusFilter {
 			continue
 		}
@@ -389,6 +389,7 @@ func (s *Store) rosterSet(in Input) (RosterAgentView, error) {
 			return RosterAgentView{}, fmt.Errorf("状态须为 active 或 paused：%q", statusArg)
 		}
 		r.AgentStatus = statusArg
+		r.AgentResumeAt = ""
 	}
 
 	// Safe defaults on initial roster configuration.
@@ -417,7 +418,7 @@ func (s *Store) rosterSet(in Input) (RosterAgentView, error) {
 		return RosterAgentView{}, err
 	}
 	active, ready := s.agentLoads()
-	return s.rosterViewFromRecord(r, active, ready), nil
+	return s.rosterViewFromRecord(r, active, ready, refTimeOrNow(in.Now)), nil
 }
 
 func (s *Store) rosterSetStatus(in Input, status string) (RosterAgentView, error) {
@@ -454,7 +455,7 @@ func (s *Store) rosterSetStatus(in Input, status string) (RosterAgentView, error
 		return RosterAgentView{}, err
 	}
 	active, ready := s.agentLoads()
-	return s.rosterViewFromRecord(r, active, ready), nil
+	return s.rosterViewFromRecord(r, active, ready, refTimeOrNow(in.Now)), nil
 }
 
 func firstNonEmptyStr(vals ...string) string {
@@ -567,7 +568,7 @@ func (s *Store) rosterPlan(in Input) (RosterPlanResult, error) {
 	if len(requested) > 0 {
 		for _, name := range requested {
 			if rec, ok := s.findAgentRecord(name); ok {
-				candidates = append(candidates, s.rosterViewFromRecord(rec, active, ready))
+				candidates = append(candidates, s.rosterViewFromRecord(rec, active, ready, refTimeOrNow(in.Now)))
 			} else {
 				// Allow ad-hoc agent names on the fly without prior registration.
 				harness := ""
