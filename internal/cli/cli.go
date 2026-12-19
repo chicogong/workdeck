@@ -31,13 +31,13 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck idea add --body 原话 [--kind suggestion] [--source-url 链接] [--reporter 提出人] (兼容: inbox add)
   workdeck suggestion add --body 建议 [--reporter 提出人] [--source-url 链接] [--product 产品]
   workdeck suggestion adopt IDEA [--target todo|task] | suggestion decline IDEA --note 原因
-  workdeck idea update IDEA --body 正文 [--title 标题] [--priority P1] [--product 产品]
-  workdeck idea append IDEA --body 追加内容      (往已有灵感正文末尾追加)
+  workdeck idea update IDEA --body 正文 [--title 标题] [--priority P1] [--product 产品] [--actor 来源]
+  workdeck idea append IDEA --body 追加内容 [--note 说明] [--actor 来源] (往已有灵感正文末尾追加)
   workdeck idea todo IDEA | idea prompt IDEA | idea preview|apply IDEA --file pack.json
   workdeck todo add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--depends-on ID] [--doc 文档路径] [--actor 来源]
-  workdeck todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--note 说明]
-  workdeck todo append TODO --body 追加内容
-  workdeck todo set TODO --state completed|todo|canceled [--note 说明] | todo move TODO [--before TODO]
+  workdeck todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--note 说明] [--actor 来源]
+  workdeck todo append TODO --body 追加内容 [--note 说明] [--actor 来源]
+  workdeck todo set TODO --state completed|todo|canceled [--note 说明] [--actor 来源] | todo move TODO [--before TODO]
   workdeck todo archive [--older-than 30d] [--quarter YYYY-QN] [--dry-run]
   workdeck todo claim TODO --actor NAME [--note 说明] | todo release TODO [--actor NAME]
   workdeck task add --title 标题 --body 要求 --criterion 验收项 [--ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
