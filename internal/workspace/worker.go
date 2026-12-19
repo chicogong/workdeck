@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -337,7 +338,7 @@ func workerStatus(dir string, in Input) (WorkerStatusResult, error) {
 	}
 
 	out, err := readOnlyStore(dir, func(s *Store) (any, error) {
-		roster := s.rosterList(Input{})
+		roster := s.rosterList(Input{Now: in.Now})
 		items := make([]WorkerAgentStatus, 0, len(roster.Agents))
 		for _, a := range roster.Agents {
 			if filterName != "" && !strings.EqualFold(a.Name, filterName) {
@@ -351,8 +352,8 @@ func workerStatus(dir string, in Input) (WorkerStatusResult, error) {
 			} else if a.Status == "paused" {
 				eff = "paused(roster)"
 			}
-			q := s.queue(Input{Actor: a.Name, Idle: in.Idle, Now: in.Now})
-			dq := s.deferredQueue(Input{Actor: a.Name, Idle: in.Idle, Now: in.Now})
+			q := s.queue(Input{Actor: a.Name, Idle: in.Idle, Now: in.Now, workerProfile: &a})
+			dq := s.deferredQueue(Input{Actor: a.Name, Idle: in.Idle, Now: in.Now, workerProfile: &a})
 			row := WorkerAgentStatus{
 				Name:            a.Name,
 				Harness:         a.Harness,
@@ -421,7 +422,7 @@ func buildWorkerPrompt(actor, dataDir, root string, readOnly bool, task Record, 
 	}
 	b.WriteString("\n## Mandatory Engineering & Compliance Rules\n")
 	if readOnly {
-		b.WriteString("1. STRICT READ-ONLY PROFILE: Do NOT modify, create, or delete any repository files. Perform read-only inspection/audit only.\n")
+		b.WriteString("1. Keep product repositories read-only. You may run tests using temporary caches and MUST update only your claimed task via WorkDeck CLI. Never accept your own delivery.\n")
 	} else {
 		fmt.Fprintf(&b, "1. Follow `%s/AGENTS.md`. Always work in a clean isolated `git worktree` under `/tmp/<repo>-<slug>` branched from latest `origin/main` (NEVER edit dirty main checkouts; NEVER force-push main).\n", root)
 	}
@@ -464,7 +465,7 @@ func resolveHarnessCommand(agent RosterAgentView, interactive bool, root, dataDi
 			args = append(args, prompt)
 			return bin, args, false, nil
 		}
-		args = append(args, "exec", "-C", root)
+		args = append(args, "exec", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "--add-dir", dataDir, "-C", root)
 		if agent.Model != "" {
 			args = append(args, "-m", agent.Model)
 		}
@@ -601,12 +602,7 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 			if isAgentCooldownExpired(rec, ref) {
 				needsAutoResume = true
 			}
-			v := s.rosterViewFromRecord(rec, active, ready)
-			v.Status = effectiveAgentStatusAt(rec, ref)
-			if v.Status == "active" {
-				v.ResumeAt = ""
-			}
-			return v, nil
+			return s.rosterViewFromRecord(rec, active, ready, ref), nil
 		}
 		lower := strings.ToLower(target)
 		h := ""
@@ -626,15 +622,18 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 		return WorkerRunResult{}, err
 	}
 	if needsAutoResume && !in.DryRun {
-		_, _ = withStore(dir, func(s *Store) (any, error) {
+		_, resumeErr := withStore(dir, func(s *Store) (any, error) {
 			if rec, ok := s.findAgentRecord(target); ok && isAgentCooldownExpired(rec, ref) {
 				rec.AgentStatus = "active"
 				rec.AgentResumeAt = ""
 				rec.log("scheduler", "roster.auto-resume", "冷却窗口到期自动恢复")
 				return rec, s.save(rec)
 			}
-			return nil, nil
+			return nil, errors.New("执行者冷却状态已变化，等待下一轮")
 		})
+		if resumeErr != nil {
+			return WorkerRunResult{Status: "failed", Agent: target}, resumeErr
+		}
 	}
 	agent := profAny.(RosterAgentView)
 	if in.AgentModelSet || strings.TrimSpace(in.AgentModel) != "" {
@@ -677,7 +676,7 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 
 	if in.DryRun {
 		qAny, err := readOnlyStore(dir, func(s *Store) (any, error) {
-			return s.queue(Input{Actor: agent.Name, Idle: in.Idle}), nil
+			return s.queue(Input{Actor: agent.Name, Idle: in.Idle, Now: in.Now, workerProfile: &agent}), nil
 		})
 		if err != nil {
 			return res, err
@@ -691,7 +690,14 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 		res.TaskID = q[0].ID
 		res.TaskTitle = q[0].Title
 		res.TaskPriority = q[0].Priority
-		bin, args, _, cerr := resolveHarnessCommand(agent, agent.SessionMode == "interactive", root, dir, q[0].ID, "<prompt>", agent.TimeoutSec)
+		previewRoot := root
+		if agent.Harness == "codex" && agent.SessionMode == "headless" {
+			previewRoot = "<temporary-scratch>"
+			if !agent.ReadOnly {
+				previewRoot = "<isolated-git-worktree>"
+			}
+		}
+		bin, args, _, cerr := resolveHarnessCommand(agent, agent.SessionMode == "interactive", previewRoot, dir, q[0].ID, "<prompt>", agent.TimeoutSec)
 		if cerr == nil {
 			res.CommandPreview = append([]string{bin}, args...)
 		}
@@ -738,7 +744,7 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 
 	// Gate 4: Atomic pure-Go `workdeck poll` (~15ms, 0 tokens when idle/busy).
 	pollAny, err := withStore(dir, func(s *Store) (any, error) {
-		return s.run(Input{Action: "poll", Actor: agent.Name, Idle: in.Idle, Now: in.Now})
+		return s.run(Input{Action: "poll", workerProfile: &agent, Actor: agent.Name, Idle: in.Idle, Now: in.Now})
 	})
 	if err != nil {
 		return res, err
@@ -771,6 +777,28 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 		workRoot = filepath.Dir(dir)
 	}
 	prompt := buildWorkerPrompt(agent.Name, dir, workRoot, agent.ReadOnly, task, polled.Upstream)
+	if agent.Harness == "codex" && agent.SessionMode == "headless" {
+		// Never grant workspace-write to the whole catalog. Use disposable scratch
+		// for Go caches and use explicit absolute paths to inspect the product.
+		scratch, err := os.MkdirTemp("", "workdeck-codex-")
+		if err != nil {
+			res.Status = "failed"
+			return res, err
+		}
+		defer os.RemoveAll(scratch)
+		prompt += fmt.Sprintf("\nCatalog root: %s. Use absolute paths. Scratch: %s. For Go tests set GOCACHE=%s/go-cache TMPDIR=%s. Use the installed workdeck CLI for check and report.\n", workRoot, scratch, scratch, scratch)
+		workRoot = scratch
+		if !agent.ReadOnly {
+			tree, prepErr := prepareCodexCoding(dir, task, agent.Name)
+			if prepErr != nil {
+				res.Status = "failed"
+				res.Note = "未启动编码，请检查本机仓库配置和任务记录"
+				return res, fmt.Errorf("%s: %w", res.Note, prepErr)
+			}
+			workRoot = tree
+			prompt += fmt.Sprintf("The scheduler already fetched origin/main and created your isolated git worktree at %s. Edit only this worktree. Do not create another worktree, stage, commit, push, merge, publish, install, or self-accept. Leave all changes here. Include path, branch, base SHA, changed files and test results in report.\n", tree)
+		}
+	}
 	interactive := agent.SessionMode == "interactive"
 	bin, args, useStdin, err := resolveHarnessCommand(agent, interactive, workRoot, dir, task.ID, prompt, agent.TimeoutSec)
 	if err != nil {
@@ -792,9 +820,7 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 			res.Note = fmt.Sprintf("交互式会话退出码 %d", res.ExitCode)
 			return res, runErr
 		}
-		res.Status = "completed"
-		res.Note = "交互式原生 CLI 会话已结束"
-		return res, nil
+		return verifyWorkerDelivery(dir, task, res)
 	}
 
 	logDir := filepath.Join(os.TempDir(), "workdeck-workers")
@@ -828,9 +854,7 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 		})
 		return res, nil
 	}
-	res.Status = "completed"
-	res.Note = fmt.Sprintf("已完成，日志：%s", logPath)
-	return res, nil
+	return verifyWorkerDelivery(dir, task, res)
 }
 
 func exitCodeFromErr(err error) int {
@@ -855,7 +879,7 @@ func workerSweep(dir, root string, in Input) (WorkerSweepResult, error) {
 	}
 
 	rosterAny, err := readOnlyStore(dir, func(s *Store) (any, error) {
-		return s.rosterList(Input{}), nil
+		return s.rosterList(Input{Now: in.Now}), nil
 	})
 	if err != nil {
 		return out, err
@@ -876,4 +900,43 @@ func workerSweep(dir, root string, in Input) (WorkerSweepResult, error) {
 		out.Results = append(out.Results, r)
 	}
 	return out, nil
+}
+
+// Only explicitly assigned, approved work may enter unattended Codex runs.
+// Filter inside the same store lock used for claiming, not just in dry-run.
+func workerAllows(a *RosterAgentView, r Record) bool {
+	if a == nil || a.Harness != "codex" || a.SessionMode != "headless" {
+		return true
+	}
+	return r.Assignee == a.Name && (!r.NeedsPlan || r.Approved) &&
+		(len(a.Products) == 0 || slices.ContainsFunc(a.Products, func(p string) bool { return strings.EqualFold(p, r.Product) })) &&
+		(len(a.Priorities) == 0 || slices.Contains(a.Priorities, r.Priority))
+}
+
+func verifyWorkerDelivery(dir string, claimed Record, res WorkerRunResult) (WorkerRunResult, error) {
+	res.Status = "missing_report"
+	_, err := readOnlyStore(dir, func(s *Store) (any, error) {
+		r, ok := s.Records[claimed.ID]
+		if !ok {
+			return nil, fmt.Errorf("找不到已领取任务 %s", claimed.ID)
+		}
+		switch {
+		case (r.State == "verify" || r.State == "done") && r.SupersededBy == "" &&
+			r.ReportBy == res.Agent && r.DeliveryRevision > claimed.Revision &&
+			r.Report != "" && r.Evidence != "" && r.Steps != "":
+			res.Status = "completed"
+			res.Note = "已核实本轮交付，任务状态 " + r.State
+		case r.State == "blocked" || r.State == "review":
+			res.Status = r.State
+			res.Note = "等待处理，任务状态 " + r.State
+		default:
+			res.Note = "进程已退出，未核实本轮交付，请检查任务 " + r.ID + "（" + r.State + "）"
+		}
+		return nil, nil
+	})
+	if err != nil {
+		res.Status = "failed"
+		res.Note = err.Error()
+	}
+	return res, err
 }

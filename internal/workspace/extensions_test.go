@@ -175,3 +175,37 @@ func TestTodoClaimReleaseAndOrchestratorHandoff(t *testing.T) {
 		t.Fatalf("unexpected t3code prompt: %q", t3.Prompt)
 	}
 }
+
+func TestTodoClaimRequiresCompletedDependency(t *testing.T) {
+	dir := t.TempDir()
+	if err := InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	a := DispatchOrFatal(t, dir, dir, Input{Action: "todo.add", Actor: "human", Proposal: Proposal{Title: "A", Body: "upstream"}}).(Record)
+	b := DispatchOrFatal(t, dir, dir, Input{Action: "todo.add", Actor: "human", Proposal: Proposal{
+		Title: "B", Body: "downstream", DependsOn: []string{a.ID},
+	}}).(Record)
+	readTodo := func() string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, filename(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	claim := Input{Action: "todo.claim", ID: b.ID, Actor: "codex"}
+	before := readTodo()
+	if _, err := Dispatch(dir, dir, claim); err == nil {
+		t.Error("claim succeeded with incomplete dependency")
+	}
+	if readTodo() != before {
+		t.Error("blocked claim modified the todo file")
+	}
+
+	DispatchOrFatal(t, dir, dir, Input{Action: "todo.set", ID: a.ID, State: "completed", Actor: "human"})
+	DispatchOrFatal(t, dir, dir, claim)
+	got := DispatchOrFatal(t, dir, dir, Input{Action: "show", ID: b.ID}).(Record)
+	if got.Owner != claim.Actor {
+		t.Fatalf("owner after claim = %q, want %q", got.Owner, claim.Actor)
+	}
+}

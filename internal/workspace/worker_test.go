@@ -75,7 +75,7 @@ func TestWorkerQuotaGatesCustomHarnessAndDaemonPlist(t *testing.T) {
 
 	// 4. Sweep executes ONLY headless lite-bot (skips interactive coder-tui) and writes log.
 	sweepRes := DispatchOrFatal(t, dir, dir, Input{Action: "worker.sweep"}).(WorkerSweepResult)
-	if len(sweepRes.Results) != 1 || sweepRes.Results[0].Agent != "lite-bot" || sweepRes.Results[0].Status != "completed" {
+	if len(sweepRes.Results) != 1 || sweepRes.Results[0].Agent != "lite-bot" || sweepRes.Results[0].Status != "missing_report" {
 		t.Fatalf("unexpected sweep result: %+v", sweepRes)
 	}
 	logRaw, err := os.ReadFile(sweepRes.Results[0].LogPath)
@@ -195,7 +195,7 @@ func TestDeferredStartAndAgentCooldownAutoResume(t *testing.T) {
 
 	// 3. At +5h01m, BOTH cooldown auto-resumes AND deferred start_after unlocks -> task executes!
 	after5h := DispatchOrFatal(t, dir, dir, Input{Action: "worker.run", ID: "win-bot", Now: t5h}).(WorkerRunResult)
-	if after5h.Status != "completed" || after5h.TaskID != task.ID || after5h.RunsToday != 1 {
+	if after5h.Status != "missing_report" || after5h.TaskID != task.ID || after5h.RunsToday != 1 {
 		t.Fatalf("expected auto-resume & deferred task execution at +5h01m, got %+v", after5h)
 	}
 	// Verify agent_resume_at was cleared on disk after auto-resume.
@@ -203,4 +203,56 @@ func TestDeferredStartAndAgentCooldownAutoResume(t *testing.T) {
 	if listAfter.Agents[0].Status != "active" || listAfter.Agents[0].ResumeAt != "" {
 		t.Fatalf("expected agent persisted as active with cleared resume_at, got %+v", listAfter.Agents[0])
 	}
+}
+
+func TestCodexWorkerScope(t *testing.T) {
+	a := RosterAgentView{Name: "qa", Harness: "codex", SessionMode: "headless", Products: []string{"workdeck"}, Priorities: []string{"P2", "P3"}}
+	r := Record{ID: "ok", State: "ready", Assignee: "qa", Product: "workdeck", Priority: "P2"}
+	s := Store{Records: map[string]Record{"ok": r}}
+	for id, change := range map[string]func(*Record){
+		"unassigned": func(r *Record) { r.Assignee = "" },
+		"other":      func(r *Record) { r.Assignee = "another" },
+		"product":    func(r *Record) { r.Product = "another" },
+		"priority":   func(r *Record) { r.Priority = "P1" },
+		"review":     func(r *Record) { r.NeedsPlan = true },
+	} {
+		x := r
+		x.ID = id
+		change(&x)
+		s.Records[id] = x
+	}
+	q := s.queue(Input{Actor: a.Name, workerProfile: &a})
+	if len(q) != 1 || q[0].ID != "ok" {
+		t.Fatalf("unexpected queue %v", q)
+	}
+	_, args, stdin, err := resolveHarnessCommand(a, false, "/scratch", "/data", "task", "prompt", 300)
+	if err != nil || !stdin || !strings.Contains(strings.Join(args, " "), "-s workspace-write --add-dir /data -C /scratch") {
+		t.Fatal(args, err)
+	}
+}
+
+func TestWorkerDeliveryRequiresFreshReport(t *testing.T) {
+	dir := t.TempDir()
+	if err := initDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	task := DispatchOrFatal(t, dir, dir, Input{Action: "add", Actor: "human", Proposal: Proposal{Title: "delivery", Body: "verify", Criteria: []string{"checked"}, Priority: "P2"}}).(Record)
+	run := func(in Input) Record { in.ID = task.ID; return DispatchOrFatal(t, dir, dir, in).(Record) }
+	run(Input{Action: "ready", Actor: "human"})
+	claim := run(Input{Action: "claim", Actor: "qa"})
+	verify := func(r Record, actor, want string) {
+		t.Helper()
+		got, err := verifyWorkerDelivery(dir, r, WorkerRunResult{Agent: actor})
+		if err != nil || got.Status != want {
+			t.Fatalf("want %s got %+v err %v", want, got, err)
+		}
+	}
+	verify(claim, "qa", "missing_report")
+	run(Input{Action: "check", Actor: "qa", Index: 1})
+	report := run(Input{Action: "report", Actor: "qa", Note: "tested", Evidence: "PASS", Steps: "run tests"})
+	verify(claim, "qa", "completed")
+	verify(claim, "other", "missing_report")
+	verify(report, "qa", "missing_report")
+	run(Input{Action: "accept", Actor: "reviewer"})
+	verify(claim, "qa", "completed")
 }
