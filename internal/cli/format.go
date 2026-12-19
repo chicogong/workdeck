@@ -1671,7 +1671,11 @@ func renderDoctorTable(w io.Writer, res workspace.DoctorReport, useColor bool) e
 	for _, h := range res.Harnesses {
 		st := paint("installed", ansiGreen, useColor)
 		if !h.Installed {
-			st = paint("missing", ansiDim, useColor)
+			if h.Optional {
+				st = paint("optional", ansiDim, useColor)
+			} else {
+				st = paint("missing", ansiDim, useColor)
+			}
 		}
 		rows = append(rows, []string{h.Harness, st, truncateDisplay(dashIfEmpty(h.Binary), 36), truncateDisplay(h.RoleHint, 38)})
 	}

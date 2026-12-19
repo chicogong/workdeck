@@ -39,11 +39,15 @@ func TestSyncInitNonDestructiveAndHooks(t *testing.T) {
 	if err != nil || string(gotAgents) != customAgents {
 		t.Fatalf("AGENTS.md was overwritten: got %q err %v", string(gotAgents), err)
 	}
-	// Governance files must exist.
+	// Governance files must exist and use workdeck@latest in validate workflow.
 	for _, rel := range []string{".gitignore", ".githooks/pre-push", "attachments/.gitkeep", ".github/workflows/validate.yml"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("expected %s to exist: %v", rel, err)
 		}
+	}
+	wfBytes, err := os.ReadFile(filepath.Join(dir, ".github/workflows/validate.yml"))
+	if err != nil || !strings.Contains(string(wfBytes), "workdeck@latest") {
+		t.Fatalf("expected validate.yml to reference workdeck@latest, got %q (%v)", string(wfBytes), err)
 	}
 	// core.hooksPath must be configured.
 	out, err := exec.Command("git", "-C", dir, "config", "--get", "core.hooksPath").CombinedOutput()
