@@ -7,7 +7,7 @@ description: Progressively read user-linked memory pointers from .workdeck/memor
 
 ## 1. 渐进读取流程
 
-1. **先读轻量索引**：运行 `workdeck memory list`（支持 `--target <domain>`、`--tag <tag>`、`--q <query>`、`--broken` 按域/标签/关键词/断链过滤），只获取链接标题、域、标签、注入模式与一句话摘要。
+1. **先读轻量索引**：运行 `workdeck memory list`（支持 `--target <domain>`、`--tag <tag>`、`--q <query>`、`--broken` 按域/标签/关键词/断链过滤），只获取链接标题、域、标签、注入模式与一句话摘要。指定具体业务域（如 `--target open-source`）时会自动一并返回 `global` 域条目，同时严格排除 `personal` / `work` 等非目标域。
 2. **严格按域过滤**：确定当前任务所属 `domain`（`global` / `open-source` / `personal` / `work`），禁止将 `personal` 域私密规则串入开源或企业代码仓。
 3. **按 `inject_mode` 决定是否读原件**：
    - `always`：视为当前工作区基础底线。

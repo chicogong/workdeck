@@ -111,7 +111,7 @@ func TestRunUnifiedAliasesAndIdeaTodoEdit(t *testing.T) {
 		t.Fatalf("expected 1 todo in todos, got %v (err=%v)", len(todoEntries), err)
 	}
 	todoID := strings.TrimSuffix(todoEntries[0].Name(), ".md")
-	if err := Run([]string{"--dir", dir, "todo", "append", todoID, "--body", "追加验收说明"}); err != nil {
+	if err := Run([]string{"--dir", dir, "todo", "append", todoID, "--body", "追加验收说明", "--actor", "gemini", "--note", "补充验收"}); err != nil {
 		t.Fatalf("todo append failed: %v", err)
 	}
 	rawTodo, err := os.ReadFile(dir + "/todos/" + todoEntries[0].Name())
@@ -121,9 +121,19 @@ func TestRunUnifiedAliasesAndIdeaTodoEdit(t *testing.T) {
 	if !strings.Contains(string(rawTodo), "初始待办正文\n\n追加验收说明") {
 		t.Fatalf("todo body did not append as expected:\n%s", string(rawTodo))
 	}
+	if !strings.Contains(string(rawTodo), "gemini") || !strings.Contains(string(rawTodo), "补充验收") {
+		t.Fatalf("todo append history did not record actor/note:\n%s", string(rawTodo))
+	}
 
-	// Verify grouped usage text documents reclaim, version, next vs poll, and verify alias.
-	for _, want := range []string{"[查看]", "[记录与编辑]", "[任务流转]", "[工作区与服务]", "reclaim", "version", "只查看可领队列，不领取", "直接领取下一条任务", "verify TASK", "--ready", "--id-only"} {
+	// Verify grouped usage text documents reclaim, version, next vs poll, verify alias, and --actor on edit/append commands.
+	for _, want := range []string{
+		"[查看]", "[记录与编辑]", "[任务流转]", "[工作区与服务]",
+		"reclaim", "version", "只查看可领队列，不领取", "直接领取下一条任务", "verify TASK", "--ready", "--id-only",
+		"todo append TODO --body 追加内容 [--note 说明] [--actor 来源]",
+		"todo set TODO --state completed|todo|canceled [--note 说明] [--actor 来源]",
+		"todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--note 说明] [--actor 来源]",
+		"idea append IDEA --body 追加内容 [--note 说明] [--actor 来源]",
+	} {
 		if !strings.Contains(usage, want) {
 			t.Fatalf("usage missing expected guidance %q", want)
 		}
