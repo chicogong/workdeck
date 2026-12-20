@@ -44,11 +44,25 @@ struct TrayTable: NSViewRepresentable {
     c.updating = true
     defer { c.updating = false }
     if c.rows != rows {
-      let origin = scroll.contentView.bounds.origin
-      c.rows = rows
-      table.reloadData()
-      scroll.contentView.scroll(to: origin)
-      scroll.reflectScrolledClipView(scroll.contentView)
+      let sameStructure =
+        c.rows.count == rows.count
+        && zip(c.rows, rows).allSatisfy { $0.id == $1.id && $0.section == $1.section }
+      if sameStructure {
+        var changed = IndexSet()
+        for (idx, pair) in zip(c.rows, rows).enumerated() where pair.0 != pair.1 {
+          changed.insert(idx)
+        }
+        c.rows = rows
+        if !changed.isEmpty {
+          table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(integer: 0))
+        }
+      } else {
+        let origin = scroll.contentView.bounds.origin
+        c.rows = rows
+        table.reloadData()
+        scroll.contentView.scroll(to: origin)
+        scroll.reflectScrolledClipView(scroll.contentView)
+      }
     }
     if c.busy != model.busy {
       c.busy = model.busy

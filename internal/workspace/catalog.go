@@ -236,7 +236,8 @@ func (l Location) catalog() Catalog {
 		c.Notices = append(c.Notices, "历史事项不可用")
 	}
 	c.Products = portfolio(root, &c, cfg)
-	c.Resources = append(c.Resources, Resource{"WorkDeck 产品蓝图", blueprintPath, "产品蓝图"})
+	bp := resolvedBlueprintPath(root, cfg)
+	c.Resources = append(c.Resources, Resource{"WorkDeck 产品蓝图", bp, "产品蓝图"})
 	seen := map[string]bool{}
 	unique := c.Resources[:0]
 	for _, g := range c.Resources {
