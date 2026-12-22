@@ -26,16 +26,43 @@ type Proposal struct {
 	Criteria         []string `json:"criteria"`
 	Review           bool     `json:"review"`
 	Verify           bool     `json:"verify,omitempty"`
-	Assignee         string   `json:"assignee,omitempty"`
-	SuggestedHarness string   `json:"suggested_harness,omitempty"`
-	SuggestedModel   string   `json:"suggested_model,omitempty"`
-	SuggestedBot     string   `json:"suggested_bot,omitempty"`
-	SuggestReason    string   `json:"suggest_reason,omitempty"`
+	verifySet        bool
+	Assignee         string `json:"assignee,omitempty"`
+	SuggestedHarness string `json:"suggested_harness,omitempty"`
+	SuggestedModel   string `json:"suggested_model,omitempty"`
+	SuggestedBot     string `json:"suggested_bot,omitempty"`
+	SuggestReason    string `json:"suggest_reason,omitempty"`
 }
 type Pack struct {
 	Idea  string     `json:"idea"`
 	Tasks []Proposal `json:"tasks"`
 }
+
+func (pk *Pack) UnmarshalJSON(data []byte) error {
+	type rawProposal struct {
+		Proposal
+		Verify *bool `json:"verify,omitempty"`
+	}
+	var raw struct {
+		Idea  string        `json:"idea"`
+		Tasks []rawProposal `json:"tasks"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	pk.Idea = raw.Idea
+	pk.Tasks = make([]Proposal, len(raw.Tasks))
+	for i, rp := range raw.Tasks {
+		p := rp.Proposal
+		if rp.Verify != nil {
+			p.Verify = *rp.Verify
+			p.verifySet = true
+		}
+		pk.Tasks[i] = p
+	}
+	return nil
+}
+
 type Input struct {
 	workerProfile *RosterAgentView // Only set by the local worker, never by wire input.
 
@@ -162,6 +189,11 @@ func (s *Store) triage(in Input, idea Record) (any, error) {
 		if e != nil {
 			return nil, e
 		}
+		verifyVal, verifySet := p.Verify, p.verifySet || p.Verify
+		if !verifySet && in.VerifySet {
+			verifyVal, verifySet = in.Verify, true
+		}
+		p.Verify = resolveNeedsVerify(p.Review, p.Verifier, verifyVal, verifySet)
 		k := key(p.Product, p.Title)
 		if seen[k] {
 			return nil, fmt.Errorf("任务包中标题重复 %s", p.Title)

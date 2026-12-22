@@ -562,6 +562,8 @@ func (s *Store) noticePromote(in Input, r Record) (any, error) {
 			Priority: priority,
 			Kind:     "bug",
 			Reporter: actor,
+			Reviewer: in.Reviewer,
+			Verifier: in.Verifier,
 			Criteria: criteria,
 			Review:   in.Review,
 			Assignee: in.Assignee,
@@ -569,6 +571,7 @@ func (s *Store) noticePromote(in Input, r Record) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		p.Verify = resolveNeedsVerify(p.Review, p.Verifier, in.Verify, in.VerifySet)
 		created = task(p, actor)
 		created.Source = []string{r.ID}
 		if in.AutoReady {

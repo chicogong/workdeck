@@ -281,4 +281,46 @@ final class WorkspaceModelTests: XCTestCase {
     XCTAssertEqual(ChatProviderRegistry.resolve("cursor", from: ChatProvider.allCases)?.id, "cursor")
     XCTAssertEqual(ChatProviderRegistry.resolve("codex", from: ChatProvider.allCases)?.id, "codex")
   }
+
+  func testWorkRecordDecodesVerifyTrueFalseAndOmitted() throws {
+    let payload = """
+      [
+        {
+          "id": "TASK-0000000000000001",
+          "title": "Verify true",
+          "body": "body",
+          "state": "ready",
+          "updated": "2026-12-22T08:00:00Z",
+          "revision": 1,
+          "verify": true
+        },
+        {
+          "id": "TASK-0000000000000002",
+          "title": "Verify false",
+          "body": "body",
+          "state": "ready",
+          "updated": "2026-12-22T08:00:00Z",
+          "revision": 1,
+          "verify": false
+        },
+        {
+          "id": "TASK-0000000000000003",
+          "title": "Verify omitted",
+          "body": "body",
+          "state": "ready",
+          "updated": "2026-12-22T08:00:00Z",
+          "revision": 1
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let records = try JSONDecoder().decode([WorkRecord].self, from: payload)
+    XCTAssertEqual(records.count, 3)
+    XCTAssertEqual(records[0].verify, true)
+    XCTAssertTrue(records[0].needsVerify)
+    XCTAssertEqual(records[1].verify, false)
+    XCTAssertFalse(records[1].needsVerify)
+    XCTAssertNil(records[2].verify)
+    XCTAssertFalse(records[2].needsVerify)
+  }
 }

@@ -65,6 +65,8 @@ func (s *Store) runInboxAction(in Input, r Record) (any, error) {
 			Reporter:         r.Reporter,
 			SourceChannel:    r.SourceChannel,
 			IssueURL:         r.IssueURL,
+			Reviewer:         in.Reviewer,
+			Verifier:         in.Verifier,
 			NeedDecision:     r.NeedDecision,
 			Criteria:         criteria,
 			Review:           in.Review,
@@ -77,6 +79,7 @@ func (s *Store) runInboxAction(in Input, r Record) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		p.Verify = resolveNeedsVerify(p.Review, p.Verifier, in.Verify, in.VerifySet)
 		actor := who(in.Actor)
 		taskRec := task(p, actor)
 		taskRec.Source = []string{r.ID}
