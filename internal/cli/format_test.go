@@ -401,4 +401,3 @@ func TestNoticeReportAndStatusNoticeFields(t *testing.T) {
 		}
 	}
 }
-
