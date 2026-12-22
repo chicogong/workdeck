@@ -121,7 +121,7 @@ func earliestTimeBoundary(records []workspace.Record, now time.Time) time.Time {
 		}
 	}
 	for _, r := range records {
-		if r.SnoozedUntil != "" && r.State == "open" {
+		if r.SnoozedUntil != "" && (r.State == "snoozed" || r.State == "open") {
 			consider(r.SnoozedUntil)
 		}
 		if r.NextRunAt != "" && r.State == "active" {

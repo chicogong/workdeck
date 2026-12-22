@@ -543,6 +543,14 @@ func StoreFingerprint(dir string) (string, bool, error) {
 			fmt.Fprintf(h, "%s/%s:%d:%d\n", d, x.Name(), st.ModTime().UnixNano(), st.Size())
 		}
 	}
+	if st, err := os.Stat(filepath.Join(dir, "catalog.json")); err == nil && nowTime.Sub(st.ModTime()) <= 2*time.Second {
+		racy = true
+	}
+	for _, name := range []string{"links.yaml", "_inbox.md"} {
+		if st, err := os.Stat(filepath.Join(dir, "memories", name)); err == nil && nowTime.Sub(st.ModTime()) <= 2*time.Second {
+			racy = true
+		}
+	}
 	fmt.Fprintf(h, "catalog:%s\n", catalogStamp(dir))
 	fmt.Fprintf(h, "memories:%s\n", memoriesStamp(dir))
 	if st, err := os.Stat(filepath.Join(dir, ".runtime", agentPollCacheFileName)); err == nil {
