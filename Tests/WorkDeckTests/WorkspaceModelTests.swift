@@ -290,6 +290,7 @@ final class WorkspaceModelTests: XCTestCase {
           "title": "Verify true",
           "body": "body",
           "state": "ready",
+          "created": "2026-12-22T08:00:00Z",
           "updated": "2026-12-22T08:00:00Z",
           "revision": 1,
           "verify": true
@@ -299,6 +300,7 @@ final class WorkspaceModelTests: XCTestCase {
           "title": "Verify false",
           "body": "body",
           "state": "ready",
+          "created": "2026-12-22T08:00:00Z",
           "updated": "2026-12-22T08:00:00Z",
           "revision": 1,
           "verify": false
@@ -308,6 +310,7 @@ final class WorkspaceModelTests: XCTestCase {
           "title": "Verify omitted",
           "body": "body",
           "state": "ready",
+          "created": "2026-12-22T08:00:00Z",
           "updated": "2026-12-22T08:00:00Z",
           "revision": 1
         }
