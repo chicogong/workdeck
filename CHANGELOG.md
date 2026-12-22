@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-22
+
+### Added
+
+- **按需独立验收与任务取消（#37）**：新增 `verify` 开关（`--verify` / `--no-verify`、`report --request-verify`）与 `workdeck cancel`（`workdeck_cancel` MCP 工具，复用 `canceled` 终态）。普通任务仍须勾完 `check` 并填全 `report` 证据后自动进入 `done`（记录 `report` + `auto-done`）；`--review`、`--verifier`、`--verify` 与后台无人值守写代码 `worker` 仍强制进 `verify` 独立验收。
+- **工作台与产品视图分组（#37、#38）**：大盘中间栏与 macOS 工作台/产品关联视图按活跃执行、新想法、待办与最近完成清晰分组。
+
+### Changed
+
+- **性能与存储快路径（#38）**：`briefCache` 增加 stat-only `StoreFingerprint` 快路径（含 2s racy-clean 与时间边界保护）；`Record`/`Event` 补齐 `yaml` tag 直解并支持并发/按目录加载；macOS 缓存 ISO8601 日期解析并将 JSON 解码移至后台；清理无用函数与 CSS。实测本机 CLI `list` -55.6%、`roster list` -55.1%、`inbox list` -46.1%、`todo list` -44.2%、`schedule list` -31.6%。
+- **模块化拆分与截图更新（#39、#40）**：零行为变更拆分 `internal/cli/format.go`、`internal/workspace/workflow.go` 与 `macos/WorkspaceModel.swift`；使用隔离演示数据刷新中英文 README 截图。
+
+### Fixed
+
+- **空轮询心跳与 sync 退避（#35）**：`lastPoll` 迁移至 `.runtime/agent-polls.json`，空轮询不再污染 `catalog/AGENT-*.md`；`sync auto` 遇 GitHub HTTP 429 自动写入退避冷却。
+- **幽灵蓝图与长文档卡顿（#36）**：`portfolio.go` 按 `catalog.json` 读取 `selfRepo/BLUEPRINT.md`，消除重复幽灵入口；macOS `MarkdownView` 改为后台异步解析缓存并支持表格局部刷新。
+- **Doctor 兼容与文档对齐（#33）**：将可选消费者 `gemini-cli` 标记为 optional，CI/文档统一对齐 `workdeck@latest`。
+
 ## [1.4.0] - 2026-12-19
 
 ### Added
