@@ -603,13 +603,17 @@ func (s *Store) poll(in Input) (any, error) {
 	if card.Title != in.Actor {
 		return nil, fmt.Errorf("请使用已登记的名称 %q", card.Title)
 	}
-	card.LastPoll = now()
-	if card.Created == "" {
-		card.Created = card.LastPoll
+	pollTS := now()
+	if err := recordAgentPoll(s.Dir, card.Title, pollTS); err != nil {
+		return nil, err
 	}
-	card.Updated = card.LastPoll
-	card.Revision++
-	batch := []Record{card}
+	var batch []Record
+	if card.Created == "" {
+		card.Created = pollTS
+		card.Updated = pollTS
+		card.Revision++
+		batch = append(batch, card)
+	}
 	result := struct {
 		Status string  `json:"status"`
 		Task   *Record `json:"task,omitempty"`
@@ -629,6 +633,9 @@ func (s *Store) poll(in Input) (any, error) {
 			r.Upstream = s.upstreamContext(r)
 			result.Status, result.Task = "claimed", &r
 		}
+	}
+	if len(batch) == 0 {
+		return result, nil
 	}
 	return result, s.save(batch...)
 }
