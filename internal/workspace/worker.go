@@ -767,6 +767,29 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 	}
 
 	task := *polled.Task
+	interactive := agent.SessionMode == "interactive"
+	if !interactive && !agent.ReadOnly && !task.NeedsVerify {
+		_, err := withStore(dir, func(s *Store) (any, error) {
+			r, ok := s.Records[task.ID]
+			if !ok {
+				return nil, nil
+			}
+			if !r.NeedsVerify {
+				r.NeedsVerify = true
+				r.log("worker", "update", "后台写代码派工自动开启独立验收（verify）")
+				if saveErr := s.save(r); saveErr != nil {
+					return nil, saveErr
+				}
+				task = r
+			}
+			return r, nil
+		})
+		if err != nil {
+			res.Status = "failed"
+			res.Note = err.Error()
+			return res, err
+		}
+	}
 	res.TaskID = task.ID
 	res.TaskTitle = task.Title
 	res.TaskPriority = task.Priority
@@ -799,7 +822,6 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 			prompt += fmt.Sprintf("The scheduler already fetched origin/main and created your isolated git worktree at %s. Edit only this worktree. Do not create another worktree, stage, commit, push, merge, publish, install, or self-accept. Leave all changes here. Include path, branch, base SHA, changed files and test results in report.\n", tree)
 		}
 	}
-	interactive := agent.SessionMode == "interactive"
 	bin, args, useStdin, err := resolveHarnessCommand(agent, interactive, workRoot, dir, task.ID, prompt, agent.TimeoutSec)
 	if err != nil {
 		res.Status = "failed"

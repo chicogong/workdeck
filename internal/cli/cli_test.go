@@ -772,7 +772,7 @@ func TestRunStatusNonGitAndGitCleanDirty(t *testing.T) {
 
 		// Verify P1 task
 		verifyOut, err := captureStdout(t, func() error {
-			return Run([]string{"--dir", dir, "task", "add", "--title", "P1 待验收", "--body", "正文", "--criterion", "验收", "--priority", "P1", "--ready", "--actor", "gemini", "--id-only"})
+			return Run([]string{"--dir", dir, "task", "add", "--title", "P1 待验收", "--body", "正文", "--criterion", "验收", "--priority", "P1", "--verify", "--ready", "--actor", "gemini", "--id-only"})
 		})
 		if err != nil {
 			t.Fatalf("add verify task failed: %v", err)

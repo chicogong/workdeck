@@ -103,7 +103,7 @@ func TestDependsOnGatingCycleDetectionAndDanglingTolerance(t *testing.T) {
 	// Complete taskA: claim -> check -> report -> accept.
 	taskA = run(Input{Action: "claim", ID: taskA.ID, Actor: "worker-1"})
 	taskA = run(Input{Action: "check", ID: taskA.ID, Actor: "worker-1", Index: 1})
-	taskA = run(Input{Action: "report", ID: taskA.ID, Actor: "worker-1", Note: "done", Evidence: "go test ok", Steps: "run test"})
+	taskA = run(Input{Action: "report", ID: taskA.ID, Actor: "worker-1", Note: "done", Evidence: "go test ok", Steps: "run test", RequestVerify: true})
 	taskA = run(Input{Action: "accept", ID: taskA.ID, Actor: "human"})
 	if taskA.State != "done" {
 		t.Fatalf("expected taskA done, got %s", taskA.State)
@@ -249,7 +249,7 @@ func TestV31MetadataAndUpstreamHandoff(t *testing.T) {
 	}
 	pre = run(Input{Action: "claim", ID: pre.ID, Actor: "worker-1"})
 	pre = run(Input{Action: "check", ID: pre.ID, Actor: "worker-1", Index: 1})
-	pre = run(Input{Action: "report", ID: pre.ID, Actor: "worker-1", Note: "Done", Evidence: "make check OK", Steps: "Run workdeck brief"})
+	pre = run(Input{Action: "report", ID: pre.ID, Actor: "worker-1", Note: "Done", Evidence: "make check OK", Steps: "Run workdeck brief", RequestVerify: true})
 	pre = run(Input{Action: "accept", ID: pre.ID, Actor: "human"})
 
 	child := run(Input{

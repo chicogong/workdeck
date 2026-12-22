@@ -48,6 +48,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     notifiedAt: String?
   let occurrences, failureThreshold: Int?
   let autoReady: Bool?
+  let verify: Bool?
   let needDecision: Bool?
   let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
@@ -59,7 +60,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case product, priority, kind, doc, reporter, reviewer, verifier, owner, assignee, plan, report,
       evidence, steps, issues, planBy, reportBy
     case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history
-    case timezone, severity, occurrences
+    case timezone, severity, occurrences, verify
     case sourceChannel = "source_channel"
     case issueURL = "issue_url"
     case sessionRef = "session_ref"
@@ -121,6 +122,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     default: return "INFO"
     }
   }
+  var needsVerify: Bool { verify ?? false }
   var isSuggestion: Bool { isIdea && kind == "suggestion" }
   var isUrgentDecision: Bool { isTask && (state == "blocked" || needDecision == true) }
   var kindLabel: String? {
@@ -203,7 +205,7 @@ let stateNames = [
 ]
 let eventNames = [
   "progress": "更新进度", "claim": "领取", "report": "提交交付", "plan": "提交方案", "approve": "批准方案",
-  "ready": "开放领取", "check": "核验", "accept": "验收", "reopen": "退回", "block": "受阻", "create": "建立任务",
+  "ready": "开放领取", "check": "核验", "accept": "验收", "auto-done": "免验完成", "cancel": "取消任务", "reopen": "退回", "block": "受阻", "create": "建立任务",
   "release": "释放任务", "delegate": "委派验收", "capture": "记录", "reclaim": "收回", "link": "关联想法",
   "update": "调整任务", "todo.set": "更新状态", "todo.update": "更新待办",
   "inbox.adopt": "采纳建议", "inbox.decline": "不采纳建议", "supersede": "替代",
@@ -865,12 +867,51 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
     }
     switch area {
     case .board:
-      let recent = records
-        .filter { ($0.isTodo || $0.isTask || $0.isIdea) && $0.state != "canceled" }
-        .sorted { $0.updated > $1.updated }
-        .prefix(24)
+      let prioRank: (String?) -> Int = { p in
+        switch p {
+        case "P0": return 0
+        case "P1": return 1
+        case "P2": return 2
+        case "P3": return 3
+        case "P4": return 4
+        default: return 5
+        }
+      }
+      let attention = records
+        .filter { $0.isTask && ($0.isUrgentDecision || ["review", "verify"].contains($0.state)) }
+        .sorted {
+          ($0.isUrgentDecision ? 0 : 1, prioRank($0.priority), $1.updated)
+            < ($1.isUrgentDecision ? 0 : 1, prioRank($1.priority), $0.updated)
+        }
         .map(workRow)
-      group("recent", "刚接入动态", Array(recent), always: true)
+      let activeTasks = records
+        .filter { $0.isTask && ["doing", "ready"].contains($0.state) && !$0.isUrgentDecision }
+        .sorted {
+          ($0.state == "doing" ? 0 : 1, prioRank($0.priority), $1.updated)
+            < ($1.state == "doing" ? 0 : 1, prioRank($1.priority), $0.updated)
+        }
+        .prefix(12)
+        .map(workRow)
+      let ideas = records
+        .filter { $0.isIdea && $0.state == "inbox" }
+        .sorted { $0.updated > $1.updated }
+        .prefix(8)
+        .map(workRow)
+      let activeTodos = records
+        .filter { $0.isTodo && $0.state == "todo" }
+        .sorted { (prioRank($0.priority), $1.updated) < (prioRank($1.priority), $0.updated) }
+        .prefix(10)
+        .map(workRow)
+      let recentDone = records
+        .filter { ($0.isTask && $0.state == "done") || ($0.isTodo && $0.state == "completed") }
+        .sorted { $0.updated > $1.updated }
+        .prefix(6)
+        .map(workRow)
+      group("board-attention", "待我拍板 / 验收", attention)
+      group("board-active", "正在推进", Array(activeTasks))
+      group("board-inbox", "新想法 / 建议", Array(ideas))
+      group("board-todos", "活跃待办", Array(activeTodos))
+      group("board-done", "最近完成", Array(recentDone))
     case .settings:
       return [
         TrayRow(
@@ -1361,7 +1402,8 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
       case "todo.set": return extra["state"] as? String
       case "ready", "approve": return "ready"
       case "accept": return "done"
-      case "report": return "verify"
+      case "cancel": return "canceled"
+      case "report": return (r.needsVerify || (extra["request_verify"] as? Bool == true)) ? "verify" : "done"
       default: return nil
       }
     }()

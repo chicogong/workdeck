@@ -40,17 +40,18 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck todo set TODO --state completed|todo|canceled [--note 说明] [--actor 来源] | todo move TODO [--before TODO]
   workdeck todo archive [--older-than 30d] [--quarter YYYY-QN] [--dry-run]
   workdeck todo claim TODO --actor NAME [--note 说明] | todo release TODO [--actor NAME]
-  workdeck task add --title 标题 --body 要求 --criterion 验收项 [--ready] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
-  workdeck task update TASK [--priority P1] [--assignee NAME] [--suggested-harness H] --actor human
+  workdeck task add --title 标题 --body 要求 --criterion 验收项 [--ready] [--review] [--verify|--no-verify] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
+  workdeck task update TASK [--priority P1] [--assignee NAME] [--verify|--no-verify] [--suggested-harness H] --actor human
 
 [任务流转]
   workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容] [--after 5h|--at 03:00] [--assignee NAME] [--session-ref 会话引用]
+  workdeck cancel TASK --actor NAME --note 原因                  (取消未完结任务并转入 canceled；兼容 task cancel)
   workdeck reclaim TASK --revision N --actor NAME --note 原因     (执行者中断后收回 doing 为 ready)
   workdeck task supersede OLD --by NEW --actor NAME [--note 原因] (由新任务替代旧任务并关闭旧卡)
   workdeck next --actor NAME [--idle]                             (只查看可领队列，不领取)
   workdeck poll --actor NAME [--idle]                             (空闲时直接领取下一条任务)
   workdeck check TASK --index 1 --actor NAME
-  workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题] [--session-ref 会话引用]
+  workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题] [--request-verify] [--session-ref 会话引用]
   workdeck verify TASK --actor human [--assignee NAME]            (发起独立验收任务，兼容旧命令: delegate)
 
 [周期性任务]
@@ -129,6 +130,13 @@ func Run(args []string) error {
 		case "--review", "--no-review":
 			in.ReviewSet = true
 			in.Review = k == "--review"
+			continue
+		case "--verify", "--no-verify":
+			in.VerifySet = true
+			in.Verify = k == "--verify"
+			continue
+		case "--request-verify":
+			in.RequestVerify = true
 			continue
 		case "--need-decision", "--no-need-decision":
 			in.NeedDecisionSet = true
