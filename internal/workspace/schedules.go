@@ -510,7 +510,7 @@ func isInstanceClosed(r Record) bool {
 	case "todos":
 		return r.State == "completed" || r.State == "canceled"
 	case "tasks":
-		return r.State == "done"
+		return r.State == "done" || r.State == "canceled"
 	default:
 		return true
 	}
@@ -701,6 +701,7 @@ func (s *Store) scheduleAdd(in Input) (any, error) {
 		SuggestedBot:     sugBot,
 		SuggestReason:    sugReason,
 		NeedsPlan:        in.Review,
+		NeedsVerify:      resolveNeedsVerify(in.Review, in.Verifier, in.Verify, in.VerifySet),
 		Checks:           checks,
 		ScheduleMode:     mode,
 		ScheduleSpec:     spec,
@@ -876,6 +877,17 @@ func (s *Store) scheduleUpdate(in Input, r Record) (any, error) {
 		r.AutoReady = in.AutoReady
 		changed = true
 	}
+	if in.ReviewSet {
+		r.NeedsPlan = in.Review
+		changed = true
+	}
+	if in.VerifySet {
+		r.NeedsVerify = in.Verify
+		changed = true
+	} else if in.ReviewSet && in.Review {
+		r.NeedsVerify = true
+		changed = true
+	}
 	if in.SuggestedBotSet || in.SuggestedBot != "" {
 		v, err := cleanSuggestField(in.SuggestedBot, 80, "建议执行人")
 		if err != nil {
@@ -941,6 +953,7 @@ func (s *Store) materializeInstance(sched Record, periodKey, actor string) Recor
 			SuggestedBot:     sched.SuggestedBot,
 			SuggestReason:    sched.SuggestReason,
 			Review:           sched.NeedsPlan,
+			Verify:           sched.NeedsVerify,
 			Criteria:         criteria,
 		}, actor)
 		if sched.AutoReady {

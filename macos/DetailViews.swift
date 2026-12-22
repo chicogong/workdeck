@@ -517,12 +517,16 @@ struct RecordDetail: View {
                 Text(model.L("全部验收项已完成（\(r.checks?.count ?? 0)/\(r.checks?.count ?? 0)）", "All checks complete"))
                   .font(.subheadline.weight(.semibold))
                   .foregroundStyle(adaptivePine)
-                Text(model.L("可直接提交交付并转入待验收（verify）。", "Ready to submit delivery and move to verify."))
+                Text(r.needsVerify
+                  ? model.L("可直接提交交付并转入待验收（verify）。", "Ready to submit delivery and move to verify.")
+                  : model.L("可直接提交交付并自动完结（done）。", "Ready to submit delivery and complete."))
                   .font(.caption)
                   .foregroundStyle(.secondary)
               }
               Spacer()
-              Button(model.L("一键转入验收", "Move to Verify")) { model.quickVerify(r) }
+              Button(r.needsVerify
+                ? model.L("一键转入验收", "Move to Verify")
+                : model.L("一键提交并完成", "Submit & Complete")) { model.quickVerify(r) }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .disabled(model.isInFlight(r.id))

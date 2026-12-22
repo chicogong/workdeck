@@ -39,7 +39,9 @@ const eventNames = {
   approve: "批准方案",
   check: "核验清单",
   report: "提交交付",
+  "auto-done": "免验完成",
   accept: "验收通过",
+  cancel: "取消任务",
   block: "登记阻塞",
   reopen: "退回修改",
   release: "释放任务",
@@ -543,7 +545,11 @@ function recordDetail(id) {
       body += `<div class="urgent-banner"><strong>${r.need_decision ? "需要你拍板决策" : "任务当前已阻塞"}</strong><p>${esc(r.issues || "确认结论或协调资源后，点击下方按钮即可恢复执行。")}</p><div class="actions">${btn("拍板并开放领取", "ready", id, "primary small")}${btn("与 Bot 讨论 ↗", "chat", "coordinator", "secondary small")}</div></div>`;
     }
     if (allChecksDone) {
-      body += `<div class="ready-verify-banner"><strong>全部验收项已完成（${r.checks.length}/${r.checks.length}）</strong><p>该任务所有验收标准均已勾选，可直接提交交付并转入待验收（verify）。</p><div class="actions">${btn("一键转入验收", "quickverify", id, "primary small")}</div></div>`;
+      const verifyDesc = r.verify
+        ? "该任务所有验收标准均已勾选，可直接提交交付并转入待验收（verify）。"
+        : "该任务所有验收标准均已勾选，可直接提交交付并自动完结（done）。";
+      const verifyBtn = r.verify ? "一键转入验收" : "一键提交并完成";
+      body += `<div class="ready-verify-banner"><strong>全部验收项已完成（${r.checks.length}/${r.checks.length}）</strong><p>${verifyDesc}</p><div class="actions">${btn(verifyBtn, "quickverify", id, "primary small")}</div></div>`;
     }
     let acts = [];
     if (r.state === "backlog")
@@ -560,10 +566,10 @@ function recordDetail(id) {
         ...(!r.target ? [btn("交给其他 Agent 验收", "delegate", id)] : []),
       );
     if (r.state === "doing") {
-      if (allChecksDone) acts.push(btn("一键转入验收", "quickverify", id, "primary"));
+      if (allChecksDone) acts.push(btn(r.verify ? "一键转入验收" : "一键提交并完成", "quickverify", id, "primary"));
       acts.push(btn("收回领取", "reclaim", id));
     }
-    if (r.state === "done") acts.push(btn("重新打开", "reopen", id));
+    if (r.state === "done" || r.state === "canceled") acts.push(btn("重新打开", "reopen", id));
     if (["backlog", "ready"].includes(r.state))
       acts.push(btn("调整任务", "edit", id));
     acts.push(

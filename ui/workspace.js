@@ -430,22 +430,32 @@ function missionBoard() {
     </button>
   </div>`;
 
-  const recentItems = allWork
-    .filter((r) => !["canceled"].includes(r.state))
-    .sort((a, b) => (b.created || "").localeCompare(a.created || ""))
-    .slice(0, 10);
-  const freshFeed = recentItems.length
-    ? `<div class="board-feed">${recentItems
-        .map((r) => {
-          const { prio, tag, title } = parseBracketMeta(r);
-          const who = r.reporter || sourceActor(r) || r.owner || "human";
-          const done = ["done", "completed"].includes(r.state);
-          return `<button type="button" class="feed-row ${done ? "is-done" : ""}" data-act="show" data-arg="${esc(r.id)}">
-            <span class="feed-left">${freshBadge(r)}<span class="feed-kind">${esc(recordKindLabel(r))}</span><strong class="feed-title">${esc(title || r.title)}</strong></span>
-            <span class="feed-meta">${tag ? `<span class="feed-tag">${esc(tag)}</span>` : ""}${priority(prio)}<span class="feed-actor">${esc(who)}</span><time class="feed-time" title="${esc(stamp(r.created))}">${esc(relTime(r.created))}</time></span>
-          </button>`;
-        })
-        .join("")}</div>`
+  const activeFeedItems = allWork
+    .filter((r) => !["done", "completed", "canceled"].includes(r.state))
+    .sort((a, b) => (b.updated || b.created || "").localeCompare(a.updated || a.created || ""));
+  const doneFeedItems = allWork
+    .filter((r) => ["done", "completed"].includes(r.state))
+    .sort((a, b) => (b.updated || b.created || "").localeCompare(a.updated || a.created || ""))
+    .slice(0, 4);
+  const recentItems = [...activeFeedItems.slice(0, 8), ...doneFeedItems];
+  const renderFeedRow = (r) => {
+    const { prio, tag, title } = parseBracketMeta(r);
+    const who = r.reporter || sourceActor(r) || r.owner || "human";
+    const done = ["done", "completed"].includes(r.state);
+    return `<button type="button" class="feed-row ${done ? "is-done" : ""}" data-act="show" data-arg="${esc(r.id)}">
+      <span class="feed-left">${freshBadge(r)}<span class="feed-kind">${esc(recordKindLabel(r))}</span><strong class="feed-title">${esc(title || r.title)}</strong></span>
+      <span class="feed-meta">${tag ? `<span class="feed-tag">${esc(tag)}</span>` : ""}${priority(prio)}<span class="feed-actor">${esc(who)}</span><time class="feed-time" title="${esc(stamp(r.updated || r.created))}">${esc(relTime(r.updated || r.created))}</time></span>
+    </button>`;
+  };
+  const feedBuckets = [
+    { label: t("活跃任务与待办", "Active Work"), items: activeFeedItems.filter((r) => !r.id.startsWith("IDEA-")).slice(0, 6) },
+    { label: t("新想法 / 建议", "Inbox Ideas"), items: activeFeedItems.filter((r) => r.id.startsWith("IDEA-")).slice(0, 4) },
+    { label: t("最近完成", "Recently Completed"), items: doneFeedItems },
+  ].filter((b) => b.items.length > 0);
+  const freshFeed = feedBuckets.length
+    ? feedBuckets
+        .map((b) => `<div class="board-feed-group"><div class="board-feed-head"><small>${esc(b.label)} · ${b.items.length}</small></div><div class="board-feed">${b.items.map(renderFeedRow).join("")}</div></div>`)
+        .join("")
     : quiet(t("暂无近期动态", "No recent activity"));
 
   const humanQueue = needHumanCount

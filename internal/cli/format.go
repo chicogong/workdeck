@@ -1019,6 +1019,12 @@ func renderRecordDetailMD(w io.Writer, r workspace.Record) error {
 	if r.Updated != "" {
 		meta = append(meta, "updated:"+shortTime(r.Updated))
 	}
+	if r.NeedsPlan {
+		meta = append(meta, "review:true")
+	}
+	if r.NeedsVerify {
+		meta = append(meta, "verify:true")
+	}
 	if r.NeedDecision {
 		meta = append(meta, "need_decision:true")
 	}

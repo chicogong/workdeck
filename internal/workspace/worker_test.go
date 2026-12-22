@@ -249,7 +249,7 @@ func TestWorkerDeliveryRequiresFreshReport(t *testing.T) {
 	}
 	verify(claim, "qa", "missing_report")
 	run(Input{Action: "check", Actor: "qa", Index: 1})
-	report := run(Input{Action: "report", Actor: "qa", Note: "tested", Evidence: "PASS", Steps: "run tests"})
+	report := run(Input{Action: "report", Actor: "qa", Note: "tested", Evidence: "PASS", Steps: "run tests", RequestVerify: true})
 	verify(claim, "qa", "completed")
 	verify(claim, "other", "missing_report")
 	verify(report, "qa", "missing_report")

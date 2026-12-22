@@ -69,6 +69,7 @@ type Record struct {
 	Owner            string            `json:"owner,omitempty"`
 	SessionRef       string            `json:"session_ref,omitempty"`
 	NeedsPlan        bool              `json:"review,omitempty"`
+	NeedsVerify      bool              `json:"verify,omitempty"`
 	Approved         bool              `json:"approved,omitempty"`
 	PlanBy           string            `json:"planBy,omitempty"`
 	ReportBy         string            `json:"reportBy,omitempty"`
@@ -278,7 +279,7 @@ func decode(data []byte) (Record, error) {
 			return r, errors.New("待办状态无效")
 		}
 	case "tasks":
-		if !slices.Contains([]string{"backlog", "ready", "doing", "review", "verify", "done", "blocked"}, r.State) || !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, r.Priority) || len(r.Checks) == 0 {
+		if !slices.Contains([]string{"backlog", "ready", "doing", "review", "verify", "done", "blocked", "canceled"}, r.State) || !slices.Contains([]string{"P0", "P1", "P2", "P3", "P4"}, r.Priority) || len(r.Checks) == 0 {
 			return r, errors.New("任务状态、优先级或验收清单无效")
 		}
 		if (r.State == "doing") != (r.Owner != "") {

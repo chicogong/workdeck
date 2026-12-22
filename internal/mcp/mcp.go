@@ -131,7 +131,7 @@ func mcpTools() []mcpTool {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"state":             map[string]any{"type": "string", "enum": []string{"backlog", "ready", "doing", "review", "verify", "done", "blocked"}, "description": "Filter by task state."},
+					"state":             map[string]any{"type": "string", "enum": []string{"backlog", "ready", "doing", "review", "verify", "done", "blocked", "canceled"}, "description": "Filter by task state."},
 					"product":           map[string]any{"type": "string", "description": "Filter by product name."},
 					"priority":          prioritySchema,
 					"suggested_harness": map[string]any{"type": "string", "description": "Filter by suggested harness."},
@@ -281,6 +281,7 @@ func mcpTools() []mcpTool {
 					"product":        map[string]any{"type": "string", "description": "Related product or repository name."},
 					"doc":            map[string]any{"type": "string", "description": "Optional workspace-relative Markdown doc path."},
 					"review":         map[string]any{"type": "boolean", "description": "Require plan review before implementation."},
+					"verify":         map[string]any{"type": "boolean", "description": "Require independent verification (verify state) after report. Defaults to true when review=true or verifier is set, otherwise false."},
 					"assignee":          map[string]any{"type": "string", "description": "Optional hard worker actor restriction."},
 					"suggested_harness": map[string]any{"type": "string", "description": "Optional suggested harness (advisory only, never blocks claiming)."},
 					"suggested_model":   map[string]any{"type": "string", "description": "Optional suggested model (advisory only, never blocks claiming)."},
@@ -354,19 +355,34 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_report",
-			Description: "Deliver a claimed task for independent verification with result summary, verification evidence, and reproduction/experience steps.",
+			Description: "Deliver a claimed task with result summary, verification evidence, and experience steps. Enters verify when task verify=true or request_verify=true; otherwise auto-completes to done.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"id", "actor", "note", "evidence", "steps"},
 				"properties": map[string]any{
-					"id":          map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
-					"actor":       map[string]any{"type": "string", "description": "Current owner agent identifier."},
-					"note":        map[string]any{"type": "string", "description": "Delivery result summary."},
-					"evidence":    map[string]any{"type": "string", "description": "Concrete test/command verification evidence."},
-					"steps":       map[string]any{"type": "string", "description": "Step-by-step experience/verification instructions (include PR/preview URLs or workspace paths)."},
-					"issues":      map[string]any{"type": "string", "description": "Optional known limitations or follow-up issues."},
-					"session_ref": map[string]any{"type": "string", "description": "Optional session reference (conversation URL or host:session_id) for one-click resume."},
-					"revision":    map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+					"id":             map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":          map[string]any{"type": "string", "description": "Current owner agent identifier."},
+					"note":           map[string]any{"type": "string", "description": "Delivery result summary."},
+					"evidence":       map[string]any{"type": "string", "description": "Concrete test/command verification evidence."},
+					"steps":          map[string]any{"type": "string", "description": "Step-by-step experience/verification instructions (include PR/preview URLs or workspace paths)."},
+					"issues":         map[string]any{"type": "string", "description": "Optional known limitations or follow-up issues."},
+					"request_verify": map[string]any{"type": "boolean", "description": "Optional override to escalate this delivery into verify state for independent review."},
+					"session_ref":    map[string]any{"type": "string", "description": "Optional session reference (conversation URL or host:session_id) for one-click resume."},
+					"revision":       map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_cancel",
+			Description: "Cancel an unfinished WorkDeck task (backlog/ready/doing/blocked/review/verify) into canceled terminal state with a mandatory reason.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "actor", "note"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+					"note":     map[string]any{"type": "string", "description": "Mandatory reason for canceling the task."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -941,6 +957,8 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		NeedDecision     bool     `json:"need_decision"`
 		Criteria         []string `json:"criteria"`
 		Review           bool     `json:"review"`
+		Verify           *bool    `json:"verify"`
+		RequestVerify    bool     `json:"request_verify"`
 		Assignee         string   `json:"assignee"`
 		SuggestedHarness string   `json:"suggested_harness"`
 		SuggestedModel   string   `json:"suggested_model"`
@@ -1073,6 +1091,11 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 			SuggestReason:    args.SuggestReason,
 			DependsOn:        args.DependsOn,
 		},
+		RequestVerify: args.RequestVerify,
+	}
+	if args.Verify != nil {
+		in.Verify = *args.Verify
+		in.VerifySet = true
 	}
 	switch name {
 	case "workdeck_brief":
@@ -1109,6 +1132,8 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "check"
 	case "workdeck_report":
 		in.Action = "report"
+	case "workdeck_cancel":
+		in.Action = "cancel"
 	case "workdeck_block":
 		in.Action = "block"
 	case "workdeck_list_schedules":

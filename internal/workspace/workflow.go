@@ -32,6 +32,7 @@ type Proposal struct {
 	DependsOn        []string `json:"depends_on,omitempty"`
 	Criteria         []string `json:"criteria"`
 	Review           bool     `json:"review"`
+	Verify           bool     `json:"verify,omitempty"`
 	Assignee         string   `json:"assignee,omitempty"`
 	SuggestedHarness string   `json:"suggested_harness,omitempty"`
 	SuggestedModel   string   `json:"suggested_model,omitempty"`
@@ -53,6 +54,8 @@ type Input struct {
 	Repos               []string `json:"repos"`
 	AssignSet           bool     `json:"-"`
 	ReviewSet           bool     `json:"-"`
+	VerifySet           bool     `json:"-"`
+	RequestVerify       bool     `json:"request_verify,omitempty"`
 	DependsOnSet        bool     `json:"-"`
 	NeedDecisionSet     bool     `json:"-"`
 	SuggestedHarnessSet bool     `json:"-"`
@@ -456,6 +459,7 @@ func task(p Proposal, actor string) Record {
 		NeedDecision:     p.NeedDecision,
 		DependsOn:        p.DependsOn,
 		NeedsPlan:        p.Review,
+		NeedsVerify:      p.Verify,
 		Assignee:         p.Assignee,
 		SuggestedHarness: p.SuggestedHarness,
 		SuggestedModel:   p.SuggestedModel,
@@ -467,6 +471,12 @@ func task(p Proposal, actor string) Record {
 	}
 	r.log(actor, "create", "")
 	return r
+}
+func resolveNeedsVerify(review bool, verifier string, verifyVal bool, verifySet bool) bool {
+	if verifySet {
+		return verifyVal
+	}
+	return review || strings.TrimSpace(verifier) != ""
 }
 func key(product, title string) string {
 	return strings.ToLower(strings.Join(strings.Fields(product), " ")) + "\x00" + strings.ToLower(strings.Join(strings.Fields(title), " "))
@@ -598,7 +608,7 @@ func (s *Store) run(in Input) (any, error) {
 			case "inbox.list":
 				allowed = []string{"inbox", "organized"}
 			case "list":
-				allowed = []string{"backlog", "ready", "doing", "review", "verify", "done", "blocked"}
+				allowed = []string{"backlog", "ready", "doing", "review", "verify", "done", "blocked", "canceled"}
 			}
 			if len(allowed) > 0 && !slices.Contains(allowed, in.State) {
 				return nil, fmt.Errorf("状态 %q 无效，可选值：%s", in.State, strings.Join(allowed, " / "))
@@ -855,6 +865,7 @@ func (s *Store) run(in Input) (any, error) {
 		if e != nil {
 			return nil, e
 		}
+		p.Verify = resolveNeedsVerify(p.Review, p.Verifier, in.Verify, in.VerifySet)
 		r := task(p, who(in.Actor))
 		if e = s.validateDependencies(r.ID, r.DependsOn); e != nil {
 			return nil, e
@@ -1349,6 +1360,7 @@ func (s *Store) run(in Input) (any, error) {
 			DependsOn:        r.DependsOn,
 			Criteria:         criteria,
 			Review:           r.NeedsPlan,
+			Verify:           r.NeedsVerify,
 			Assignee:         r.Assignee,
 			SuggestedHarness: r.SuggestedHarness,
 			SuggestedModel:   r.SuggestedModel,
@@ -1400,6 +1412,11 @@ func (s *Store) run(in Input) (any, error) {
 		if in.ReviewSet {
 			p.Review = in.Review
 		}
+		if in.VerifySet {
+			p.Verify = in.Verify
+		} else if (p.Review && !r.NeedsPlan) || (strings.TrimSpace(p.Verifier) != "" && strings.TrimSpace(r.Verifier) == "") {
+			p.Verify = true
+		}
 		if in.AssignSet {
 			p.Assignee = in.Assignee
 		}
@@ -1444,6 +1461,7 @@ func (s *Store) run(in Input) (any, error) {
 		r.DependsOn = p.DependsOn
 		r.Assignee = p.Assignee
 		r.NeedsPlan = p.Review
+		r.NeedsVerify = p.Verify
 		r.SuggestedHarness = p.SuggestedHarness
 		r.SuggestedModel = p.SuggestedModel
 		r.SuggestedBot = p.SuggestedBot
@@ -1510,7 +1528,7 @@ func (s *Store) run(in Input) (any, error) {
 		if !repOK || folder(rep.ID) != "tasks" {
 			return nil, fmt.Errorf("找不到替代任务 %s", byID)
 		}
-		if rep.State == "done" {
+		if rep.State == "done" || rep.State == "canceled" {
 			return nil, fmt.Errorf("替代任务 %s 已完结，请选择仍在推进中的任务", rep.ID)
 		}
 		r.State = "done"
@@ -1537,6 +1555,21 @@ func (s *Store) run(in Input) (any, error) {
 			logNote = rep.ID + " · " + in.Note
 		}
 		r.log(in.Actor, "supersede", logNote)
+		if sched, ok := s.onInstanceClosed(r, time.Now(), in.Actor); ok {
+			return r, s.save(r, sched)
+		}
+		return r, s.save(r)
+	case "cancel":
+		if e = need("backlog", "ready", "doing", "blocked", "review", "verify"); e != nil {
+			return nil, e
+		}
+		if strings.TrimSpace(in.Note) == "" {
+			return nil, errors.New("请填写取消原因（--note）")
+		}
+		r.State = "canceled"
+		r.Owner = ""
+		r.NeedDecision = false
+		r.log(in.Actor, "cancel", in.Note)
 		if sched, ok := s.onInstanceClosed(r, time.Now(), in.Actor); ok {
 			return r, s.save(r, sched)
 		}
@@ -1629,8 +1662,21 @@ func (s *Store) run(in Input) (any, error) {
 		r.Evidence = in.Evidence
 		r.Steps = in.Steps
 		r.Issues = in.Issues
-		r.State = "verify"
 		r.Owner = ""
+		if r.NeedsVerify || in.RequestVerify {
+			r.NeedsVerify = true
+			r.State = "verify"
+		} else {
+			r.State = "done"
+			r.NeedDecision = false
+			detail := strings.Join([]string{in.Note, in.Evidence, in.Steps, in.Issues}, "\n")
+			r.log(in.Actor, "report", detail)
+			r.History = append(r.History, Event{r.Updated, in.Actor, "auto-done", "免独立验收，自动完结"})
+			if sched, ok := s.onInstanceClosed(r, time.Now(), in.Actor); ok {
+				return r, s.save(r, sched)
+			}
+			return r, s.save(r)
+		}
 	case "accept":
 		if e = need("verify"); e != nil {
 			return nil, e
@@ -1646,7 +1692,7 @@ func (s *Store) run(in Input) (any, error) {
 		}
 		return r, s.save(r)
 	case "reopen":
-		if e = need("review", "verify", "done"); e != nil {
+		if e = need("review", "verify", "done", "canceled"); e != nil {
 			return nil, e
 		}
 		if in.Note == "" {
@@ -1845,7 +1891,7 @@ func isRecordAction(action string) bool {
 		"schedule.set", "schedule.pause", "schedule.resume", "schedule.archive", "schedule.update", "schedule.run",
 		"notice.snooze", "notice.resolve", "notice.dismiss", "notice.promote",
 		"inbox.todo", "inbox.adopt", "inbox.decline", "inbox.update", "inbox.append", "inbox.prompt", "inbox.preview", "inbox.apply",
-		"update", "ready", "claim", "reclaim", "supersede", "progress", "release", "block", "plan", "approve", "check", "report", "accept", "reopen", "delegate":
+		"update", "ready", "claim", "reclaim", "supersede", "cancel", "progress", "release", "block", "plan", "approve", "check", "report", "accept", "reopen", "delegate":
 		return true
 	}
 	return false

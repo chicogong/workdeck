@@ -143,7 +143,7 @@ func TestScheduleAfterCompletionRollsFromCompletion(t *testing.T) {
 	}
 	if _, err := Dispatch(dir, dir, Input{
 		Action: "report", ID: taskRec.ID, Actor: "worker",
-		Note: "清理完毕", Evidence: "git branch 核验通过", Steps: "查看日志",
+		Note: "清理完毕", Evidence: "git branch 核验通过", Steps: "查看日志", RequestVerify: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
