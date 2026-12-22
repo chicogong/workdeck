@@ -28,11 +28,13 @@ func TestIdlePollDoesNotDirtyAgentMarkdownAndUpdatesRuntimeLastPoll(t *testing.T
 	runGit("config", "user.name", "Test")
 	runGit("config", "user.email", "test@example.com")
 
-	if _, err := Run(dir, Input{
-		Action:       "roster.set",
-		Actor:        "codex-dev",
-		AgentHarness: "codex",
-		AgentMode:    "headless",
+	if _, err := Dispatch(dir, dir, Input{
+		Action:           "roster.set",
+		ID:               "codex-dev",
+		Actor:            "human",
+		AgentHarness:     "codex",
+		AgentSessionMode: "headless",
+		Proposal:         Proposal{Body: "codex-dev headless worker"},
 	}); err != nil {
 		t.Fatalf("roster.set failed: %v", err)
 	}
@@ -52,7 +54,7 @@ func TestIdlePollDoesNotDirtyAgentMarkdownAndUpdatesRuntimeLastPoll(t *testing.T
 	}
 
 	for i := 0; i < 2; i++ {
-		if _, err := Run(dir, Input{Action: "poll", Actor: "codex-dev"}); err != nil {
+		if _, err := Dispatch(dir, dir, Input{Action: "poll", Actor: "codex-dev"}); err != nil {
 			t.Fatalf("poll #%d failed: %v", i+1, err)
 		}
 	}
@@ -71,7 +73,7 @@ func TestIdlePollDoesNotDirtyAgentMarkdownAndUpdatesRuntimeLastPoll(t *testing.T
 	if _, err := os.Stat(filepath.Join(dir, ".runtime", agentPollCacheFileName)); err != nil {
 		t.Fatalf("expected .runtime/%s to exist: %v", agentPollCacheFileName, err)
 	}
-	rosterRes, err := Run(dir, Input{Action: "roster.list"})
+	rosterRes, err := Dispatch(dir, dir, Input{Action: "roster.list"})
 	if err != nil {
 		t.Fatalf("roster.list failed: %v", err)
 	}
@@ -115,7 +117,11 @@ func TestGitSyncAutoRateLimit429BackoffAndRecovery(t *testing.T) {
 	baseTime := time.Date(2026, 12, 22, 3, 0, 0, 0, time.UTC)
 	syncNow = func() time.Time { return baseTime }
 
-	if _, err := Run(localA, Input{Action: "todo.add", Title: "rate limit test", Body: "body", Actor: "gemini"}); err != nil {
+	if _, err := Dispatch(localA, localA, Input{
+		Action:   "todo.add",
+		Actor:    "gemini",
+		Proposal: Proposal{Title: "rate limit test", Body: "body"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
