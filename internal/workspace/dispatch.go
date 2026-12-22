@@ -146,7 +146,7 @@ func Dispatch(dir, root string, in Input) (any, error) {
 	case "views.show":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.showView(in.ID) })
 	case "roster.list":
-		return readOnlyStore(dir, func(s *Store) (any, error) { return s.rosterList(in), nil })
+		return readOnlySubdirs(dir, []string{"catalog"}, func(s *Store) (any, error) { return s.rosterList(in), nil })
 	case "roster.set":
 		return withStore(dir, func(s *Store) (any, error) { return s.rosterSet(in) })
 	case "roster.pause":
@@ -207,7 +207,15 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return notifierStatus()
 	case "notifier.test":
 		return notifierTest(in)
-	case "status", "brief", "list", "inbox.list", "todo.list", "schedule.list", "notice.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
+	case "list":
+		return readOnlySubdirs(dir, []string{"tasks"}, func(s *Store) (any, error) { return s.run(in) })
+	case "inbox.list":
+		return readOnlySubdirs(dir, []string{"inbox"}, func(s *Store) (any, error) { return s.run(in) })
+	case "todo.list":
+		return readOnlySubdirs(dir, []string{"todos"}, func(s *Store) (any, error) { return s.run(in) })
+	case "notice.list":
+		return readOnlySubdirs(dir, []string{"notices"}, func(s *Store) (any, error) { return s.run(in) })
+	case "status", "brief", "schedule.list", "search", "show", "next", "inbox.prompt", "inbox.preview":
 		return readOnlyStore(dir, func(s *Store) (any, error) { return s.run(in) })
 	case "ready":
 		if in.ID == "" {

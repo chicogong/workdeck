@@ -2,8 +2,32 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
+private let isoStyleWithFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+private let isoStyleNoFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+private final class WorkDateCache: @unchecked Sendable {
+  private let lock = NSLock()
+  private var cache: [String: Date] = [:]
+  func parse(_ value: String) -> Date? {
+    if value.isEmpty { return nil }
+    lock.lock()
+    if let hit = cache[value] {
+      lock.unlock()
+      return hit
+    }
+    lock.unlock()
+    let style = value.contains(".") ? isoStyleWithFraction : isoStyleNoFraction
+    guard let parsed = try? style.parse(value) else { return nil }
+    lock.lock()
+    if cache.count > 4096 { cache.removeAll(keepingCapacity: true) }
+    cache[value] = parsed
+    lock.unlock()
+    return parsed
+  }
+}
+private let workDateCache = WorkDateCache()
+
 func workDate(_ value: String) -> Date? {
-  try? Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains(".")).parse(value)
+  workDateCache.parse(value)
 }
 func workRelativeTime(_ iso: String) -> String {
   guard let date = workDate(iso) else { return "" }
@@ -314,7 +338,10 @@ struct WorkspaceAPI {
   func get<T: Decodable>(_ type: T.Type, _ action: String, _ fields: [String: Any] = [:])
     async throws -> T
   {
-    try JSONDecoder().decode(type, from: try await request(action, fields))
+    let data = try await request(action, fields)
+    return try await Task.detached(priority: .userInitiated) {
+      try JSONDecoder().decode(type, from: data)
+    }.value
   }
 }
 struct PanelRoute: Hashable {

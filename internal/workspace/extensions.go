@@ -390,12 +390,12 @@ func initExtension(dir, name string) (map[string]any, error) {
 		return nil, fmt.Errorf("内置示例扩展包目前仅支持 annual-review（收到 %q）", pack)
 	}
 	files := map[string]string{
-		"catalog/taxonomy.yaml": starterTaxonomyYAML,
-		"extensions/annual-review/manifest.yaml": starterAnnualManifestYAML,
-		"extensions/annual-review/views/annual-plan.yaml": starterAnnualPlanViewYAML,
-		"extensions/annual-review/templates/annual-goal.md": starterAnnualGoalTemplate,
+		"catalog/taxonomy.yaml":                                starterTaxonomyYAML,
+		"extensions/annual-review/manifest.yaml":               starterAnnualManifestYAML,
+		"extensions/annual-review/views/annual-plan.yaml":      starterAnnualPlanViewYAML,
+		"extensions/annual-review/templates/annual-goal.md":    starterAnnualGoalTemplate,
 		"extensions/annual-review/templates/project-report.md": starterProjectReportTemplate,
-		"extensions/annual-review/SKILL.md": starterAnnualSkillMD,
+		"extensions/annual-review/SKILL.md":                    starterAnnualSkillMD,
 	}
 	var created, skipped []string
 	keys := make([]string, 0, len(files))
@@ -506,7 +506,3 @@ description: 维护 WorkDeck 的年度规划（今年/明年）与项目阶段�
 3. **生成项目汇报**：按 ` + "`templates/project-report.md`" + ` 结构，结合 ` + "`workdeck brief`" + ` 中近期已完成的任务和验收证据汇总输出。
 4. **保持非破坏性**：只通过 ` + "`workdeck`" + ` CLI 读写记录，不手改 Markdown 文件头。
 `
-
-func ensureValidExtensionName(s string) bool {
-	return slices.Contains([]string{"", "annual-review"}, strings.TrimSpace(s))
-}
