@@ -331,6 +331,21 @@ private final class CachedAttributed: NSObject {
   init(_ value: AttributedString) { self.value = value }
 }
 
+private enum RenderedMarkdownBlock: Sendable {
+  case heading(level: Int, size: CGFloat, text: AttributedString)
+  case paragraph(AttributedString)
+  case bullet(indent: Int, marker: String, text: AttributedString)
+  case quote(AttributedString)
+  case code(lang: String, text: String)
+  case image(alt: String, filename: String)
+  case divider
+}
+
+private final class CachedRenderedBlocks: NSObject, @unchecked Sendable {
+  let blocks: [RenderedMarkdownBlock]
+  init(_ blocks: [RenderedMarkdownBlock]) { self.blocks = blocks }
+}
+
 private enum MarkdownRenderCache {
   static let blocks: NSCache<NSString, CachedBlocks> = {
     let c = NSCache<NSString, CachedBlocks>()
@@ -340,6 +355,11 @@ private enum MarkdownRenderCache {
   static let inline: NSCache<NSString, CachedAttributed> = {
     let c = NSCache<NSString, CachedAttributed>()
     c.countLimit = 512
+    return c
+  }()
+  static let rendered: NSCache<NSString, CachedRenderedBlocks> = {
+    let c = NSCache<NSString, CachedRenderedBlocks>()
+    c.countLimit = 128
     return c
   }()
   static let images: NSCache<NSString, NSImage> = {
@@ -381,6 +401,38 @@ private enum MarkdownRenderCache {
     let rendered = renderInlineMarkdown(text, baseSize: baseSize, baseWeight: baseWeight)
     inline.setObject(CachedAttributed(rendered), forKey: key)
     return rendered
+  }
+
+  static func cachedRendered(_ text: String) -> [RenderedMarkdownBlock]? {
+    rendered.object(forKey: text as NSString)?.blocks
+  }
+
+  static func buildRendered(_ text: String) -> [RenderedMarkdownBlock] {
+    if let hit = cachedRendered(text) { return hit }
+    let rawBlocks = parseMarkdownBlocks(text)
+    let out: [RenderedMarkdownBlock] = rawBlocks.map { block in
+      switch block {
+      case .heading(let level, let headingText):
+        let size: CGFloat = level <= 2 ? 16 : 14
+        return .heading(
+          level: level, size: size,
+          text: renderInline(headingText, baseSize: size, baseWeight: .semibold))
+      case .paragraph(let p):
+        return .paragraph(renderInline(p))
+      case .bullet(let indent, let marker, let itemText):
+        return .bullet(indent: indent, marker: marker, text: renderInline(itemText))
+      case .quote(let q):
+        return .quote(renderInline(q))
+      case .code(let lang, let codeText):
+        return .code(lang: lang, text: codeText)
+      case .image(let alt, let filename):
+        return .image(alt: alt, filename: filename)
+      case .divider:
+        return .divider
+      }
+    }
+    rendered.setObject(CachedRenderedBlocks(out), forKey: text as NSString)
+    return out
   }
 }
 
@@ -452,62 +504,96 @@ private struct AttachmentImageView: View {
 }
 
 struct MarkdownView: View, Equatable {
+  static func == (lhs: MarkdownView, rhs: MarkdownView) -> Bool {
+    lhs.text == rhs.text && lhs.attachmentsDir == rhs.attachmentsDir
+  }
   let text: String
   var attachmentsDir: URL? = nil
+  @State private var asyncBlocks: [RenderedMarkdownBlock]? = nil
+  @State private var asyncSource: String = ""
+
+  private var resolvedBlocks: [RenderedMarkdownBlock]? {
+    if let hit = MarkdownRenderCache.cachedRendered(text) { return hit }
+    if text.count <= 1500 { return MarkdownRenderCache.buildRendered(text) }
+    if asyncSource == text, let ready = asyncBlocks { return ready }
+    return nil
+  }
+
   var body: some View {
-    let blocks = MarkdownRenderCache.parseBlocks(text)
-    VStack(alignment: .leading, spacing: 6) {
-      ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-        switch block {
-        case .heading(let level, let headingText):
-          let size: CGFloat = level <= 2 ? 16 : 14
-          Text(MarkdownRenderCache.renderInline(headingText, baseSize: size, baseWeight: .semibold))
-            .font(.system(size: size, weight: .semibold))
-            .padding(.top, level <= 2 ? 10 : 6)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-        case .paragraph(let p):
-          Text(MarkdownRenderCache.renderInline(p))
-            .font(.body)
-            .lineSpacing(3)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-        case .bullet(let indent, let marker, let itemText):
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(marker)
-              .font(.body)
-              .foregroundStyle(marker == "☑" ? Color.green : Color.secondary)
-              .frame(minWidth: 14, alignment: .leading)
-            Text(MarkdownRenderCache.renderInline(itemText))
-              .font(.body)
-              .lineSpacing(3)
-              .textSelection(.enabled)
+    Group {
+      if let blocks = resolvedBlocks {
+        LazyVStack(alignment: .leading, spacing: 6) {
+          ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+            switch block {
+            case .heading(let level, let size, let headingAttr):
+              Text(headingAttr)
+                .font(.system(size: size, weight: .semibold))
+                .padding(.top, level <= 2 ? 10 : 6)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            case .paragraph(let p):
+              Text(p)
+                .font(.body)
+                .lineSpacing(3)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            case .bullet(let indent, let marker, let itemAttr):
+              HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(marker)
+                  .font(.body)
+                  .foregroundStyle(marker == "☑" ? Color.green : Color.secondary)
+                  .frame(minWidth: 14, alignment: .leading)
+                Text(itemAttr)
+                  .font(.body)
+                  .lineSpacing(3)
+                  .textSelection(.enabled)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+              .padding(.leading, CGFloat(indent) * 16)
+            case .quote(let q):
+              HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5)
+                  .fill(Color.secondary.opacity(0.45))
+                  .frame(width: 3)
+                Text(q)
+                  .font(.body)
+                  .foregroundStyle(.secondary)
+                  .lineSpacing(3)
+                  .textSelection(.enabled)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
               .fixedSize(horizontal: false, vertical: true)
+              .padding(.vertical, 2)
+            case .code(_, let codeText):
+              CodeBlockView(codeText: codeText)
+            case .image(let alt, let filename):
+              if let dir = attachmentsDir {
+                AttachmentImageView(alt: alt, filename: filename, attachmentsDir: dir)
+              }
+            case .divider:
+              Divider().padding(.vertical, 4)
+            }
           }
-          .padding(.leading, CGFloat(indent) * 16)
-        case .quote(let q):
-          HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 1.5)
-              .fill(Color.secondary.opacity(0.45))
-              .frame(width: 3)
-            Text(MarkdownRenderCache.renderInline(q))
-              .font(.body)
-              .foregroundStyle(.secondary)
-              .lineSpacing(3)
-              .textSelection(.enabled)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-          .fixedSize(horizontal: false, vertical: true)
-          .padding(.vertical, 2)
-        case .code(_, let codeText):
-          CodeBlockView(codeText: codeText)
-        case .image(let alt, let filename):
-          if let dir = attachmentsDir {
-            AttachmentImageView(alt: alt, filename: filename, attachmentsDir: dir)
-          }
-        case .divider:
-          Divider().padding(.vertical, 4)
         }
+      } else {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(String(text.prefix(600)))
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+    .task(id: text) {
+      guard text.count > 1500, MarkdownRenderCache.cachedRendered(text) == nil else { return }
+      let snapshot = text
+      let parsed = await Task.detached(priority: .userInitiated) {
+        MarkdownRenderCache.buildRendered(snapshot)
+      }.value
+      if !Task.isCancelled && snapshot == text {
+        asyncSource = snapshot
+        asyncBlocks = parsed
       }
     }
   }

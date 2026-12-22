@@ -60,8 +60,18 @@ func productShape(text string) string {
 	}
 	return ""
 }
+func resolvedBlueprintPath(root string, cfg CatalogSources) string {
+	if cfg.SelfRepo != "" {
+		rel := filepath.Clean(filepath.Join(cfg.SelfRepo, "BLUEPRINT.md"))
+		if _, err := sourceFile(root, rel); err == nil {
+			return rel
+		}
+	}
+	return blueprintPath
+}
+
 func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
-	out := []Product{{Name: "WorkDeck", Shape: "桌面应用", Summary: "让一个人从想法、产品蓝图到 Agent 交付都在同一个工作台里安排。", Guide: blueprintPath}}
+	out := []Product{{Name: "WorkDeck", Shape: "桌面应用", Summary: "让一个人从想法、产品蓝图到 Agent 交付都在同一个工作台里安排。", Guide: resolvedBlueprintPath(root, cfg)}}
 	specs := map[string]Product{}
 	if p, e := sourceFile(root, filepath.Join(cfg.ProductsDir, "README.md")); cfg.ProductsDir != "" && e == nil {
 		if rows, e := readLines(p); e == nil {
