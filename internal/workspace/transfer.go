@@ -593,6 +593,28 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		}
 		return res, nil
 	}
+	if st, until, cooling := activeSyncCooldown(dir); cooling {
+		status, _ := git("status", "--short", "--branch")
+		msg := fmt.Sprintf("GitHub 限流冷却中（预计 %s 后重试），本次跳过远端同步", until.Local().Format("15:04:05"))
+		if committed {
+			msg = fmt.Sprintf("已完成本地提交；GitHub 限流冷却中（预计 %s 后重试），稍后将自动推送", until.Local().Format("15:04:05"))
+		}
+		res := map[string]any{
+			"committed":       committed,
+			"summary":         summary,
+			"pulled":          false,
+			"pushed":          false,
+			"rate_limited":    true,
+			"retry_after":     st.RetryAfter,
+			"consecutive_429": st.Consecutive429,
+			"message":         msg,
+			"status":          status,
+		}
+		if len(skippedAtt) > 0 {
+			res["skipped_attachments"] = skippedAtt
+		}
+		return res, nil
+	}
 	if _, err := git("pull", "--rebase", "--autostash"); err != nil {
 		inRebase := false
 		for _, marker := range []string{"rebase-merge", "rebase-apply"} {
@@ -609,17 +631,32 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		if inRebase {
 			_, _ = git("rebase", "--abort")
 		}
+		if isGitRateLimitError(err) {
+			st := recordSyncRateLimit(dir, err)
+			return nil, fmt.Errorf("远端触发 GitHub HTTP 429 限流，已进入冷却退避（第 %d 次，预计 %s 后重试）: %w", st.Consecutive429, st.RetryAfter, err)
+		}
 		return nil, fmt.Errorf("自动同步拉取冲突，已自动回退 rebase（请先处理冲突再同步）: %w", err)
 	}
-	if _, err := git("push"); err != nil {
-		return nil, err
+	aheadOut, aheadErr := git("rev-list", "--count", "@{u}..HEAD")
+	needPush := committed || aheadErr != nil || strings.TrimSpace(aheadOut) != "0"
+	pushed := false
+	if needPush {
+		if _, err := git("push"); err != nil {
+			if isGitRateLimitError(err) {
+				st := recordSyncRateLimit(dir, err)
+				return nil, fmt.Errorf("远端触发 GitHub HTTP 429 限流，已进入冷却退避（第 %d 次，预计 %s 后重试）: %w", st.Consecutive429, st.RetryAfter, err)
+			}
+			return nil, err
+		}
+		pushed = true
 	}
+	clearSyncRateLimitState(dir)
 	status, _ := git("status", "--short", "--branch")
 	res := map[string]any{
 		"committed": committed,
 		"summary":   summary,
 		"pulled":    true,
-		"pushed":    true,
+		"pushed":    pushed,
 		"status":    status,
 	}
 	if len(skippedAtt) > 0 {

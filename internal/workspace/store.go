@@ -193,6 +193,9 @@ func encode(r Record) ([]byte, error) {
 		delete(fields, k)
 	}
 	delete(fields, "upstream")
+	if r.State == "agent" {
+		delete(fields, "lastPoll")
+	}
 	h, e := yaml.Marshal(fields)
 	if e != nil {
 		return nil, e
@@ -617,6 +620,7 @@ func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f
 		}
 		recordCacheMu.Unlock()
 	}
+	mergeRuntimeAgentPolls(dir, s.Records)
 	return f(s)
 }
 
