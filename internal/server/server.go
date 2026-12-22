@@ -74,12 +74,14 @@ func serveAttachment(w http.ResponseWriter, r *http.Request, dir string) {
 // Only read-only dashboard requests share decoded Markdown. Hash the bytes
 // under the store lock so external edits with unchanged timestamps are visible.
 type briefCache struct {
-	snapshot        string
-	catalogStamp    string
-	memoriesStamp   string
-	openNoticeStamp string
-	mu              sync.Mutex
-	previous        map[[sha256.Size]byte]workspace.Record
+	snapshot         string
+	catalogStamp     string
+	memoriesStamp    string
+	openNoticeStamp  string
+	lastFingerprint  string
+	nextTimeBoundary time.Time
+	mu               sync.Mutex
+	previous         map[[sha256.Size]byte]workspace.Record
 }
 
 func recordIDsStamp(v any) string {
@@ -94,9 +96,54 @@ func recordIDsStamp(v any) string {
 	return strings.Join(ids, ",")
 }
 
+// earliestTimeBoundary finds the soonest future timestamp (snoozed notice
+// expiry or active schedule due time) that could change Brief() output without
+// any file modification on disk.
+func earliestTimeBoundary(records []workspace.Record, now time.Time) time.Time {
+	var earliest time.Time
+	consider := func(raw string) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return
+		}
+		t, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			t, err = time.Parse(time.RFC3339, raw)
+			if err != nil {
+				return
+			}
+		}
+		if !t.After(now) {
+			return
+		}
+		if earliest.IsZero() || t.Before(earliest) {
+			earliest = t
+		}
+	}
+	for _, r := range records {
+		if r.SnoozedUntil != "" && (r.State == "snoozed" || r.State == "open") {
+			consider(r.SnoozedUntil)
+		}
+		if r.NextRunAt != "" && r.State == "active" {
+			consider(r.NextRunAt)
+		}
+	}
+	return earliest
+}
+
 func (c *briefCache) read(dir string, in workspace.Input) (any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	// Stat-only fast path: when the client already holds our current snapshot,
+	// no time boundary (notice snooze / schedule due) has elapsed, and no file
+	// is inside the 2s racy-clean window, skip all ReadFile/SHA256/Brief work.
+	fp, racy, fpErr := workspace.StoreFingerprint(dir)
+	if fpErr == nil && !racy && c.snapshot != "" && c.lastFingerprint != "" && fp == c.lastFingerprint &&
+		in.Since == c.snapshot && (c.nextTimeBoundary.IsZero() || time.Now().Before(c.nextTimeBoundary)) {
+		return map[string]string{"snapshot": c.snapshot}, nil
+	}
+
 	current := make(map[[sha256.Size]byte]workspace.Record, len(c.previous))
 	changed := c.snapshot == ""
 	parse := func(raw []byte) (workspace.Record, error) {
@@ -125,6 +172,14 @@ func (c *briefCache) read(dir string, in workspace.Input) (any, error) {
 			c.openNoticeStamp = noticeStamp
 		}
 		c.previous = current
+		if recs, ok := result["records"].([]workspace.Record); ok {
+			c.nextTimeBoundary = earliestTimeBoundary(recs, time.Now())
+		}
+		if fpErr == nil && !racy {
+			c.lastFingerprint = fp
+		} else {
+			c.lastFingerprint = ""
+		}
 		if in.Since == c.snapshot {
 			return map[string]string{"snapshot": c.snapshot}, nil
 		}

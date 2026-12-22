@@ -2,8 +2,32 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
+private let isoStyleWithFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+private let isoStyleNoFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+private final class WorkDateCache: @unchecked Sendable {
+  private let lock = NSLock()
+  private var cache: [String: Date] = [:]
+  func parse(_ value: String) -> Date? {
+    if value.isEmpty { return nil }
+    lock.lock()
+    if let hit = cache[value] {
+      lock.unlock()
+      return hit
+    }
+    lock.unlock()
+    let style = value.contains(".") ? isoStyleWithFraction : isoStyleNoFraction
+    guard let parsed = try? style.parse(value) else { return nil }
+    lock.lock()
+    if cache.count > 4096 { cache.removeAll(keepingCapacity: true) }
+    cache[value] = parsed
+    lock.unlock()
+    return parsed
+  }
+}
+private let workDateCache = WorkDateCache()
+
 func workDate(_ value: String) -> Date? {
-  try? Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains(".")).parse(value)
+  workDateCache.parse(value)
 }
 func workRelativeTime(_ iso: String) -> String {
   guard let date = workDate(iso) else { return "" }
@@ -314,7 +338,10 @@ struct WorkspaceAPI {
   func get<T: Decodable>(_ type: T.Type, _ action: String, _ fields: [String: Any] = [:])
     async throws -> T
   {
-    try JSONDecoder().decode(type, from: try await request(action, fields))
+    let data = try await request(action, fields)
+    return try await Task.detached(priority: .userInitiated) {
+      try JSONDecoder().decode(type, from: data)
+    }.value
   }
 }
 struct PanelRoute: Hashable {
@@ -867,28 +894,18 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
     }
     switch area {
     case .board:
-      let prioRank: (String?) -> Int = { p in
-        switch p {
-        case "P0": return 0
-        case "P1": return 1
-        case "P2": return 2
-        case "P3": return 3
-        case "P4": return 4
-        default: return 5
-        }
-      }
       let attention = records
         .filter { $0.isTask && ($0.isUrgentDecision || ["review", "verify"].contains($0.state)) }
         .sorted {
-          ($0.isUrgentDecision ? 0 : 1, prioRank($0.priority), $1.updated)
-            < ($1.isUrgentDecision ? 0 : 1, prioRank($1.priority), $0.updated)
+          ($0.isUrgentDecision ? 0 : 1, priorityRank($0.priority), $1.updated)
+            < ($1.isUrgentDecision ? 0 : 1, priorityRank($1.priority), $0.updated)
         }
         .map(workRow)
       let activeTasks = records
         .filter { $0.isTask && ["doing", "ready"].contains($0.state) && !$0.isUrgentDecision }
         .sorted {
-          ($0.state == "doing" ? 0 : 1, prioRank($0.priority), $1.updated)
-            < ($1.state == "doing" ? 0 : 1, prioRank($1.priority), $0.updated)
+          ($0.state == "doing" ? 0 : 1, priorityRank($0.priority), $1.updated)
+            < ($1.state == "doing" ? 0 : 1, priorityRank($1.priority), $0.updated)
         }
         .prefix(12)
         .map(workRow)
@@ -899,7 +916,7 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
         .map(workRow)
       let activeTodos = records
         .filter { $0.isTodo && $0.state == "todo" }
-        .sorted { (prioRank($0.priority), $1.updated) < (prioRank($1.priority), $0.updated) }
+        .sorted { (priorityRank($0.priority), $1.updated) < (priorityRank($1.priority), $0.updated) }
         .prefix(10)
         .map(workRow)
       let recentDone = records
@@ -977,8 +994,19 @@ func sortedOpenNotices(_ notices: [WorkRecord]) -> [WorkRecord] {
           group("review", "待确认", items.map(workRow), always: true)
         case .active:
           let items = records.filter { workflowStage.matches($0) }
-            .sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }
-          group("tasks", "进行中", items.map(workRow), always: true)
+          let doing = items.filter { effectiveState($0) == "doing" }
+            .sorted { (priorityRank($0.priority), $1.updated) < (priorityRank($1.priority), $0.updated) }
+          let ready = items.filter { effectiveState($0) == "ready" }
+            .sorted { (priorityRank($0.priority), $1.updated) < (priorityRank($1.priority), $0.updated) }
+          let backlog = items.filter { effectiveState($0) == "backlog" }
+            .sorted { (priorityRank($0.priority), $1.updated) < (priorityRank($1.priority), $0.updated) }
+          if doing.isEmpty && ready.isEmpty && backlog.isEmpty {
+            group("tasks", "进行中", [], always: true)
+          } else {
+            group("tasks-doing", "正在执行", doing.map(workRow))
+            group("tasks-ready", "已就绪", ready.map(workRow))
+            group("tasks-backlog", "待安排", backlog.map(workRow))
+          }
         case .done:
           let items = records.filter { workflowStage.matches($0) }
             .sorted { $0.updated > $1.updated }

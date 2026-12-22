@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -26,104 +27,104 @@ type Check struct {
 	Done bool   `json:"done"`
 }
 type Event struct {
-	At     string `json:"at"`
-	Actor  string `json:"actor"`
-	Action string `json:"action"`
-	Note   string `json:"note,omitempty"`
+	At     string `json:"at" yaml:"at"`
+	Actor  string `json:"actor" yaml:"actor"`
+	Action string `json:"action" yaml:"action"`
+	Note   string `json:"note,omitempty" yaml:"note,omitempty"`
 }
 type Record struct {
-	LastPoll         string            `json:"lastPoll,omitempty"`
-	Order            int               `json:"order,omitempty"`
-	Shape            string            `json:"shape,omitempty"`
-	Blueprint        string            `json:"blueprint,omitempty"`
-	NextStep         string            `json:"nextStep,omitempty"`
-	Repos            []string          `json:"repos,omitempty"`
-	URL              string            `json:"url,omitempty"`
-	ID               string            `json:"id"`
-	Title            string            `json:"title"`
-	State            string            `json:"state"`
-	Created          string            `json:"created"`
-	Updated          string            `json:"updated"`
-	Revision         int               `json:"revision"`
-	Product          string            `json:"product,omitempty"`
-	Priority         string            `json:"priority,omitempty"`
-	Kind             string            `json:"kind,omitempty"`
-	SuggestionState  string            `json:"suggestion_state,omitempty"`
-	DecisionReason   string            `json:"decision_reason,omitempty"`
-	ConvertedTo      []string          `json:"converted_to,omitempty"`
-	Doc              string            `json:"doc,omitempty"`
-	Reporter         string            `json:"reporter,omitempty"`
-	SourceChannel    string            `json:"source_channel,omitempty"`
-	Reviewer         string            `json:"reviewer,omitempty"`
-	Verifier         string            `json:"verifier,omitempty"`
-	IssueURL         string            `json:"issue_url,omitempty"`
-	NeedDecision     bool              `json:"need_decision,omitempty"`
-	DependsOn        []string          `json:"depends_on,omitempty"`
-	Source           []string          `json:"source,omitempty"`
-	Upstream         []UpstreamSummary `json:"upstream,omitempty"`
-	Assignee         string            `json:"assignee,omitempty"`
-	SuggestedHarness string            `json:"suggested_harness,omitempty"`
-	SuggestedModel   string            `json:"suggested_model,omitempty"`
-	SuggestedBot     string            `json:"suggested_bot,omitempty"`
-	SuggestReason    string            `json:"suggest_reason,omitempty"`
-	Owner            string            `json:"owner,omitempty"`
-	SessionRef       string            `json:"session_ref,omitempty"`
-	NeedsPlan        bool              `json:"review,omitempty"`
-	NeedsVerify      bool              `json:"verify,omitempty"`
-	Approved         bool              `json:"approved,omitempty"`
-	PlanBy           string            `json:"planBy,omitempty"`
-	ReportBy         string            `json:"reportBy,omitempty"`
-	DeliveryRevision int               `json:"deliveryRevision,omitempty"`
-	TargetRevision   int               `json:"targetRevision,omitempty"`
-	Target           string            `json:"target,omitempty"`
-	Exclude          string            `json:"exclude,omitempty"`
-	SupersededBy     string            `json:"superseded_by,omitempty"`
-	StartAfter       string            `json:"start_after,omitempty"`
-	History          []Event           `json:"history,omitempty"`
-	Body             string            `json:"body"`
-	Checks           []Check           `json:"checks,omitempty"`
-	Plan             string            `json:"plan,omitempty"`
-	Report           string            `json:"report,omitempty"`
-	Evidence         string            `json:"evidence,omitempty"`
-	Steps            string            `json:"steps,omitempty"`
-	Issues           string            `json:"issues,omitempty"`
-	ScheduleMode     string            `json:"schedule_mode,omitempty"`
-	ScheduleSpec     string            `json:"schedule_spec,omitempty"`
-	Timezone         string            `json:"timezone,omitempty"`
-	MissPolicy       string            `json:"miss_policy,omitempty"`
-	ScheduleTarget   string            `json:"schedule_target,omitempty"`
-	DispatchMode     string            `json:"dispatch_mode,omitempty"`
-	HostTag          string            `json:"host_tag,omitempty"`
-	AutoReady        bool              `json:"auto_ready,omitempty"`
-	ActiveInstanceID string            `json:"active_instance_id,omitempty"`
-	LastRunAt        string            `json:"last_run_at,omitempty"`
-	LastPeriodKey    string            `json:"last_period_key,omitempty"`
-	NextRunAt        string            `json:"next_run_at,omitempty"`
-	ScheduleID       string            `json:"schedule_id,omitempty"`
-	PeriodKey        string            `json:"period_key,omitempty"`
-	NoticeKey        string            `json:"notice_key,omitempty"`
-	Severity         string            `json:"severity,omitempty"`
-	SourceKind       string            `json:"source_kind,omitempty"`
-	Occurrences      int               `json:"occurrences,omitempty"`
-	FailureThreshold int               `json:"failure_threshold,omitempty"`
-	FirstSeenAt      string            `json:"first_seen_at,omitempty"`
-	LastSeenAt       string            `json:"last_seen_at,omitempty"`
-	ResolvedAt       string            `json:"resolved_at,omitempty"`
-	SnoozedUntil     string            `json:"snoozed_until,omitempty"`
-	NotifiedAt       string            `json:"notified_at,omitempty"`
-	AgentHarness     string            `json:"agent_harness,omitempty"`
-	AgentSessionMode string            `json:"agent_session_mode,omitempty"`
-	AgentModel       string            `json:"agent_model,omitempty"`
-	AgentEffort      string            `json:"agent_effort,omitempty"`
-	AgentRoles       []string          `json:"agent_roles,omitempty"`
-	AgentProducts    []string          `json:"agent_products,omitempty"`
-	AgentPriorities  []string          `json:"agent_priorities,omitempty"`
-	AgentReadOnly    bool              `json:"agent_read_only,omitempty"`
-	AgentStatus      string            `json:"agent_status,omitempty"`
-	AgentResumeAt    string            `json:"agent_resume_at,omitempty"`
-	AgentMaxDaily    int               `json:"agent_max_daily,omitempty"`
-	AgentTimeoutSec  int               `json:"agent_timeout_sec,omitempty"`
-	AgentCommand     []string          `json:"agent_command,omitempty"`
+	LastPoll         string            `json:"lastPoll,omitempty" yaml:"lastPoll,omitempty"`
+	Order            int               `json:"order,omitempty" yaml:"order,omitempty"`
+	Shape            string            `json:"shape,omitempty" yaml:"shape,omitempty"`
+	Blueprint        string            `json:"blueprint,omitempty" yaml:"blueprint,omitempty"`
+	NextStep         string            `json:"nextStep,omitempty" yaml:"nextStep,omitempty"`
+	Repos            []string          `json:"repos,omitempty" yaml:"repos,omitempty"`
+	URL              string            `json:"url,omitempty" yaml:"url,omitempty"`
+	ID               string            `json:"id" yaml:"id"`
+	Title            string            `json:"title" yaml:"title"`
+	State            string            `json:"state" yaml:"state"`
+	Created          string            `json:"created" yaml:"created"`
+	Updated          string            `json:"updated" yaml:"updated"`
+	Revision         int               `json:"revision" yaml:"revision"`
+	Product          string            `json:"product,omitempty" yaml:"product,omitempty"`
+	Priority         string            `json:"priority,omitempty" yaml:"priority,omitempty"`
+	Kind             string            `json:"kind,omitempty" yaml:"kind,omitempty"`
+	SuggestionState  string            `json:"suggestion_state,omitempty" yaml:"suggestion_state,omitempty"`
+	DecisionReason   string            `json:"decision_reason,omitempty" yaml:"decision_reason,omitempty"`
+	ConvertedTo      []string          `json:"converted_to,omitempty" yaml:"converted_to,omitempty"`
+	Doc              string            `json:"doc,omitempty" yaml:"doc,omitempty"`
+	Reporter         string            `json:"reporter,omitempty" yaml:"reporter,omitempty"`
+	SourceChannel    string            `json:"source_channel,omitempty" yaml:"source_channel,omitempty"`
+	Reviewer         string            `json:"reviewer,omitempty" yaml:"reviewer,omitempty"`
+	Verifier         string            `json:"verifier,omitempty" yaml:"verifier,omitempty"`
+	IssueURL         string            `json:"issue_url,omitempty" yaml:"issue_url,omitempty"`
+	NeedDecision     bool              `json:"need_decision,omitempty" yaml:"need_decision,omitempty"`
+	DependsOn        []string          `json:"depends_on,omitempty" yaml:"depends_on,omitempty"`
+	Source           []string          `json:"source,omitempty" yaml:"source,omitempty"`
+	Upstream         []UpstreamSummary `json:"upstream,omitempty" yaml:"-"`
+	Assignee         string            `json:"assignee,omitempty" yaml:"assignee,omitempty"`
+	SuggestedHarness string            `json:"suggested_harness,omitempty" yaml:"suggested_harness,omitempty"`
+	SuggestedModel   string            `json:"suggested_model,omitempty" yaml:"suggested_model,omitempty"`
+	SuggestedBot     string            `json:"suggested_bot,omitempty" yaml:"suggested_bot,omitempty"`
+	SuggestReason    string            `json:"suggest_reason,omitempty" yaml:"suggest_reason,omitempty"`
+	Owner            string            `json:"owner,omitempty" yaml:"owner,omitempty"`
+	SessionRef       string            `json:"session_ref,omitempty" yaml:"session_ref,omitempty"`
+	NeedsPlan        bool              `json:"review,omitempty" yaml:"review,omitempty"`
+	NeedsVerify      bool              `json:"verify,omitempty" yaml:"verify,omitempty"`
+	Approved         bool              `json:"approved,omitempty" yaml:"approved,omitempty"`
+	PlanBy           string            `json:"planBy,omitempty" yaml:"planBy,omitempty"`
+	ReportBy         string            `json:"reportBy,omitempty" yaml:"reportBy,omitempty"`
+	DeliveryRevision int               `json:"deliveryRevision,omitempty" yaml:"deliveryRevision,omitempty"`
+	TargetRevision   int               `json:"targetRevision,omitempty" yaml:"targetRevision,omitempty"`
+	Target           string            `json:"target,omitempty" yaml:"target,omitempty"`
+	Exclude          string            `json:"exclude,omitempty" yaml:"exclude,omitempty"`
+	SupersededBy     string            `json:"superseded_by,omitempty" yaml:"superseded_by,omitempty"`
+	StartAfter       string            `json:"start_after,omitempty" yaml:"start_after,omitempty"`
+	History          []Event           `json:"history,omitempty" yaml:"history,omitempty"`
+	Body             string            `json:"body" yaml:"-"`
+	Checks           []Check           `json:"checks,omitempty" yaml:"-"`
+	Plan             string            `json:"plan,omitempty" yaml:"-"`
+	Report           string            `json:"report,omitempty" yaml:"-"`
+	Evidence         string            `json:"evidence,omitempty" yaml:"-"`
+	Steps            string            `json:"steps,omitempty" yaml:"-"`
+	Issues           string            `json:"issues,omitempty" yaml:"-"`
+	ScheduleMode     string            `json:"schedule_mode,omitempty" yaml:"schedule_mode,omitempty"`
+	ScheduleSpec     string            `json:"schedule_spec,omitempty" yaml:"schedule_spec,omitempty"`
+	Timezone         string            `json:"timezone,omitempty" yaml:"timezone,omitempty"`
+	MissPolicy       string            `json:"miss_policy,omitempty" yaml:"miss_policy,omitempty"`
+	ScheduleTarget   string            `json:"schedule_target,omitempty" yaml:"schedule_target,omitempty"`
+	DispatchMode     string            `json:"dispatch_mode,omitempty" yaml:"dispatch_mode,omitempty"`
+	HostTag          string            `json:"host_tag,omitempty" yaml:"host_tag,omitempty"`
+	AutoReady        bool              `json:"auto_ready,omitempty" yaml:"auto_ready,omitempty"`
+	ActiveInstanceID string            `json:"active_instance_id,omitempty" yaml:"active_instance_id,omitempty"`
+	LastRunAt        string            `json:"last_run_at,omitempty" yaml:"last_run_at,omitempty"`
+	LastPeriodKey    string            `json:"last_period_key,omitempty" yaml:"last_period_key,omitempty"`
+	NextRunAt        string            `json:"next_run_at,omitempty" yaml:"next_run_at,omitempty"`
+	ScheduleID       string            `json:"schedule_id,omitempty" yaml:"schedule_id,omitempty"`
+	PeriodKey        string            `json:"period_key,omitempty" yaml:"period_key,omitempty"`
+	NoticeKey        string            `json:"notice_key,omitempty" yaml:"notice_key,omitempty"`
+	Severity         string            `json:"severity,omitempty" yaml:"severity,omitempty"`
+	SourceKind       string            `json:"source_kind,omitempty" yaml:"source_kind,omitempty"`
+	Occurrences      int               `json:"occurrences,omitempty" yaml:"occurrences,omitempty"`
+	FailureThreshold int               `json:"failure_threshold,omitempty" yaml:"failure_threshold,omitempty"`
+	FirstSeenAt      string            `json:"first_seen_at,omitempty" yaml:"first_seen_at,omitempty"`
+	LastSeenAt       string            `json:"last_seen_at,omitempty" yaml:"last_seen_at,omitempty"`
+	ResolvedAt       string            `json:"resolved_at,omitempty" yaml:"resolved_at,omitempty"`
+	SnoozedUntil     string            `json:"snoozed_until,omitempty" yaml:"snoozed_until,omitempty"`
+	NotifiedAt       string            `json:"notified_at,omitempty" yaml:"notified_at,omitempty"`
+	AgentHarness     string            `json:"agent_harness,omitempty" yaml:"agent_harness,omitempty"`
+	AgentSessionMode string            `json:"agent_session_mode,omitempty" yaml:"agent_session_mode,omitempty"`
+	AgentModel       string            `json:"agent_model,omitempty" yaml:"agent_model,omitempty"`
+	AgentEffort      string            `json:"agent_effort,omitempty" yaml:"agent_effort,omitempty"`
+	AgentRoles       []string          `json:"agent_roles,omitempty" yaml:"agent_roles,omitempty"`
+	AgentProducts    []string          `json:"agent_products,omitempty" yaml:"agent_products,omitempty"`
+	AgentPriorities  []string          `json:"agent_priorities,omitempty" yaml:"agent_priorities,omitempty"`
+	AgentReadOnly    bool              `json:"agent_read_only,omitempty" yaml:"agent_read_only,omitempty"`
+	AgentStatus      string            `json:"agent_status,omitempty" yaml:"agent_status,omitempty"`
+	AgentResumeAt    string            `json:"agent_resume_at,omitempty" yaml:"agent_resume_at,omitempty"`
+	AgentMaxDaily    int               `json:"agent_max_daily,omitempty" yaml:"agent_max_daily,omitempty"`
+	AgentTimeoutSec  int               `json:"agent_timeout_sec,omitempty" yaml:"agent_timeout_sec,omitempty"`
+	AgentCommand     []string          `json:"agent_command,omitempty" yaml:"agent_command,omitempty"`
 }
 
 type UpstreamSummary struct {
@@ -182,22 +183,11 @@ var sections = []string{"body", "checks", "plan", "report", "evidence", "steps",
 var labels = []string{"需求或原始想法", "验收清单", "实施方案", "交付结果", "验证证据", "如何体验", "遗留问题"}
 
 func encode(r Record) ([]byte, error) {
-	fields := map[string]any{}
-	raw, e := json.Marshal(r)
-	if e != nil {
-		return nil, e
+	enc := r
+	if enc.State == "agent" {
+		enc.LastPoll = ""
 	}
-	if e = json.Unmarshal(raw, &fields); e != nil {
-		return nil, e
-	}
-	for _, k := range sections {
-		delete(fields, k)
-	}
-	delete(fields, "upstream")
-	if r.State == "agent" {
-		delete(fields, "lastPoll")
-	}
-	h, e := yaml.Marshal(fields)
+	h, e := yaml.Marshal(&enc)
 	if e != nil {
 		return nil, e
 	}
@@ -229,16 +219,8 @@ func decode(data []byte) (Record, error) {
 	if !ok || !strings.HasPrefix(header, "---\n") {
 		return r, errors.New("Markdown 文件头无效")
 	}
-	// JSON tags define the wire and disk field names.
-	var m map[string]any
-	if e := yaml.Unmarshal([]byte(header[4:]), &m); e != nil {
-		return r, e
-	}
-	j, e := json.Marshal(m)
-	if e != nil {
-		return r, e
-	}
-	if e = json.Unmarshal(j, &r); e != nil {
+	// Direct YAML unmarshal into Record avoids intermediate map + JSON round-trips.
+	if e := yaml.Unmarshal([]byte(header[4:]), &r); e != nil {
 		return r, e
 	}
 	dest := map[string]*string{"body": &r.Body, "plan": &r.Plan, "report": &r.Report, "evidence": &r.Evidence, "steps": &r.Steps, "issues": &r.Issues}
@@ -496,19 +478,91 @@ func decodeCached(fullPath string, st os.FileInfo) (Record, error) {
 	return r, nil
 }
 
+var allStoreSubdirs = []string{"inbox", "tasks", "catalog", "todos", "schedules", "notices"}
+
 func withStore(dir string, f func(*Store) (any, error)) (any, error) {
-	return loadStore(dir, true, nil, f)
+	return loadStoreSubdirs(dir, true, allStoreSubdirs, nil, f)
 }
 
 func readOnlyStore(dir string, f func(*Store) (any, error)) (any, error) {
-	return loadStore(dir, false, nil, f)
+	return loadStoreSubdirs(dir, false, allStoreSubdirs, nil, f)
+}
+
+func readOnlySubdirs(dir string, subdirs []string, f func(*Store) (any, error)) (any, error) {
+	return loadStoreSubdirs(dir, false, subdirs, nil, f)
 }
 
 func readStore(dir string, parse func([]byte) (Record, error), f func(*Store) (any, error)) (any, error) {
-	return loadStore(dir, false, parse, f)
+	return loadStoreSubdirs(dir, false, allStoreSubdirs, parse, f)
 }
 
-func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f func(*Store) (any, error)) (any, error) {
+// StoreFingerprint computes a stat-only digest across all managed workspace
+// files, catalog.json, memories files, and .runtime/agent-polls.json without
+// reading or parsing any Markdown record. racy is true when a crash journal
+// exists or any file's mtime is within the 2-second git-style racy-clean window.
+func StoreFingerprint(dir string) (string, bool, error) {
+	if e := validateDataDir(dir); e != nil {
+		return "", false, e
+	}
+	if e := regular(dir, fm); e != nil {
+		return "", false, e
+	}
+	fd, e := os.Open(dir)
+	if e != nil {
+		return "", false, e
+	}
+	defer fd.Close()
+	if e = syscall.Flock(int(fd.Fd()), syscall.LOCK_SH); e != nil {
+		return "", false, e
+	}
+	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
+
+	if _, je := os.Lstat(filepath.Join(dir, journal)); !os.IsNotExist(je) {
+		return "", true, nil
+	}
+	h := sha256.New()
+	nowTime := time.Now()
+	racy := false
+	for _, d := range allStoreSubdirs {
+		entries, err := os.ReadDir(filepath.Join(dir, d))
+		if err != nil {
+			return "", true, nil
+		}
+		for _, x := range entries {
+			if filepath.Ext(x.Name()) != ".md" {
+				continue
+			}
+			fullPath := filepath.Join(dir, d, x.Name())
+			st, err := os.Lstat(fullPath)
+			if err != nil || !st.Mode().IsRegular() {
+				return "", true, nil
+			}
+			if nowTime.Sub(st.ModTime()) <= 2*time.Second {
+				racy = true
+			}
+			fmt.Fprintf(h, "%s/%s:%d:%d\n", d, x.Name(), st.ModTime().UnixNano(), st.Size())
+		}
+	}
+	if st, err := os.Stat(filepath.Join(dir, "catalog.json")); err == nil && nowTime.Sub(st.ModTime()) <= 2*time.Second {
+		racy = true
+	}
+	for _, name := range []string{"links.yaml", "_inbox.md"} {
+		if st, err := os.Stat(filepath.Join(dir, "memories", name)); err == nil && nowTime.Sub(st.ModTime()) <= 2*time.Second {
+			racy = true
+		}
+	}
+	fmt.Fprintf(h, "catalog:%s\n", catalogStamp(dir))
+	fmt.Fprintf(h, "memories:%s\n", memoriesStamp(dir))
+	if st, err := os.Stat(filepath.Join(dir, ".runtime", agentPollCacheFileName)); err == nil {
+		if nowTime.Sub(st.ModTime()) <= 2*time.Second {
+			racy = true
+		}
+		fmt.Fprintf(h, "polls:%d:%d\n", st.ModTime().UnixNano(), st.Size())
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), racy, nil
+}
+
+func loadStoreSubdirs(dir string, exclusive bool, targetSubdirs []string, parse func([]byte) (Record, error), f func(*Store) (any, error)) (any, error) {
 	if e := validateDataDir(dir); e != nil {
 		return nil, e
 	}
@@ -534,7 +588,12 @@ func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f
 	}
 	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
 	s := &Store{dir, map[string]Record{}}
-	subdirs := []string{"inbox", "tasks", "catalog", "todos", "schedules", "notices"}
+	subdirs := allStoreSubdirs
+	scanSubdirs := targetSubdirs
+	if len(scanSubdirs) == 0 {
+		scanSubdirs = allStoreSubdirs
+	}
+	fullScan := len(scanSubdirs) == len(allStoreSubdirs)
 	needsWrite := exclusive
 	if !needsWrite {
 		// Upgrade to LOCK_EX if any managed subdir is missing or a crash journal exists.
@@ -572,8 +631,14 @@ func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f
 			return nil, e
 		}
 	}
+	type fileItem struct {
+		relPath  string
+		fullPath string
+		st       os.FileInfo
+	}
+	var items []fileItem
 	seenPaths := map[string]bool{}
-	for _, d := range subdirs {
+	for _, d := range scanSubdirs {
 		entries, e := os.ReadDir(filepath.Join(dir, d))
 		if e != nil {
 			return nil, e
@@ -584,7 +649,9 @@ func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f
 			}
 			p := filepath.Join(d, x.Name())
 			fullPath := filepath.Join(dir, p)
-			seenPaths[fullPath] = true
+			if fullScan {
+				seenPaths[fullPath] = true
+			}
 			st, e := os.Lstat(fullPath)
 			if e != nil {
 				return nil, e
@@ -592,26 +659,74 @@ func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f
 			if !st.Mode().IsRegular() {
 				return nil, fmt.Errorf("工作区文件类型无效 %s", p)
 			}
+			items = append(items, fileItem{relPath: p, fullPath: fullPath, st: st})
+		}
+	}
+	if parse == nil && len(items) >= 16 {
+		results := make([]Record, len(items))
+		errs := make([]error, len(items))
+		workers := runtime.NumCPU()
+		if workers > 8 {
+			workers = 8
+		}
+		if workers > len(items) {
+			workers = len(items)
+		}
+		jobs := make(chan int, len(items))
+		for i := range items {
+			jobs <- i
+		}
+		close(jobs)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					it := items[idx]
+					r, err := decodeCached(it.fullPath, it.st)
+					if err != nil {
+						errs[idx] = fmt.Errorf("%s: %w", it.relPath, err)
+						continue
+					}
+					if it.relPath != filename(r) {
+						errs[idx] = fmt.Errorf("记录编号与路径不符 %s", it.relPath)
+						continue
+					}
+					results[idx] = r
+				}
+			}()
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				return nil, err
+			}
+			s.Records[results[i].ID] = results[i]
+		}
+	} else {
+		for _, it := range items {
 			var r Record
+			var e error
 			if parse != nil {
-				b, e := os.ReadFile(fullPath)
-				if e != nil {
-					return nil, e
+				b, err := os.ReadFile(it.fullPath)
+				if err != nil {
+					return nil, err
 				}
 				r, e = parse(b)
 			} else {
-				r, e = decodeCached(fullPath, st)
+				r, e = decodeCached(it.fullPath, it.st)
 			}
 			if e != nil {
-				return nil, fmt.Errorf("%s: %w", p, e)
+				return nil, fmt.Errorf("%s: %w", it.relPath, e)
 			}
-			if p != filename(r) {
-				return nil, fmt.Errorf("记录编号与路径不符 %s", p)
+			if it.relPath != filename(r) {
+				return nil, fmt.Errorf("记录编号与路径不符 %s", it.relPath)
 			}
 			s.Records[r.ID] = r
 		}
 	}
-	if parse == nil {
+	if parse == nil && fullScan {
 		prefix := filepath.Clean(dir) + string(os.PathSeparator)
 		recordCacheMu.Lock()
 		for k := range recordCache {
@@ -621,7 +736,9 @@ func loadStore(dir string, exclusive bool, parse func([]byte) (Record, error), f
 		}
 		recordCacheMu.Unlock()
 	}
-	mergeRuntimeAgentPolls(dir, s.Records)
+	if fullScan || slices.Contains(scanSubdirs, "catalog") {
+		mergeRuntimeAgentPolls(dir, s.Records)
+	}
 	return f(s)
 }
 

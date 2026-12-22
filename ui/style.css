@@ -292,15 +292,10 @@ main {
   margin-bottom: 20px;
   gap: 12px;
 }
-.date,
-.rail-caption {
+.date {
   font-size: 12px;
   color: var(--soft);
   margin-bottom: 6px;
-}
-.rail-caption {
-  margin-bottom: 14px;
-  font-weight: 570;
 }
 .primary,
 .lead-button,
@@ -408,12 +403,6 @@ main {
   overflow-x: auto;
   padding: 2px 0;
 }
-.wf-sep {
-  color: var(--faint);
-  font-size: 13px;
-  flex-shrink: 0;
-  user-select: none;
-}
 .wf-step {
   flex: 1 1 0;
   min-width: 96px;
@@ -446,10 +435,6 @@ main {
   gap: 5px;
   min-width: 0;
 }
-.wf-num {
-  font-size: 11px;
-  color: var(--faint);
-}
 .wf-label {
   font-size: 12px;
   font-weight: 560;
@@ -473,11 +458,6 @@ main {
 .wf-step.has-alert:not(.active) .wf-count {
   background: #d97724;
   color: white;
-}
-.wf-reset {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 4px;
 }
 .decision {
   border: 1px solid #e5ded0;
@@ -2020,18 +2000,6 @@ details[open] > summary + * {
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
-.prod-track {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--line);
-  overflow: hidden;
-}
-.prod-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent, #0f6b5b);
-}
 @media (prefers-color-scheme: dark) {
   .badge-new.hot {
     background: rgba(251, 191, 36, 0.16);
@@ -2067,19 +2035,6 @@ details[open] > summary + * {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-.sync-track {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--line);
-  overflow: hidden;
-}
-.sync-bar {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--tint);
-  transition: width 0.25s ease;
 }
 .sync-step {
   font-size: 11.5px;
@@ -2241,23 +2196,6 @@ details[open] > summary + * {
 .sched-row:hover {
   background: #f7f7fa;
   border-radius: 6px;
-}
-.sched-row .sched-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 0;
-  text-align: left;
-}
-.sched-row .sched-main strong {
-  font-weight: 550;
-}
-.sched-row .sched-main small {
-  display: block;
-  font-size: 11px;
-  color: var(--faint);
 }
 .sched-row-actions {
   display: inline-flex;

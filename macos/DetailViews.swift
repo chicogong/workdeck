@@ -750,9 +750,35 @@ struct ProductDetail: View {
         $0.isTask && names.contains(($0.product ?? "").lowercased())
       }
       if !linked.isEmpty {
-        VStack(alignment: .leading) {
+        let activeLinked = linked.filter { !["done", "canceled"].contains($0.state) }
+        let closedLinked = linked.filter { ["done", "canceled"].contains($0.state) }
+        VStack(alignment: .leading, spacing: 6) {
           Text("关联工作").font(.headline)
-          ForEach(linked) { r in Button(r.title) { model.reveal(r) }.buttonStyle(.link) }
+          if !activeLinked.isEmpty {
+            ForEach(activeLinked) { r in
+              HStack(spacing: 6) {
+                Text(stateNames[r.state] ?? r.state)
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .padding(.horizontal, 5)
+                  .padding(.vertical, 1)
+                  .background(.quaternary, in: Capsule())
+                Button(r.title) { model.reveal(r) }.buttonStyle(.link)
+              }
+            }
+          }
+          if !closedLinked.isEmpty {
+            DisclosureGroup("已完成 / 已取消 (\(closedLinked.count))") {
+              VStack(alignment: .leading, spacing: 4) {
+                ForEach(closedLinked) { r in
+                  Button(r.title) { model.reveal(r) }.buttonStyle(.link)
+                }
+              }
+              .padding(.top, 4)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+          }
         }
       }
       if let raw = p.url, let url = URL(string: raw), url.scheme == "https" {
