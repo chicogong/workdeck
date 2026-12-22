@@ -1,5 +1,4 @@
-import AppKit
-import SwiftUI
+import Foundation
 
 private let isoStyleWithFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 private let isoStyleNoFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
