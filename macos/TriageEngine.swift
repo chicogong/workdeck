@@ -302,7 +302,8 @@ private final class LockedDataBuffer: @unchecked Sendable {
     let allowedIDs = Set(snapshot.map(\.id))
     let allowedProducts = Set(products.map { $0.name.lowercased() })
     let productDisplayByLower = Dictionary(
-      uniqueKeysWithValues: products.map { ($0.name.lowercased(), $0.name) }
+      products.map { ($0.name.lowercased(), $0.name) },
+      uniquingKeysWith: { first, _ in first }
     )
     let dismissed = Set(cache?.dismissedSignatures ?? [])
     let prompt = buildPrompt(snapshot: snapshot, products: products.map(\.name))
@@ -354,7 +355,7 @@ private final class LockedDataBuffer: @unchecked Sendable {
     isApplyingID = proposal.id
     defer { isApplyingID = nil }
 
-    let recordByID = Dictionary(uniqueKeysWithValues: model.records.map { ($0.id, $0) })
+    let recordByID = Dictionary(model.records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let targets = proposal.targetIDs.compactMap { recordByID[$0] }
     guard !targets.isEmpty else {
       dismiss(proposal)
@@ -690,7 +691,7 @@ private final class LockedDataBuffer: @unchecked Sendable {
         } else if proc.terminationReason == .uncaughtSignal {
           continuation.resume(throwing: ChatFailure("整理超时或已取消（\(config.timeoutSec)s）。"))
         } else {
-          let rawDetail = !errStr.isEmpty ? errStr : outStr.trimmingCharacters(in: .whitespacesAndNewlines)
+          let rawDetail = Self.stripANSICodes(!errStr.isEmpty ? errStr : outStr).trimmingCharacters(in: .whitespacesAndNewlines)
           let detail = rawDetail.isEmpty ? "退出码 \(proc.terminationStatus)" : String(rawDetail.prefix(180))
           continuation.resume(throwing: ChatFailure("\(config.provider) 执行失败：\(detail)"))
         }
@@ -854,12 +855,16 @@ private final class LockedDataBuffer: @unchecked Sendable {
 
   /// Extracts assistant text from `opencode run --format json` NDJSON events,
   /// `claude -p --output-format json` wrapper, or plain text fallback.
-  func stripANSI(_ text: String) -> String {
+  nonisolated static func stripANSICodes(_ text: String) -> String {
     text.replacingOccurrences(
       of: "\\u{001B}\\[[0-9;?]*[ -/]*[@-~]",
       with: "",
       options: .regularExpression
     )
+  }
+
+  func stripANSI(_ text: String) -> String {
+    Self.stripANSICodes(text)
   }
 
   func extractAssistantText(from raw: String) -> String {

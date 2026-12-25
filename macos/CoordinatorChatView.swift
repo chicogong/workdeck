@@ -946,7 +946,7 @@ private struct TriageProposalsSection: View {
       case .unblockHint: return .orange
       }
     }()
-    let recordByID = Dictionary(uniqueKeysWithValues: model.records.map { ($0.id, $0) })
+    let recordByID = Dictionary(model.records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let firstRecord = proposal.targetIDs.compactMap { recordByID[$0] }.first
     let applying = triage.isApplyingID == proposal.id
 
