@@ -285,11 +285,11 @@ struct SourceColumn: View {
             .tag(area.rawValue)
           if area == .tray {
             SidebarLabel(
-              title: model.L("整理台", "Triage Desk"),
+              title: model.L("助手", "Assistant"),
               symbol: "sparkles"
             )
             .badge(triageBadgeCount)
-            .help(model.L("工作区值班整理台：卡点雷达、收口提案与 Bot 追问 (⌘J)", "Triage Desk: radar, proposals & Bot quick-ask (⌘J)"))
+            .help(model.L("\(model.coordinator.botName)：卡点巡检、AI 提案与对话 (⌘J)", "\(model.coordinator.botName): radar, AI proposals & chat (⌘J)"))
             .tag("agent:coordinator")
           }
         }

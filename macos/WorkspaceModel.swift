@@ -17,7 +17,7 @@ import UserNotifications
     let includeRepos: Bool
     let workflowStage: WorkflowStage
   }
-  private var recordsVersion = 0
+  private(set) var recordsVersion = 0
   private var catalogVersion = 0
   private var rowsCacheKey: RowsCacheKey?
   private var cachedRows: [TrayRow] = []

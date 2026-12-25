@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum TriageDeskTab: String, CaseIterable, Identifiable {
-  case desk = "整理台"
+  case desk = "巡检"
   case chat = "对话"
   var id: String { rawValue }
 }
@@ -163,12 +163,12 @@ struct CoordinatorChatView: View {
         Image(systemName: "sparkles")
           .font(.system(size: 13, weight: .semibold))
           .foregroundStyle(adaptivePine)
-        Text(model.L("工作区值班整理台", "Triage Desk"))
+        Text(chat.botName)
           .font(.headline)
           .lineLimit(1)
       }
       Picker("", selection: $activeTab) {
-        Text(model.L("整理台", "Desk")).tag(TriageDeskTab.desk)
+        Text(model.L("巡检", "Briefing")).tag(TriageDeskTab.desk)
         Text(
           chat.lines.isEmpty
             ? model.L("对话", "Chat")
@@ -247,7 +247,7 @@ struct CoordinatorChatView: View {
         // Layer 1: Deterministic Local Radar
         VStack(alignment: .leading, spacing: 8) {
           HStack(spacing: 8) {
-            Text(model.L("值班卡点雷达", "On-Duty Radar"))
+            Text(model.L("卡点雷达", "Blocked Radar"))
               .font(.subheadline.weight(.semibold))
             Text(model.L("本地扫描 · 0ms", "Local · 0ms"))
               .font(.caption2.weight(.medium))
