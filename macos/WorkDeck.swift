@@ -13,6 +13,7 @@ struct WorkspaceLocation: Decodable {
   private var startRequest = 0
   private var worker: Process?
   private var parentPipe: Pipe?
+  private var pendingOpenURLs: [URL] = []
 
   private var shouldPersistWindowFrame: Bool {
     ProcessInfo.processInfo.environment["WORKDECK_HOME"] == nil
@@ -274,6 +275,15 @@ struct WorkspaceLocation: Decodable {
             endpoint: endpoint, location: location, chooseRoot: self.chooseWorkspace))
         self.desk = desk
         desk.attach(to: self.window)
+        if !self.pendingOpenURLs.isEmpty {
+          let queued = self.pendingOpenURLs
+          self.pendingOpenURLs.removeAll()
+          Task { @MainActor in
+            for url in queued {
+              desk.model.handleDeepLink(url)
+            }
+          }
+        }
       }
     }
   }
@@ -315,6 +325,18 @@ struct WorkspaceLocation: Decodable {
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
     completionHandler([.banner, .sound])
+  }
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    NSApp.activate(ignoringOtherApps: true)
+    window?.makeKeyAndOrderFront(nil)
+    guard let desk else {
+      pendingOpenURLs.append(contentsOf: urls)
+      return
+    }
+    for url in urls {
+      desk.model.handleDeepLink(url)
+    }
   }
 
   func windowDidResize(_ notification: Notification) { saveWindowFrame() }

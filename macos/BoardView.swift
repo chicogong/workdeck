@@ -324,9 +324,7 @@ struct BoardOverview: View {
               model.showAgent(a.id)
             } label: {
               HStack(spacing: 8) {
-                Circle()
-                  .fill(busy ? Color.purple : Color.secondary.opacity(0.4))
-                  .frame(width: 8, height: 8)
+                ActorAvatarView(actor: a.id, size: 22, showLiveDot: busy)
                 VStack(alignment: .leading, spacing: 2) {
                   Text(a.id)
                     .font(.subheadline.weight(.medium))
@@ -527,6 +525,8 @@ struct BoardOverview: View {
         kpiGrid
         recurringSchedulesSection
         humanQueueSection
+        Divider()
+        ShipLogSection(model: model)
         Divider()
         agentPulseSection
         Divider()

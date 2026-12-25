@@ -542,6 +542,7 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 	existing = append(existing, attPaths...)
 	committed := false
 	summary := ""
+	commitSubject := ""
 	if len(existing) > 0 {
 		args := append([]string{"add", "-A", "--"}, existing...)
 		if _, err := git(args...); err != nil {
@@ -554,6 +555,16 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		}
 		if staged != "" {
 			summary = summarizeStagedChanges(staged)
+			branch, _ := git("rev-parse", "--abbrev-ref", "HEAD")
+			remoteURL, rerr := git("remote", "get-url", "origin")
+			if rerr != nil || remoteURL == "" {
+				if remotes, err2 := git("remote"); err2 == nil && remotes != "" {
+					remoteURL, _ = git("remote", "get-url", strings.Fields(remotes)[0])
+				}
+			}
+			webURL := remoteToWebURL(remoteURL)
+			var commitMsg string
+			commitSubject, commitMsg = buildSyncCommitMessage(dir, staged, webURL, branch)
 			namesRaw, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, existing...)...)
 			if err != nil {
 				return nil, err
@@ -564,7 +575,7 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 					changedPaths = append(changedPaths, p)
 				}
 			}
-			commitArgs := append([]string{"commit", "-m", summary, "--"}, changedPaths...)
+			commitArgs := append([]string{"commit", "-m", commitMsg, "--"}, changedPaths...)
 			if _, err := git(commitArgs...); err != nil {
 				return nil, err
 			}
@@ -581,12 +592,13 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 			msg += fmt.Sprintf("；已跳过 %d 个超大或视频附件", len(skippedAtt))
 		}
 		res := map[string]any{
-			"committed": committed,
-			"summary":   summary,
-			"pulled":    false,
-			"pushed":    false,
-			"message":   msg,
-			"status":    status,
+			"committed":      committed,
+			"summary":        summary,
+			"commit_subject": commitSubject,
+			"pulled":         false,
+			"pushed":         false,
+			"message":        msg,
+			"status":         status,
 		}
 		if len(skippedAtt) > 0 {
 			res["skipped_attachments"] = skippedAtt
@@ -602,6 +614,7 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		res := map[string]any{
 			"committed":       committed,
 			"summary":         summary,
+			"commit_subject":  commitSubject,
 			"pulled":          false,
 			"pushed":          false,
 			"rate_limited":    true,
@@ -653,11 +666,12 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 	clearSyncRateLimitState(dir)
 	status, _ := git("status", "--short", "--branch")
 	res := map[string]any{
-		"committed": committed,
-		"summary":   summary,
-		"pulled":    true,
-		"pushed":    pushed,
-		"status":    status,
+		"committed":      committed,
+		"summary":        summary,
+		"commit_subject": commitSubject,
+		"pulled":         true,
+		"pushed":         pushed,
+		"status":         status,
 	}
 	if len(skippedAtt) > 0 {
 		res["skipped_attachments"] = skippedAtt

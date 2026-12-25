@@ -813,7 +813,8 @@ import UserNotifications
         await refresh()
         var ops: [String] = []
         if result.committed {
-          ops.append("已提交：" + (result.summary ?? "工作区变更"))
+          let label = (result.commitSubject?.isEmpty == false ? result.commitSubject : result.summary) ?? "工作区变更"
+          ops.append("已提交：" + label)
         } else {
           ops.append("无本地新变更")
         }

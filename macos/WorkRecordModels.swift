@@ -331,10 +331,11 @@ struct TrayRow: Equatable {
 }
 struct SyncAutoResult: Decodable {
   let committed, pulled, pushed: Bool
-  let summary, message, status: String?
+  let summary, commitSubject, message, status: String?
   let skippedAttachments: [String]?
   enum CodingKeys: String, CodingKey {
     case committed, pulled, pushed, summary, message, status
+    case commitSubject = "commit_subject"
     case skippedAttachments = "skipped_attachments"
   }
 }

@@ -11,4 +11,15 @@
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>WorkDeck 在本机连接自己的工作区服务。</string>
+<key>CFBundleURLTypes</key>
+<array>
+  <dict>
+    <key>CFBundleURLName</key>
+    <string>local.workdeck.desktop.url</string>
+    <key>CFBundleURLSchemes</key>
+    <array>
+      <string>workdeck</string>
+    </array>
+  </dict>
+</array>
 </dict></plist>
