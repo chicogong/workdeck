@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"strings"
+	"time"
 
 	workdeck "workdeck.local/workdeck"
 )
@@ -165,6 +166,10 @@ func Dispatch(dir, root string, in Input) (any, error) {
 	case "worker.run":
 		return workerRun(dir, root, in, false)
 	case "worker.sweep":
+		if !in.DryRun {
+			maintainDaemonLog("workers")
+			_, _ = PruneOldWorkerBudgetFiles(workerStateDir(), time.Now(), defaultBudgetKeepDays)
+		}
 		return workerSweep(dir, root, in)
 	case "worker.pause-all":
 		return workerPauseAll()
@@ -178,9 +183,16 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return workerDaemonStatus(in)
 	case "doctor":
 		return runDoctor(dir, root)
+	case "logs":
+		return ReadDaemonLogs(in.LogSource, in.Tail)
+	case "stats":
+		return computeStats(dir, in)
 	case "setup":
 		return runSetup(dir, root, in)
 	case "schedule.tick":
+		if !in.DryRun {
+			maintainDaemonLog("tick")
+		}
 		res, err := withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 		if err != nil {
 			return nil, err

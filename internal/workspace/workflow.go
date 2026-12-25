@@ -160,6 +160,9 @@ type Input struct {
 	Interactive        bool     `json:"interactive,omitempty"`
 	StartAfter         string   `json:"start_after,omitempty"`
 	After              string   `json:"after,omitempty"`
+	LogSource          string   `json:"log_source,omitempty"`
+	Tail               int      `json:"tail,omitempty"`
+	Days               int      `json:"days,omitempty"`
 }
 
 type match struct {

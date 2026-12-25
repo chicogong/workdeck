@@ -345,6 +345,20 @@ func renderDoctorTable(w io.Writer, res workspace.DoctorReport, useColor bool) e
 	fmt.Fprintf(w, "\n核心子系统：名册 %d 个 Agent · 记忆 %d/%d 健康 (inbox=%d) · Skills %d/%d 同步 · Tick守护=%v · Worker守护=%v\n",
 		res.RosterCount, res.Memory.Summary.HealthyLinks, res.Memory.Summary.TotalLinks, res.Memory.Summary.InboxCount,
 		syncedSkills, len(res.Skills), res.TickDaemon.Loaded, res.WorkerStatus.Daemon.Loaded)
+	if len(res.Logs) > 0 {
+		var parts []string
+		for _, lf := range res.Logs {
+			tag := "missing"
+			if lf.Exists {
+				tag = fmt.Sprintf("%.1fKB", float64(lf.SizeBytes)/1024.0)
+				if lf.Legacy {
+					tag += ",legacy-tmp"
+				}
+			}
+			parts = append(parts, fmt.Sprintf("%s=%s(%s)", lf.Source, tag, lf.Path))
+		}
+		fmt.Fprintf(w, "日志：%s\n", strings.Join(parts, " · "))
+	}
 
 	if len(res.Warnings) > 0 {
 		fmt.Fprintln(w, "\n提醒与建议：")
@@ -375,6 +389,114 @@ func renderDoctorMD(w io.Writer, res workspace.DoctorReport) error {
 	}
 	for _, rec := range res.Recommendations {
 		fmt.Fprintf(w, "- next: %s\n", rec)
+	}
+	return nil
+}
+
+func renderLogsTable(w io.Writer, res workspace.LogsReport, useColor bool) error {
+	fmt.Fprintf(w, "%s (source=%s · tail=%d · dir=%s)\n", paint("WorkDeck Daemon Logs", ansiBold, useColor), res.Source, res.Tail, res.LogsDir)
+	for _, f := range res.Files {
+		status := paint("missing", ansiDim, useColor)
+		if f.Exists {
+			status = fmt.Sprintf("%.1f KB · %s", float64(f.SizeBytes)/1024.0, f.ModifiedAt)
+			if f.Legacy {
+				status += " · " + paint("legacy-tmp", ansiYellow, useColor)
+			}
+		}
+		fmt.Fprintf(w, "\n[%s] %s (%s)\n", f.Source, f.Path, status)
+		if !f.Exists || len(f.Lines) == 0 {
+			fmt.Fprintln(w, "  (暂无日志行)")
+			continue
+		}
+		for _, ln := range f.Lines {
+			fmt.Fprintf(w, "  %s\n", ln)
+		}
+	}
+	return nil
+}
+
+func renderLogsMD(w io.Writer, res workspace.LogsReport) error {
+	fmt.Fprintf(w, "# WorkDeck Logs (source:%s · tail:%d)\n- logs_dir: `%s`\n", res.Source, res.Tail, res.LogsDir)
+	for _, f := range res.Files {
+		fmt.Fprintf(w, "\n## %s (`%s` | exists:%v | legacy:%v | bytes:%d)\n", f.Source, f.Path, f.Exists, f.Legacy, f.SizeBytes)
+		if !f.Exists || len(f.Lines) == 0 {
+			fmt.Fprintln(w, "_no lines_")
+			continue
+		}
+		fmt.Fprintln(w, "```text")
+		for _, ln := range f.Lines {
+			fmt.Fprintln(w, ln)
+		}
+		fmt.Fprintln(w, "```")
+	}
+	return nil
+}
+
+func renderStatsTable(w io.Writer, res workspace.WorkspaceStats, useColor bool) error {
+	scope := "全部产品"
+	if res.ProductFilter != "" {
+		scope = res.ProductFilter
+	}
+	fmt.Fprintf(w, "%s · 近 %d 天 · %s\n", paint("WorkDeck Stats", ansiBold, useColor), res.WindowDays, scope)
+	fmt.Fprintf(w, "存量：%d 条 (idea %d · todo %d · task %d · sched %d · notice %d)\n",
+		res.Totals.All, res.Totals.Ideas, res.Totals.Todos, res.Totals.Tasks, res.Totals.Schedules, res.Totals.Notices)
+	fmt.Fprintf(w, "吞吐：新增 idea %d / todo %d / task %d · 完成 todo %d / task %d · 取消 %d\n",
+		res.Throughput.CreatedIdeas, res.Throughput.CreatedTodos, res.Throughput.CreatedTasks,
+		res.Throughput.CompletedTodos, res.Throughput.DoneTasks, res.Throughput.CanceledItems)
+	fmt.Fprintf(w, "积压年龄：<7d %d · 7-13d %d · 14-29d %d · >=30d %d\n",
+		res.BacklogAge.LT7d, res.BacklogAge.D7_13, res.BacklogAge.D14_29, res.BacklogAge.GE30d)
+	fmt.Fprintf(w, "流转 P50：ready->doing %.2fh (n=%d) · doing->done %.2fh (n=%d)\n",
+		res.CycleTime.ReadyToDoingP50Hours, res.CycleTime.ReadyToDoingSamples,
+		res.CycleTime.DoingToDoneP50Hours, res.CycleTime.DoingToDoneSamples)
+	fmt.Fprintf(w, "元数据卫生：开放 task 缺 product=%d · 开放 todo 缺 priority=%d",
+		res.Metadata.MissingTaskProduct, res.Metadata.MissingTodoPriority)
+	if len(res.Metadata.ProductCaseVariants) > 0 {
+		fmt.Fprintf(w, " · 产品名大小写不一致=%s", strings.Join(res.Metadata.ProductCaseVariants, ", "))
+	}
+	fmt.Fprintln(w)
+	if len(res.ByActor) > 0 {
+		fmt.Fprintf(w, "\n%s\n", paint("[按 Agent 活跃统计]", ansiBold, useColor))
+		rows := make([][]string, 0, len(res.ByActor))
+		for _, a := range res.ByActor {
+			rows = append(rows, []string{
+				a.Actor,
+				fmt.Sprintf("%d", a.Total),
+				fmt.Sprintf("%d", a.Captures),
+				fmt.Sprintf("%d", a.Claims),
+				fmt.Sprintf("%d", a.Reports),
+				fmt.Sprintf("%d", a.Accepts),
+				fmt.Sprintf("%d", a.Updates),
+			})
+		}
+		_ = writeTable(w, []string{"ACTOR", "TOTAL", "CAP", "CLAIM", "REPORT", "ACCEPT", "UPD"}, rows, useColor)
+	}
+	return nil
+}
+
+func renderStatsMD(w io.Writer, res workspace.WorkspaceStats) error {
+	scope := "all"
+	if res.ProductFilter != "" {
+		scope = res.ProductFilter
+	}
+	fmt.Fprintf(w, "# WorkDeck Stats (%dd · product:%s)\n", res.WindowDays, scope)
+	fmt.Fprintf(w, "- totals: all=%d (idea=%d, todo=%d, task=%d, sched=%d, notice=%d)\n",
+		res.Totals.All, res.Totals.Ideas, res.Totals.Todos, res.Totals.Tasks, res.Totals.Schedules, res.Totals.Notices)
+	fmt.Fprintf(w, "- throughput: +idea=%d +todo=%d +task=%d | done_todo=%d done_task=%d canceled=%d\n",
+		res.Throughput.CreatedIdeas, res.Throughput.CreatedTodos, res.Throughput.CreatedTasks,
+		res.Throughput.CompletedTodos, res.Throughput.DoneTasks, res.Throughput.CanceledItems)
+	fmt.Fprintf(w, "- backlog_age: <7d=%d 7-13d=%d 14-29d=%d >=30d=%d\n",
+		res.BacklogAge.LT7d, res.BacklogAge.D7_13, res.BacklogAge.D14_29, res.BacklogAge.GE30d)
+	fmt.Fprintf(w, "- cycle_p50: ready->doing=%.2fh(n=%d) doing->done=%.2fh(n=%d)\n",
+		res.CycleTime.ReadyToDoingP50Hours, res.CycleTime.ReadyToDoingSamples,
+		res.CycleTime.DoingToDoneP50Hours, res.CycleTime.DoingToDoneSamples)
+	fmt.Fprintf(w, "- metadata: missing_task_product=%d missing_todo_priority=%d case_variants=%s\n",
+		res.Metadata.MissingTaskProduct, res.Metadata.MissingTodoPriority, dashIfEmpty(strings.Join(res.Metadata.ProductCaseVariants, ", ")))
+	if len(res.ByActor) > 0 {
+		fmt.Fprintln(w, "\n## By Actor")
+		for _, a := range res.ByActor {
+			fmt.Fprintf(w, "- `%s`: total=%d (cap=%d claim=%d report=%d accept=%d upd=%d)\n",
+				a.Actor, a.Total, a.Captures, a.Claims, a.Reports, a.Accepts, a.Updates)
+		}
 	}
 	return nil
 }

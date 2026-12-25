@@ -261,6 +261,38 @@ func TestMetadataWarningsToStderr(t *testing.T) {
 	}
 }
 
+func TestLogsAndStatsCLI(t *testing.T) {
+	dir := t.TempDir()
+	logsDir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	t.Setenv("WORKDECK_LOGS_DIR", logsDir)
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(logsDir, "com.aimake.workdeck.tick.log"), []byte("tick ok\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	logsOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "logs", "--source", "tick", "--tail", "5", "--format", "md"})
+	})
+	if err != nil {
+		t.Fatalf("logs md failed: %v", err)
+	}
+	if !strings.Contains(logsOut, "tick ok") {
+		t.Fatalf("expected tick ok in logs output, got %q", logsOut)
+	}
+	statsOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "stats", "--days", "7", "--format", "md"})
+	})
+	if err != nil {
+		t.Fatalf("stats md failed: %v", err)
+	}
+	if !strings.Contains(statsOut, "# WorkDeck Stats (7d") {
+		t.Fatalf("unexpected stats output: %q", statsOut)
+	}
+}
+
 func TestRunTaskAddReadyAndIDOnly(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("WORKDECK_HOME", "")

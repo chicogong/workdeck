@@ -182,6 +182,16 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 			return renderDoctorMD(w, v)
 		}
 		return renderDoctorTable(w, v, opts.UseColor)
+	case workspace.LogsReport:
+		if opts.Format == formatMD {
+			return renderLogsMD(w, v)
+		}
+		return renderLogsTable(w, v, opts.UseColor)
+	case workspace.WorkspaceStats:
+		if opts.Format == formatMD {
+			return renderStatsMD(w, v)
+		}
+		return renderStatsTable(w, v, opts.UseColor)
 	case workspace.SetupReport:
 		if opts.Format == formatMD {
 			return renderSetupMD(w, v)

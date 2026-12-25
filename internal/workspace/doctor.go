@@ -34,6 +34,7 @@ type DoctorReport struct {
 	TickDaemon      DaemonStatus       `json:"tick_daemon"`
 	Memory          MemoryDoctorResult `json:"memory"`
 	Skills          []SkillState       `json:"skills"`
+	Logs            []LogFileSummary   `json:"logs,omitempty"`
 	LegacyMacNotify bool               `json:"legacy_macos_notifier_enabled"`
 	Warnings        []string           `json:"warnings"`
 	Recommendations []string           `json:"recommendations"`
@@ -200,6 +201,20 @@ func runDoctor(dir, root string) (DoctorReport, error) {
 		warnings = append(warnings, "notifiers.yaml 中仍启用了旧版 osascript macos 通道，建议改由 WorkDeck.app 原生通知接管")
 		recs = append(recs, "将 ~/.config/workdeck/notifiers.yaml 中 type: macos 改为 enabled: false")
 	}
+	logs := []LogFileSummary{
+		inspectDaemonLog("tick", 0, false),
+		inspectDaemonLog("workers", 0, false),
+	}
+	for _, lf := range logs {
+		if lf.Exists && lf.Legacy {
+			warnings = append(warnings, fmt.Sprintf("守护进程 %s 日志仍在易失临时目录：%s", lf.Source, lf.Path))
+			if lf.Source == "tick" {
+				recs = append(recs, "重跑 `workdeck schedule install-daemon --interval 900 --with-sync` 迁移日志至 ~/Library/Logs/WorkDeck/")
+			} else {
+				recs = append(recs, "重跑 `workdeck worker install-daemon --interval 1800` 迁移日志至 ~/Library/Logs/WorkDeck/")
+			}
+		}
+	}
 
 	return DoctorReport{
 		Healthy:         len(warnings) == 0,
@@ -214,6 +229,7 @@ func runDoctor(dir, root string) (DoctorReport, error) {
 		TickDaemon:      tickSt,
 		Memory:          memDoc,
 		Skills:          skills,
+		Logs:            logs,
 		LegacyMacNotify: legacyMac,
 		Warnings:        warnings,
 		Recommendations: recs,

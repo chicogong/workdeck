@@ -252,8 +252,8 @@ func workerInstallDaemon(dir, root string, in Input) (DaemonStatus, error) {
 		return DaemonStatus{}, err
 	}
 	binPath := resolveWorkdeckBinary()
-	logDir := filepath.Join(os.TempDir(), "workdeck-workers")
-	_ = os.MkdirAll(logDir, 0700)
+	logDir := DefaultLogsDir()
+	_ = os.MkdirAll(logDir, 0755)
 	logPath := filepath.Join(logDir, WorkerLaunchdLabel+".log")
 	content := RenderWorkerLaunchdPlist(binPath, dir, root, logPath, interval)
 
@@ -319,12 +319,17 @@ func workerDaemonStatus(in Input) (DaemonStatus, error) {
 	}
 	_, statErr := os.Stat(plistPath)
 	installed := statErr == nil
+	logPath := ""
+	if installed {
+		logPath = plistConfiguredLogPath(plistPath)
+	}
 	return DaemonStatus{
 		Platform:  runtime.GOOS,
 		Label:     WorkerLaunchdLabel,
 		PlistPath: plistPath,
 		Installed: installed,
 		Loaded:    installed && workerLaunchctlLoaded(),
+		LogPath:   logPath,
 	}, nil
 }
 
