@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -639,6 +640,7 @@ func Run(args []string) error {
 	if e != nil {
 		return e
 	}
+	emitMetadataWarnings(os.Stderr, in, out)
 	if idOnly {
 		if id, ok := extractRecordID(out); ok {
 			fmt.Println(id)
@@ -662,6 +664,26 @@ func Run(args []string) error {
 		UseColor: colorEnabled(isTTY && outFormat == formatTable),
 		Action:   in.Action,
 	})
+}
+
+func emitMetadataWarnings(w io.Writer, in workspace.Input, out any) {
+	if in.Action != "inbox.add" && in.Action != "todo.add" && in.Action != "add" {
+		return
+	}
+	var effPrio, effProd string
+	switch v := out.(type) {
+	case workspace.Record:
+		effPrio, effProd = v.Priority, v.Product
+	case *workspace.Record:
+		if v != nil {
+			effPrio, effProd = v.Priority, v.Product
+		}
+	default:
+		return
+	}
+	for _, msg := range workspace.MetadataWarnings(in.Action, in.Title, in.Priority, effPrio, effProd) {
+		fmt.Fprintln(w, msg)
+	}
 }
 
 func extractRecordID(out any) (string, bool) {

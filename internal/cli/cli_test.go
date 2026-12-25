@@ -162,6 +162,105 @@ func captureStdout(t *testing.T, fn func() error) (string, error) {
 	return buf.String(), runErr
 }
 
+func captureStderr(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	orig := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe stderr: %v", err)
+	}
+	os.Stderr = w
+	defer func() { os.Stderr = orig }()
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, r)
+		close(done)
+	}()
+	runErr := fn()
+	_ = w.Close()
+	<-done
+	_ = r.Close()
+	return buf.String(), runErr
+}
+
+func TestMetadataWarningsToStderr(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	// 1. task add with [P1] in title but omitted --priority and --product should warn on stderr without polluting --id-only stdout.
+	var stderr string
+	stdout, err := captureStdout(t, func() error {
+		var runErr error
+		stderr, runErr = captureStderr(t, func() error {
+			return Run([]string{
+				"--dir", dir, "task", "add",
+				"--title", "[P1][demo] 测试预警",
+				"--body", "验证 stderr warning",
+				"--criterion", "返回单行 ID",
+				"--id-only",
+			})
+		})
+		return runErr
+	})
+	if err != nil {
+		t.Fatalf("task add failed: %v", err)
+	}
+	if id := strings.TrimSpace(stdout); !strings.HasPrefix(id, "TASK-") || strings.Contains(id, "\n") {
+		t.Fatalf("stdout polluted: %q", stdout)
+	}
+	if !strings.Contains(stderr, "[P1]") || !strings.Contains(stderr, "未指定 --product") {
+		t.Fatalf("expected priority and product warnings on stderr, got %q", stderr)
+	}
+
+	// 2. todo add with explicit --priority disagreeing with title prefix should warn.
+	_, err = captureStdout(t, func() error {
+		var runErr error
+		stderr, runErr = captureStderr(t, func() error {
+			return Run([]string{
+				"--dir", dir, "todo", "add",
+				"--title", "[P1][demo] 优先级不一致",
+				"--priority", "P2",
+				"--product", "demo",
+				"--body", "验证不一致提示",
+				"--json",
+			})
+		})
+		return runErr
+	})
+	if err != nil {
+		t.Fatalf("todo add failed: %v", err)
+	}
+	if !strings.Contains(stderr, "[P1]") || !strings.Contains(stderr, "P2") {
+		t.Fatalf("expected mismatch warning on stderr, got %q", stderr)
+	}
+
+	// 3. Clean todo add with matching priority and product should emit no warnings.
+	_, err = captureStdout(t, func() error {
+		var runErr error
+		stderr, runErr = captureStderr(t, func() error {
+			return Run([]string{
+				"--dir", dir, "todo", "add",
+				"--title", "[P2][demo] 正常待办",
+				"--priority", "P2",
+				"--product", "demo",
+				"--body", "正常无警告",
+			})
+		})
+		return runErr
+	})
+	if err != nil {
+		t.Fatalf("clean todo add failed: %v", err)
+	}
+	if strings.TrimSpace(stderr) != "" {
+		t.Fatalf("expected empty stderr, got %q", stderr)
+	}
+}
+
 func TestRunTaskAddReadyAndIDOnly(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("WORKDECK_HOME", "")
