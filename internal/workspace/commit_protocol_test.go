@@ -175,3 +175,36 @@ func TestGitSyncAutoWritesStructuredCommitAndTrailers(t *testing.T) {
 		}
 	}
 }
+
+func TestGitSyncCommitLocalOnlyDoesNotPush(t *testing.T) {
+	_, localA, localB := setupGitSyncPair(t)
+	remoteHeadBefore := runGitTest(t, localB, "rev-parse", "HEAD")
+
+	recAny, err := Dispatch(localA, localA, Input{
+		Action:   "todo.add",
+		Actor:    "grok-bot",
+		Proposal: Proposal{Title: "本地原子里程碑提交", Body: "只写本地不触发远端推送", Priority: "P1", Product: "workdeck"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := recAny.(Record)
+
+	resAny, err := gitSync(localA, "commit")
+	if err != nil {
+		t.Fatalf("gitSync commit failed: %v", err)
+	}
+	res := resAny.(map[string]any)
+	if !res["committed"].(bool) || res["pushed"].(bool) || res["pulled"].(bool) {
+		t.Fatalf("expected committed=true pushed=false pulled=false, got: %+v", res)
+	}
+	if subj, _ := res["commit_subject"].(string); !strings.Contains(subj, rec.ID) {
+		t.Fatalf("expected commit_subject to include %s, got %q", rec.ID, subj)
+	}
+
+	// Verify remote did not receive the local-only commit yet.
+	runGitTest(t, localB, "fetch", "--quiet")
+	if got := runGitTest(t, localB, "rev-parse", "origin/main"); got != remoteHeadBefore {
+		t.Fatalf("local-only sync commit must not push to remote: before=%s after=%s", remoteHeadBefore, got)
+	}
+}

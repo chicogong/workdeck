@@ -226,12 +226,14 @@ func gitSync(dir, mode string) (any, error) {
 			return git("pull", "--ff-only")
 		}
 		return git("push")
+	case "commit":
+		return gitSyncCommitLocal(dir, git)
 	case "auto":
 		return gitSyncAuto(dir, git)
 	case "auto-pull", "auto_pull":
 		return gitSyncAutoPull(dir, git)
 	default:
-		return nil, errors.New("sync 支持 init、status、pull、push、auto 或 auto-pull")
+		return nil, errors.New("sync 支持 init、status、commit、pull、push、auto 或 auto-pull")
 	}
 }
 
@@ -530,57 +532,91 @@ func summarizeStagedChanges(nameStatus string) string {
 	return "sync: " + strings.Join(parts, ", ")
 }
 
-func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, error) {
+func commitStagedWorkspaceChanges(dir string, git func(args ...string) (string, error)) (committed bool, summary string, commitSubject string, skippedAtt []string, err error) {
 	protocolPaths := []string{"inbox", "todos", "tasks", "schedules", "notices", "memories", "catalog", "catalog.json", fm}
 	var existing []string
 	for _, p := range protocolPaths {
-		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+		if _, statErr := os.Stat(filepath.Join(dir, p)); statErr == nil {
 			existing = append(existing, p)
 		}
 	}
 	attPaths, skippedAtt := collectSyncableAttachments(dir, git)
 	existing = append(existing, attPaths...)
-	committed := false
-	summary := ""
-	commitSubject := ""
-	if len(existing) > 0 {
-		args := append([]string{"add", "-A", "--"}, existing...)
-		if _, err := git(args...); err != nil {
-			return nil, err
+	if len(existing) == 0 {
+		return false, "", "", skippedAtt, nil
+	}
+	args := append([]string{"add", "-A", "--"}, existing...)
+	if _, err = git(args...); err != nil {
+		return false, "", "", skippedAtt, err
+	}
+	diffArgs := append([]string{"diff", "--cached", "--name-status", "--"}, existing...)
+	staged, err := git(diffArgs...)
+	if err != nil {
+		return false, "", "", skippedAtt, err
+	}
+	if staged == "" {
+		return false, "", "", skippedAtt, nil
+	}
+	summary = summarizeStagedChanges(staged)
+	branch, _ := git("rev-parse", "--abbrev-ref", "HEAD")
+	remoteURL, rerr := git("remote", "get-url", "origin")
+	if rerr != nil || remoteURL == "" {
+		if remotes, err2 := git("remote"); err2 == nil && remotes != "" {
+			remoteURL, _ = git("remote", "get-url", strings.Fields(remotes)[0])
 		}
-		diffArgs := append([]string{"diff", "--cached", "--name-status", "--"}, existing...)
-		staged, err := git(diffArgs...)
-		if err != nil {
-			return nil, err
+	}
+	webURL := remoteToWebURL(remoteURL)
+	var commitMsg string
+	commitSubject, commitMsg = buildSyncCommitMessage(dir, staged, webURL, branch)
+	namesRaw, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, existing...)...)
+	if err != nil {
+		return false, "", "", skippedAtt, err
+	}
+	var changedPaths []string
+	for _, p := range strings.Split(namesRaw, "\x00") {
+		if p != "" {
+			changedPaths = append(changedPaths, p)
 		}
-		if staged != "" {
-			summary = summarizeStagedChanges(staged)
-			branch, _ := git("rev-parse", "--abbrev-ref", "HEAD")
-			remoteURL, rerr := git("remote", "get-url", "origin")
-			if rerr != nil || remoteURL == "" {
-				if remotes, err2 := git("remote"); err2 == nil && remotes != "" {
-					remoteURL, _ = git("remote", "get-url", strings.Fields(remotes)[0])
-				}
-			}
-			webURL := remoteToWebURL(remoteURL)
-			var commitMsg string
-			commitSubject, commitMsg = buildSyncCommitMessage(dir, staged, webURL, branch)
-			namesRaw, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, existing...)...)
-			if err != nil {
-				return nil, err
-			}
-			var changedPaths []string
-			for _, p := range strings.Split(namesRaw, "\x00") {
-				if p != "" {
-					changedPaths = append(changedPaths, p)
-				}
-			}
-			commitArgs := append([]string{"commit", "-m", commitMsg, "--"}, changedPaths...)
-			if _, err := git(commitArgs...); err != nil {
-				return nil, err
-			}
-			committed = true
-		}
+	}
+	commitArgs := append([]string{"commit", "-m", commitMsg, "--"}, changedPaths...)
+	if _, err = git(commitArgs...); err != nil {
+		return false, "", "", skippedAtt, err
+	}
+	return true, summary, commitSubject, skippedAtt, nil
+}
+
+// gitSyncCommitLocal creates a deterministic structured commit locally without
+// touching any network remote (0ms network wait, zero GitHub 429 risk). Ideal
+// for atomic milestone commits right after accept/report/reopen.
+func gitSyncCommitLocal(dir string, git func(args ...string) (string, error)) (any, error) {
+	committed, summary, commitSubject, skippedAtt, err := commitStagedWorkspaceChanges(dir, git)
+	if err != nil {
+		return nil, err
+	}
+	status, _ := git("status", "--short", "--branch")
+	msg := "工作区干净，无需本地提交"
+	if committed {
+		msg = "已完成本地结构化提交（未推送远端）"
+	}
+	res := map[string]any{
+		"committed":      committed,
+		"summary":        summary,
+		"commit_subject": commitSubject,
+		"pulled":         false,
+		"pushed":         false,
+		"message":        msg,
+		"status":         status,
+	}
+	if len(skippedAtt) > 0 {
+		res["skipped_attachments"] = skippedAtt
+	}
+	return res, nil
+}
+
+func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, error) {
+	committed, summary, commitSubject, skippedAtt, err := commitStagedWorkspaceChanges(dir, git)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); err != nil {
 		status, _ := git("status", "--short", "--branch")

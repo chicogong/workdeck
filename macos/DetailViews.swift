@@ -959,6 +959,17 @@ struct WorkspaceSettings: View {
             .font(.caption)
             .foregroundStyle(.orange)
         }
+        Toggle(
+          model.L("里程碑自动结构化提交（本地 3s 防抖 + 远端节流推送）", "Auto-commit milestones (3s local debounce + throttled push)"),
+          isOn: $model.autoCommitMilestonesEnabled
+        )
+        .padding(.top, 6)
+        Text(model.L(
+          "验收、提交交付、退回或完成待办后 3 秒内自动生成独立语义 commit（本地完成、0 token、不触发 GitHub 限流）；常规编辑静默 90 秒后合并提交；配置远端后 60 秒节流批量推送。",
+          "Creates an atomic semantic local commit 3s after accept/report/reopen/complete (0 tokens, no rate-limit risk), batches routine edits after 90s idle, and pushes to remote on a 60s throttle."
+        ))
+        .font(.caption)
+        .foregroundStyle(Color.secondary)
       }
       .padding(.top, 4)
       Divider()
