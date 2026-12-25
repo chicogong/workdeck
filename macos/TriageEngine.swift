@@ -31,7 +31,7 @@ struct TriageConfig: Codable {
   var apiKeyEnv: String = ""
   var model: String = ""
   var maxItems: Int = 35
-  var timeoutSec: Int = 30
+  var timeoutSec: Int = 45
 
   enum CodingKeys: String, CodingKey {
     case provider, model
@@ -49,7 +49,7 @@ struct TriageConfig: Codable {
     apiKeyEnv: String = "",
     model: String = "",
     maxItems: Int = 35,
-    timeoutSec: Int = 30
+    timeoutSec: Int = 45
   ) {
     self.provider = provider
     self.baseURL = baseURL
@@ -68,7 +68,7 @@ struct TriageConfig: Codable {
     apiKeyEnv = (try? c.decode(String.self, forKey: .apiKeyEnv)) ?? ""
     model = (try? c.decode(String.self, forKey: .model)) ?? ""
     maxItems = (try? c.decode(Int.self, forKey: .maxItems)) ?? 35
-    timeoutSec = (try? c.decode(Int.self, forKey: .timeoutSec)) ?? 30
+    timeoutSec = (try? c.decode(Int.self, forKey: .timeoutSec)) ?? 45
   }
 
   var isDirectHTTP: Bool {
@@ -155,6 +155,23 @@ private struct RawTriageProposal: Decodable {
     case suggestedTaskTitle = "suggested_task_title"
     case suggestedProduct = "suggested_product"
     case suggestedPriority = "suggested_priority"
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    kind = (try? c.decode(String.self, forKey: .kind)) ?? ""
+    title = (try? c.decode(String.self, forKey: .title)) ?? ""
+    reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
+    if let arr = try? c.decode([String].self, forKey: .targetIDs) {
+      targetIDs = arr
+    } else if let single = try? c.decode(String.self, forKey: .targetIDs) {
+      targetIDs = [single]
+    } else {
+      targetIDs = []
+    }
+    suggestedTaskTitle = try? c.decodeIfPresent(String.self, forKey: .suggestedTaskTitle)
+    suggestedProduct = try? c.decodeIfPresent(String.self, forKey: .suggestedProduct)
+    suggestedPriority = try? c.decodeIfPresent(String.self, forKey: .suggestedPriority)
   }
 }
 
@@ -560,6 +577,8 @@ private final class LockedDataBuffer: @unchecked Sendable {
 
       var procEnv = env
       procEnv["PATH"] = paths.joined(separator: ":")
+      procEnv["NO_COLOR"] = "1"
+      procEnv["TERM"] = "dumb"
       process.environment = procEnv
       process.currentDirectoryURL = self.projectRoot
       process.executableURL = exeURL
@@ -766,8 +785,16 @@ private final class LockedDataBuffer: @unchecked Sendable {
 
   /// Extracts assistant text from `opencode run --format json` NDJSON events,
   /// `claude -p --output-format json` wrapper, or plain text fallback.
+  func stripANSI(_ text: String) -> String {
+    text.replacingOccurrences(
+      of: "\\u{001B}\\[[0-9;?]*[ -/]*[@-~]",
+      with: "",
+      options: .regularExpression
+    )
+  }
+
   func extractAssistantText(from raw: String) -> String {
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = stripANSI(raw).trimmingCharacters(in: .whitespacesAndNewlines)
     if let data = trimmed.data(using: .utf8),
       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     {
