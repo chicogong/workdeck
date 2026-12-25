@@ -151,6 +151,17 @@ struct SyncHistoryListView: View {
             .foregroundStyle(Color.secondary)
         }
         Spacer()
+        if model.selected != nil {
+          Button {
+            model.select(nil)
+          } label: {
+            Label(model.L("统计总览", "Overview"), systemImage: "chart.bar.xaxis")
+              .font(.caption2.weight(.medium))
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.mini)
+          .help(model.L("返回协作者统计总览", "Back to contributor overview"))
+        }
         Button {
           model.loadSyncHistory()
         } label: {
@@ -423,6 +434,21 @@ struct SyncHistoryDetailView: View {
     }
   }
 
+
+  private func deduplicatedCoAuthors(for c: SyncHistoryCommit) -> [String] {
+    var seen: Set<String> = [c.actor.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()]
+    var result: [String] = []
+    for raw in c.coAuthors ?? [] {
+      let name = raw.split(separator: "<").first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? raw
+      let key = name.lowercased()
+      if !name.isEmpty && !seen.contains(key) {
+        seen.insert(key)
+        result.append(name)
+      }
+    }
+    return result
+  }
+
   private func commitDetail(_ c: SyncHistoryCommit) -> some View {
     DetailPage(
       label: c.structured ? model.L("结构化里程碑提交", "Structured Milestone Commit") : model.L("工作区同步提交", "Workspace Sync Commit"),
@@ -432,9 +458,9 @@ struct SyncHistoryDetailView: View {
       // Meta bar
       HStack(spacing: 10) {
         ActorBadgePill(actor: c.actor)
-        if let coAuthors = c.coAuthors, !coAuthors.isEmpty {
-          ForEach(coAuthors, id: \.self) { ca in
-            let name = ca.split(separator: "<").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ca
+        let extraCoAuthors = deduplicatedCoAuthors(for: c)
+        if !extraCoAuthors.isEmpty {
+          ForEach(extraCoAuthors, id: \.self) { name in
             ActorBadgePill(actor: name, compact: true)
           }
         }

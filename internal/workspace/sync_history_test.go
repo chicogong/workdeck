@@ -70,3 +70,52 @@ func TestGitSyncHistoryParsesStructuredAndLegacyCommits(t *testing.T) {
 		t.Fatalf("expected enriched legacy commit, got %#v", legacy)
 	}
 }
+
+func TestGitSyncHistoryBulkLegacyCommitSummary(t *testing.T) {
+	dir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Chico Gong",
+			"GIT_AUTHOR_EMAIL=chico@example.com",
+			"GIT_COMMITTER_NAME=Chico Gong",
+			"GIT_COMMITTER_EMAIL=chico@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+
+	for _, rel := range []string{
+		"inbox/IDEA-a1.md",
+		"inbox/IDEA-a2.md",
+		"inbox/IDEA-a3.md",
+		"tasks/TASK-b1.md",
+		"tasks/TASK-b2.md",
+	} {
+		full := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("---\ntitle: item\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit("add", ".")
+	runGit("commit", "-m", "sync: bulk import")
+
+	git := newGitRunner(context.Background(), dir)
+	resp, err := gitSyncHistory(dir, git)
+	if err != nil {
+		t.Fatalf("gitSyncHistory failed: %v", err)
+	}
+	if len(resp.Commits) != 1 {
+		t.Fatalf("expected 1 commit, got %d", len(resp.Commits))
+	}
+	want := "批量同步 5 条记录（inbox 3 · tasks 2）"
+	if resp.Commits[0].DisplayTitle != want {
+		t.Fatalf("expected %q, got %q", want, resp.Commits[0].DisplayTitle)
+	}
+}

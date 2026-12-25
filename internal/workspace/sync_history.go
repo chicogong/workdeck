@@ -63,7 +63,7 @@ type SyncHistoryResponse struct {
 }
 
 var (
-	recordIDPattern    = regexp.MustCompile(`\b(TASK|TODO|IDEA)-[a-zA-Z0-9]+\b`)
+	recordIDPattern    = regexp.MustCompile(`\b(TASK|TODO|IDEA|INBOX|SCHED|NOTICE)-[a-zA-Z0-9]+\b`)
 	githubOwnerPattern = regexp.MustCompile(`github\.com[:/]([A-Za-z0-9_.-]+)/`)
 )
 
@@ -317,7 +317,9 @@ func parseCommitEntry(
 	// Enrich legacy commits with live record metadata from disk when available.
 	if !c.Structured {
 		c.Action = inferLegacyAction(subject, files)
-		if len(c.RecordIDs) > 0 {
+		if len(c.RecordIDs) > 3 {
+			c.DisplayTitle = summarizeBulkLegacyCommit(c.RecordIDs)
+		} else if len(c.RecordIDs) > 0 {
 			if metaTitle, metaProduct, metaActor := readRecordBriefFromDisk(dir, c.RecordIDs[0]); metaTitle != "" {
 				if c.Product == "" {
 					c.Product = metaProduct
@@ -346,6 +348,50 @@ func parseCommitEntry(
 	}
 
 	return c
+}
+
+
+func summarizeBulkLegacyCommit(recordIDs []string) string {
+	counts := map[string]int{}
+	for _, id := range recordIDs {
+		upper := strings.ToUpper(id)
+		switch {
+		case strings.HasPrefix(upper, "IDEA-") || strings.HasPrefix(upper, "INBOX-"):
+			counts["inbox"]++
+		case strings.HasPrefix(upper, "TASK-"):
+			counts["tasks"]++
+		case strings.HasPrefix(upper, "TODO-"):
+			counts["todos"]++
+		case strings.HasPrefix(upper, "SCHED-"):
+			counts["schedules"]++
+		case strings.HasPrefix(upper, "NOTICE-"):
+			counts["notices"]++
+		default:
+			counts["other"]++
+		}
+	}
+	type kv struct {
+		k string
+		v int
+	}
+	var pairs []kv
+	for k, v := range counts {
+		pairs = append(pairs, kv{k: k, v: v})
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].v != pairs[j].v {
+			return pairs[i].v > pairs[j].v
+		}
+		return pairs[i].k < pairs[j].k
+	})
+	if len(pairs) == 0 {
+		return fmt.Sprintf("批量同步 %d 条记录", len(recordIDs))
+	}
+	parts := make([]string, 0, len(pairs))
+	for _, kv := range pairs {
+		parts = append(parts, fmt.Sprintf("%s %d", kv.k, kv.v))
+	}
+	return fmt.Sprintf("批量同步 %d 条记录（%s）", len(recordIDs), strings.Join(parts, " · "))
 }
 
 func inferLegacyAction(subject string, files []SyncHistoryFileChange) string {
