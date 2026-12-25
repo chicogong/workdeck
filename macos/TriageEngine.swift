@@ -160,6 +160,22 @@ private struct RawTriageProposal: Decodable {
 
 /// Pure-BYOA asynchronous triage engine (OpenCode-first via `opencode run --archived --format json`).
 /// Completely isolated from `CoordinatorChat` so Triage Desk never blocks on chat sessions or locks.
+private final class LockedDataBuffer: @unchecked Sendable {
+  private let lock = NSLock()
+  private var data = Data()
+  func append(_ chunk: Data) {
+    guard !chunk.isEmpty else { return }
+    lock.lock()
+    data.append(chunk)
+    lock.unlock()
+  }
+  func snapshot() -> Data {
+    lock.lock()
+    defer { lock.unlock() }
+    return data
+  }
+}
+
 @MainActor final class TriageEngine: ObservableObject {
   let directory: URL
   let projectRoot: URL
@@ -558,24 +574,13 @@ private struct RawTriageProposal: Decodable {
 
       self.activeProcess = process
 
-      let lock = NSLock()
-      var stdoutBuf = Data()
-      var stderrBuf = Data()
+      let stdoutBox = LockedDataBuffer()
+      let stderrBox = LockedDataBuffer()
       stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
-        let chunk = handle.availableData
-        if !chunk.isEmpty {
-          lock.lock()
-          stdoutBuf.append(chunk)
-          lock.unlock()
-        }
+        stdoutBox.append(handle.availableData)
       }
       stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-        let chunk = handle.availableData
-        if !chunk.isEmpty {
-          lock.lock()
-          stderrBuf.append(chunk)
-          lock.unlock()
-        }
+        stderrBox.append(handle.availableData)
       }
 
       let timeoutWork = DispatchWorkItem { [weak process] in
@@ -589,14 +594,10 @@ private struct RawTriageProposal: Decodable {
         timeoutWork.cancel()
         stdoutPipe.fileHandleForReading.readabilityHandler = nil
         stderrPipe.fileHandleForReading.readabilityHandler = nil
-        let tailOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let tailErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        lock.lock()
-        stdoutBuf.append(tailOut)
-        stderrBuf.append(tailErr)
-        let finalOut = stdoutBuf
-        let finalErr = stderrBuf
-        lock.unlock()
+        stdoutBox.append(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
+        stderrBox.append(stderrPipe.fileHandleForReading.readDataToEndOfFile())
+        let finalOut = stdoutBox.snapshot()
+        let finalErr = stderrBox.snapshot()
 
         let outStr = String(data: finalOut, encoding: .utf8) ?? ""
         let errStr = String(data: finalErr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -662,7 +663,7 @@ private struct RawTriageProposal: Decodable {
       guard let bin = findBin(["opencode"]) else {
         throw ChatFailure("找不到 opencode CLI，请先安装或切换到其他整理引擎。")
       }
-      var args = ["run", "--archived", "--format", "json"]
+      var args = ["run", "--archived", "--format", "default"]
       if !config.model.isEmpty { args += ["-m", config.model] }
       args.append(prompt)
       return (bin, args, nil)
