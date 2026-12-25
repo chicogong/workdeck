@@ -34,19 +34,6 @@ struct CoordinatorChatView: View {
       .sorted { $0.updated > $1.updated }
   }
 
-  private func cleanDisplayTitle(_ raw: String) -> String {
-    var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    for _ in 0..<2 {
-      let open: Character? = s.first == "[" ? "[" : (s.first == "【" ? "【" : nil)
-      let close: Character? = open == "[" ? "]" : (open == "【" ? "】" : nil)
-      guard let close, let idx = s.firstIndex(of: close), idx > s.startIndex else { break }
-      let rest = String(s[s.index(after: idx)...]).trimmingCharacters(in: .whitespaces)
-      guard !rest.isEmpty else { break }
-      s = rest
-    }
-    return s
-  }
-
   private func radarRank(_ r: WorkRecord) -> Int {
     if r.isNotice { return 0 }
     if r.isUrgentDecision { return 1 }
