@@ -558,6 +558,26 @@ private struct RawTriageProposal: Decodable {
 
       self.activeProcess = process
 
+      let lock = NSLock()
+      var stdoutBuf = Data()
+      var stderrBuf = Data()
+      stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
+        let chunk = handle.availableData
+        if !chunk.isEmpty {
+          lock.lock()
+          stdoutBuf.append(chunk)
+          lock.unlock()
+        }
+      }
+      stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+        let chunk = handle.availableData
+        if !chunk.isEmpty {
+          lock.lock()
+          stderrBuf.append(chunk)
+          lock.unlock()
+        }
+      }
+
       let timeoutWork = DispatchWorkItem { [weak process] in
         if let p = process, p.isRunning { p.terminate() }
       }
@@ -567,16 +587,26 @@ private struct RawTriageProposal: Decodable {
 
       process.terminationHandler = { proc in
         timeoutWork.cancel()
-        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        let outStr = String(data: outData, encoding: .utf8) ?? ""
-        let errStr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if proc.terminationStatus == 0 || !outStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        stdoutPipe.fileHandleForReading.readabilityHandler = nil
+        stderrPipe.fileHandleForReading.readabilityHandler = nil
+        let tailOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        let tailErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        lock.lock()
+        stdoutBuf.append(tailOut)
+        stderrBuf.append(tailErr)
+        let finalOut = stdoutBuf
+        let finalErr = stderrBuf
+        lock.unlock()
+
+        let outStr = String(data: finalOut, encoding: .utf8) ?? ""
+        let errStr = String(data: finalErr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if proc.terminationStatus == 0 {
           continuation.resume(returning: outStr)
         } else if proc.terminationReason == .uncaughtSignal {
           continuation.resume(throwing: ChatFailure("整理超时或已取消（\(config.timeoutSec)s）。"))
         } else {
-          let detail = errStr.isEmpty ? "退出码 \(proc.terminationStatus)" : String(errStr.prefix(180))
+          let rawDetail = !errStr.isEmpty ? errStr : outStr.trimmingCharacters(in: .whitespacesAndNewlines)
+          let detail = rawDetail.isEmpty ? "退出码 \(proc.terminationStatus)" : String(rawDetail.prefix(180))
           continuation.resume(throwing: ChatFailure("\(config.provider) 执行失败：\(detail)"))
         }
       }
@@ -589,6 +619,8 @@ private struct RawTriageProposal: Decodable {
         }
       } catch {
         timeoutWork.cancel()
+        stdoutPipe.fileHandleForReading.readabilityHandler = nil
+        stderrPipe.fileHandleForReading.readabilityHandler = nil
         continuation.resume(throwing: ChatFailure("无法启动 \(config.provider)：\(error.localizedDescription)"))
       }
     }
@@ -646,12 +678,23 @@ private struct RawTriageProposal: Decodable {
     productDisplayByLower: [String: String],
     dismissedSignatures: Set<String>
   ) throws -> [TriageProposal] {
+    // Save last raw output (capped at 24KB) for quick diagnostics
+    let debugURL = directory.appendingPathComponent("triage-last-raw.txt")
+    if let rawData = String(rawOutput.prefix(24_000)).data(using: .utf8) {
+      try? rawData.write(to: debugURL, options: .atomic)
+    }
+
+    if let cliError = extractNDJSONError(from: rawOutput) {
+      throw ChatFailure("整理引擎返回错误：\(String(cliError.prefix(160)))")
+    }
+
     let textPayload = extractAssistantText(from: rawOutput)
-    guard let jsonString = extractFirstJSONObject(from: textPayload),
-      let data = jsonString.data(using: .utf8),
-      let envelope = try? JSONDecoder().decode(RawTriageEnvelope.self, from: data)
-    else {
-      throw ChatFailure("模型返回未包含有效 JSON 提案，请重试。")
+    guard let envelope = decodeEnvelope(from: textPayload) ?? decodeEnvelope(from: rawOutput) else {
+      let preview = textPayload
+        .replacingOccurrences(of: "\n", with: " ")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      let hint = preview.isEmpty ? "（空输出）" : "（摘要：\(String(preview.prefix(90)))）"
+      throw ChatFailure("模型返回未包含有效 JSON 提案，请重试。\(hint)")
     }
 
     let validPriorities: Set<String> = ["P0", "P1", "P2", "P3"]
@@ -699,6 +742,27 @@ private struct RawTriageProposal: Decodable {
     return results
   }
 
+  func extractNDJSONError(from raw: String) -> String? {
+    for line in raw.split(whereSeparator: \.isNewline) {
+      guard let data = line.data(using: .utf8),
+        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else { continue }
+      let eventType = (obj["type"] as? String)?.lowercased() ?? ""
+      if eventType == "error" || obj["error"] != nil {
+        if let errDict = obj["error"] as? [String: Any] {
+          if let errData = errDict["data"] as? [String: Any], let msg = errData["message"] as? String, !msg.isEmpty {
+            return msg
+          }
+          if let msg = errDict["message"] as? String, !msg.isEmpty { return msg }
+          if let name = errDict["name"] as? String, !name.isEmpty { return name }
+        }
+        if let msg = obj["error"] as? String, !msg.isEmpty { return msg }
+        if let msg = obj["message"] as? String, !msg.isEmpty { return msg }
+      }
+    }
+    return nil
+  }
+
   /// Extracts assistant text from `opencode run --format json` NDJSON events,
   /// `claude -p --output-format json` wrapper, or plain text fallback.
   func extractAssistantText(from raw: String) -> String {
@@ -711,54 +775,104 @@ private struct RawTriageProposal: Decodable {
     }
 
     var chunks: [String] = []
+    var sawNDJSON = false
     for line in trimmed.split(whereSeparator: \.isNewline) {
       guard let data = line.data(using: .utf8),
         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
       else { continue }
-      if let part = obj["part"] as? [String: Any], let text = part["text"] as? String {
-        chunks.append(text)
-      } else if let text = obj["text"] as? String {
-        chunks.append(text)
-      } else if let delta = obj["delta"] as? String {
-        chunks.append(delta)
-      } else if let content = obj["content"] as? String {
-        chunks.append(content)
+      sawNDJSON = true
+      let eventType = (obj["type"] as? String)?.lowercased() ?? ""
+      // Skip reasoning/thinking/tool events so braces in thoughts never pollute JSON extraction
+      if eventType == "reasoning" || eventType == "thinking" || eventType == "tool_use" || eventType == "tool_result" {
+        continue
+      }
+      if let part = obj["part"] as? [String: Any] {
+        let partType = (part["type"] as? String)?.lowercased() ?? ""
+        if partType == "reasoning" || partType == "thinking" || partType == "tool" || partType == "step-start" || partType == "step-finish" {
+          continue
+        }
+        if let text = part["text"] as? String, !text.isEmpty {
+          chunks.append(text)
+          continue
+        }
+      }
+      if eventType == "text" || eventType == "assistant" || eventType.isEmpty {
+        if let text = obj["text"] as? String, !text.isEmpty {
+          chunks.append(text)
+        } else if let delta = obj["delta"] as? String, !delta.isEmpty {
+          chunks.append(delta)
+        } else if let content = obj["content"] as? String, !content.isEmpty {
+          chunks.append(content)
+        }
       }
     }
-    return chunks.isEmpty ? trimmed : chunks.joined()
+    if !chunks.isEmpty { return chunks.joined() }
+    return sawNDJSON ? "" : trimmed
+  }
+
+  private func decodeEnvelope(from text: String) -> RawTriageEnvelope? {
+    let candidates = extractAllJSONObjects(from: text)
+    // Prefer objects mentioning "proposals" first
+    let ordered = candidates.filter { $0.contains("\"proposals\"") }
+      + candidates.filter { !$0.contains("\"proposals\"") }
+    for candidate in ordered {
+      if let data = candidate.data(using: .utf8),
+        let env = try? JSONDecoder().decode(RawTriageEnvelope.self, from: data)
+      {
+        return env
+      }
+    }
+    return nil
   }
 
   func extractFirstJSONObject(from text: String) -> String? {
-    guard let start = text.firstIndex(of: "{") else { return nil }
-    var depth = 0
-    var inString = false
-    var escaped = false
-    var idx = start
+    extractAllJSONObjects(from: text).first
+  }
+
+  func extractAllJSONObjects(from text: String) -> [String] {
+    var results: [String] = []
+    var idx = text.startIndex
     while idx < text.endIndex {
-      let ch = text[idx]
-      if inString {
-        if escaped {
-          escaped = false
-        } else if ch == "\\" {
-          escaped = true
-        } else if ch == "\"" {
-          inString = false
-        }
-      } else {
-        if ch == "\"" {
-          inString = true
-        } else if ch == "{" {
-          depth += 1
-        } else if ch == "}" {
-          depth -= 1
-          if depth == 0 {
-            return String(text[start...idx])
+      if text[idx] == "{" {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var cursor = idx
+        var foundEnd: String.Index?
+        while cursor < text.endIndex {
+          let ch = text[cursor]
+          if inString {
+            if escaped {
+              escaped = false
+            } else if ch == "\\" {
+              escaped = true
+            } else if ch == "\"" {
+              inString = false
+            }
+          } else {
+            if ch == "\"" {
+              inString = true
+            } else if ch == "{" {
+              depth += 1
+            } else if ch == "}" {
+              depth -= 1
+              if depth == 0 {
+                foundEnd = cursor
+                break
+              }
+            }
           }
+          cursor = text.index(after: cursor)
+        }
+        if let end = foundEnd {
+          results.append(String(text[idx...end]))
+          idx = text.index(after: end)
+          continue
         }
       }
       idx = text.index(after: idx)
     }
-    return nil
+    return results
   }
 
   // MARK: - Persistence Helpers
