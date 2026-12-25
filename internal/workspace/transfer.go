@@ -195,7 +195,11 @@ func gitSync(dir, mode string) (any, error) {
 	defer cancel()
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
+		env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
+		if mode == "auto" || mode == "auto-pull" || mode == "auto_pull" {
+			env = append(env, "WORKDECK_SKIP_POST_COMMIT=1")
+		}
+		cmd.Env = env
 		b, e := cmd.CombinedOutput()
 		if e != nil {
 			return "", fmt.Errorf("git %s 失败: %s", args[0], strings.TrimSpace(string(b)))
@@ -232,8 +236,14 @@ func gitSync(dir, mode string) (any, error) {
 		return gitSyncAuto(dir, git)
 	case "auto-pull", "auto_pull":
 		return gitSyncAutoPull(dir, git)
+	case "hooks-status", "hooks_status":
+		return gitSyncHooksStatus(dir, git)
+	case "hooks-install", "hooks_install":
+		return gitSyncHooksInstall(dir, git)
+	case "hooks-remove", "hooks_remove":
+		return gitSyncHooksRemove(dir, git)
 	default:
-		return nil, errors.New("sync 支持 init、status、commit、pull、push、auto 或 auto-pull")
+		return nil, errors.New("sync 支持 init、status、commit、pull、push、auto、auto-pull、hooks-install、hooks-remove 或 hooks-status")
 	}
 }
 
