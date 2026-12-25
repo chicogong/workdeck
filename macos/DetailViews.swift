@@ -799,68 +799,300 @@ struct AgentDetail: View {
   let name: String
   @State private var note = ""
   @State private var host = ""
+  @State private var showLegacyLaunch = false
+
   private var linked: Bool {
     model.records.contains { $0.state == "agent" && $0.title == name && $0.url != nil }
   }
-  var body: some View {
-    DetailPage(
-      label: "执行团队", title: name == "coordinator" ? model.coordinator.botName : name,
-      icon: "bubble.left.and.bubble.right"
-    ) {
-      TextField("讨论什么？", text: $note, axis: .vertical).lineLimit(2...5).textFieldStyle(
-        .roundedBorder)
-      HStack {
-        Picker("宿主", selection: $host) {
-          if linked { Text("已关联对话").tag("linked") }
-          Text("Cursor").tag("cursor")
-          Text("Codex").tag("codex")
-          Text("Orca Worktree").tag("orca")
-          Text("T3 Code").tag("t3code")
-          Text("Claude").tag("claude")
-          Text("Gemini").tag("gemini")
-          Text("ChatGPT").tag("chatgpt")
-        }.labelsHidden().fixedSize()
-        Button("打开对话") {
-          Task {
-            do {
-              let r = try await model.api.get(
-                AgentOpenResult.self, "agent.open", ["actor": name, "state": host, "note": note])
-              let label = agentHostLabel(r.host ?? host)
-              model.notify(
-                r.copied == true
-                  ? "已打开 \(label)（上下文已同步复制到剪贴板）"
-                  : "已打开 \(label) 对话")
-            } catch { model.notify(error.localizedDescription) }
-          }
-        }.buttonStyle(.borderedProminent)
+
+  private var agentInfo: AgentInfo? {
+    model.agents.first { $0.id == name }
+  }
+
+  private var activeRecords: [WorkRecord] {
+    agentInfo?.active ?? []
+  }
+
+  private var verifyRecords: [WorkRecord] {
+    model.records.filter { rec in
+      rec.state == "verify" && (rec.assignee == name || rec.reportBy == name)
+    }
+  }
+
+  private var doneRecords: [WorkRecord] {
+    model.records.filter { rec in
+      rec.state == "done" && (rec.assignee == name || rec.reportBy == name)
+    }
+  }
+
+  private var topProductsLabel: String {
+    var counts: [String: Int] = [:]
+    for rec in activeRecords + verifyRecords + doneRecords {
+      if let p = rec.product, !p.isEmpty {
+        counts[p, default: 0] += 1
       }
-      Button("关联已有对话") { model.panel("bindagent", name) }.buttonStyle(.link)
-      Divider()
-      let actor = model.records.first { $0.state == "agent" && $0.title == name }
-      let active = model.agents.first { $0.id == name }?.active ?? []
-      DetailText(
-        title: "任务状态",
-        value: active.isEmpty ? "当前未领取任务" : active.map(\.title).joined(separator: "\n"))
-      DetailText(
-        title: "上次检查任务池",
-        value: actor?.lastPoll.flatMap(workDate)?.formatted(date: .abbreviated, time: .standard)
-          ?? "尚无检查记录")
-      Button("复制定时任务指令") {
-        Task {
-          do {
-            let instructions = try await model.api.get(
-              String.self, "agent.pollPrompt", ["actor": name])
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(instructions, forType: .string)
-            model.notify("已复制，可粘贴到工具的定时任务")
-          } catch { model.notify(error.localizedDescription) }
+    }
+    let sorted = counts.sorted { a, b in
+      a.value != b.value ? a.value > b.value : a.key < b.key
+    }
+    let top = sorted.prefix(2).map(\.key)
+    return top.isEmpty ? model.L("跨仓通用", "General") : top.joined(separator: " · ")
+  }
+
+  private func shiftPrompt(mode: String) -> String {
+    switch mode {
+    case "quick":
+      return "请作为 \(name) 执行 /workdeck-shift quick：从 ~/Github/.workdeck 的 ready 队列认领并端到端完成 1–3 个低风险可验证小任务（隔离 worktree、跑单测、更新 check/report），完成后给我简洁汇总。"
+    case "analyze":
+      return "请作为 \(name) 执行 /workdeck-shift analyze（只读模式，不改代码）：梳理 ~/Github/.workdeck 中阻塞或需我拍板的事项并给出选项与建议，盘点待验收与超 24h 停滞任务，并给出项目战略建议。"
+    default:
+      return "请作为 \(name) 执行 /workdeck-shift：1) 认领并端到端完成 1–3 个低风险可验证 ready 任务并更新状态；2) 挑出疑难/阻塞或需我拍板的任务给选项与建议；3) 盘点待验收与超 24h 停滞任务；4) 给出下一阶段项目与战略建议。"
+    }
+  }
+
+  private func copyShiftPrompt(mode: String, toast: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(shiftPrompt(mode: mode), forType: .string)
+    model.notify(toast)
+  }
+
+  var body: some View {
+    let actor = model.records.first { $0.state == "agent" && $0.title == name }
+    let staleCount = agentInfo?.staleActive.count ?? 0
+    let statusText: String = {
+      if !activeRecords.isEmpty {
+        return staleCount > 0
+          ? model.L("执行中 \(activeRecords.count) 项（含 \(staleCount) 项超24h）", "\(activeRecords.count) active (\(staleCount) stale)")
+          : model.L("执行中 \(activeRecords.count) 项", "\(activeRecords.count) active")
+      }
+      return model.L("空闲待命", "Idle")
+    }()
+    let statusColor: Color = !activeRecords.isEmpty ? (staleCount > 0 ? .orange : .purple) : .secondary
+
+    DetailPage(
+      label: model.L("执行台账", "Execution Ledger"),
+      title: name == "coordinator" ? model.coordinator.botName : name,
+      icon: "person.2.badge.gearshape"
+    ) {
+      // 1. Identity & live status header
+      HStack(spacing: 12) {
+        ActorAvatarView(actor: name, size: 34)
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(spacing: 8) {
+            Text(statusText)
+              .font(.caption.weight(.semibold))
+              .foregroundStyle(statusColor)
+              .padding(.horizontal, 8)
+              .padding(.vertical, 3)
+              .background(Capsule().fill(statusColor.opacity(0.12)))
+            if let last = actor?.lastPoll.flatMap(workDate) {
+              Text(model.L("上次巡检 ", "Last poll ") + last.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+            }
+          }
+          Text(model.L("只读记录该执行者的任务进度、交付产出与值班派活入口。", "Tracks active tasks, deliveries, and on-demand shift dispatch for this agent."))
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+        }
+        Spacer()
+      }
+
+      // 2. KPI summary strip
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 10)], spacing: 10) {
+        agentKPI(title: model.L("正在执行", "Active"), value: "\(activeRecords.count)", tint: activeRecords.isEmpty ? .secondary : .purple)
+        agentKPI(title: model.L("待验收", "Pending Verify"), value: "\(verifyRecords.count)", tint: verifyRecords.isEmpty ? .secondary : .orange)
+        agentKPI(title: model.L("已交付", "Delivered"), value: "\(doneRecords.count)", tint: adaptivePine)
+        agentKPI(title: model.L("主攻产品", "Top Focus"), value: topProductsLabel, tint: .primary, smallValue: true)
+      }
+
+      // 3. On-demand /workdeck-shift dispatch box
+      VStack(alignment: .leading, spacing: 10) {
+        HStack {
+          Label(model.L("按需值班派活（/workdeck-shift）", "On-Demand Shift Dispatch"), systemImage: "bolt.badge.clock")
+            .font(.headline)
+          Spacer()
+        }
+        Text(model.L("当该平台有空闲额度时，一键复制分层值班指令贴进对话即可自动认领快活、挑出拍板项并做战略盘点。", "When this agent has spare quota, copy a stratified shift prompt to claim quick wins, surface decisions, and audit backlog."))
+          .font(.caption)
+          .foregroundStyle(Color.secondary)
+
+        HStack(spacing: 8) {
+          Button {
+            copyShiftPrompt(mode: "mixed", toast: model.L("已复制 \(name) 全量值班指令（/workdeck-shift）", "Copied /workdeck-shift prompt for \(name)"))
+          } label: {
+            Label(model.L("复制值班指令", "Copy /workdeck-shift"), systemImage: "doc.on.doc")
+          }
+          .buttonStyle(WorkDeckPrimaryButtonStyle())
+
+          Button(model.L("只做快活", "Quick Only")) {
+            copyShiftPrompt(mode: "quick", toast: model.L("已复制 quick 模式指令", "Copied quick-mode prompt"))
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+
+          Button(model.L("只做分析拍板", "Analyze Only")) {
+            copyShiftPrompt(mode: "analyze", toast: model.L("已复制 analyze 只读分析指令", "Copied analyze-mode prompt"))
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+
+          Spacer()
+
+          Button(model.L("定时巡检指令", "Poll Prompt")) {
+            Task {
+              do {
+                let instructions = try await model.api.get(
+                  String.self, "agent.pollPrompt", ["actor": name])
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(instructions, forType: .string)
+                model.notify(model.L("已复制定时任务巡检指令", "Copied scheduled poll prompt"))
+              } catch { model.notify(error.localizedDescription) }
+            }
+          }
+          .buttonStyle(.borderless)
+          .font(.caption)
+          .foregroundStyle(Color.secondary)
         }
       }
+      .padding(12)
+      .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(adaptivePine.opacity(0.06)))
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(adaptivePine.opacity(0.18), lineWidth: 1)
+      )
+
+      // 4. Clickable active tasks
+      VStack(alignment: .leading, spacing: 8) {
+        Text(model.L("正在执行", "Active Tasks"))
+          .font(.headline)
+        if activeRecords.isEmpty {
+          Text(model.L("当前未领取进行中任务", "No active tasks claimed"))
+            .font(.subheadline)
+            .foregroundStyle(Color.secondary)
+        } else {
+          ForEach(activeRecords) { rec in
+            agentTaskRow(rec)
+          }
+        }
+      }
+
+      // 5. Recent deliveries / pending verify
+      let recentShipped = Array((verifyRecords + doneRecords).prefix(6))
+      if !recentShipped.isEmpty {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(model.L("待验收与最近交付", "Pending Verify & Recent Deliveries"))
+            .font(.headline)
+          ForEach(recentShipped) { rec in
+            agentTaskRow(rec)
+          }
+        }
+      }
+
+      Divider()
+
+      // 6. Optional legacy external-host launch (collapsed by default)
+      DisclosureGroup(model.L("高级：外部宿主窗口跳转（可选）", "Advanced: External Host Launch (Optional)"), isExpanded: $showLegacyLaunch) {
+        VStack(alignment: .leading, spacing: 8) {
+          TextField("讨论什么？", text: $note, axis: .vertical)
+            .lineLimit(2...4)
+            .textFieldStyle(.roundedBorder)
+          HStack {
+            Picker("宿主", selection: $host) {
+              if linked { Text("已关联对话").tag("linked") }
+              Text("Cursor").tag("cursor")
+              Text("Codex").tag("codex")
+              Text("Orca Worktree").tag("orca")
+              Text("T3 Code").tag("t3code")
+              Text("Claude").tag("claude")
+              Text("Gemini").tag("gemini")
+              Text("ChatGPT").tag("chatgpt")
+            }
+            .labelsHidden()
+            .fixedSize()
+            Button("打开对话") {
+              Task {
+                do {
+                  let r = try await model.api.get(
+                    AgentOpenResult.self, "agent.open", ["actor": name, "state": host, "note": note])
+                  let label = agentHostLabel(r.host ?? host)
+                  model.notify(
+                    r.copied == true
+                      ? "已打开 \(label)（上下文已同步复制到剪贴板）"
+                      : "已打开 \(label) 对话")
+                } catch { model.notify(error.localizedDescription) }
+              }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            Button("关联已有对话") { model.panel("bindagent", name) }
+              .buttonStyle(.link)
+              .font(.caption)
+          }
+        }
+        .padding(.top, 6)
+      }
+      .font(.caption.weight(.medium))
+      .foregroundStyle(Color.secondary)
     }.onAppear {
       host = inferredAgentHost(for: name, linked: linked)
     }
   }
+
+  private func agentKPI(title: String, value: String, tint: Color, smallValue: Bool = false) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title)
+        .font(.caption)
+        .foregroundStyle(Color.secondary)
+      Text(value)
+        .font(smallValue ? .subheadline.weight(.semibold) : .title3.weight(.semibold).monospacedDigit())
+        .foregroundStyle(tint)
+        .lineLimit(1)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(10)
+    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.035)))
+  }
+
+  private func agentTaskRow(_ rec: WorkRecord) -> some View {
+    Button {
+      model.select(rec.id)
+    } label: {
+      HStack(spacing: 8) {
+        Image(systemName: rec.state == "done" ? "checkmark.circle.fill" : (rec.state == "verify" ? "eye.circle.fill" : "play.circle.fill"))
+          .foregroundStyle(rec.state == "done" ? adaptivePine : (rec.state == "verify" ? Color.orange : Color.purple))
+          .font(.system(size: 13))
+        VStack(alignment: .leading, spacing: 2) {
+          Text(rec.title)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.primary)
+            .lineLimit(1)
+          HStack(spacing: 6) {
+            if let p = rec.product, !p.isEmpty {
+              Text(p).font(.caption2).foregroundStyle(adaptivePine)
+            }
+            if let pri = rec.priority, !pri.isEmpty {
+              Text(pri).font(.caption2.weight(.semibold)).foregroundStyle(Color.secondary)
+            }
+            if rec.isStaleDoing {
+              Text(model.L("超24h未更新", "Stale >24h")).font(.caption2).foregroundStyle(Color.orange)
+            }
+          }
+        }
+        Spacer()
+        Image(systemName: "chevron.right")
+          .font(.caption2)
+          .foregroundStyle(Color.secondary.opacity(0.6))
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.03)))
+      .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+    .buttonStyle(.plain)
+  }
 }
+
 struct WorkspaceSettings: View {
   @ObservedObject var model: WorkspaceModel
   @State private var scanning = false

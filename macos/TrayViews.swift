@@ -98,10 +98,10 @@ private struct CoordinatorHeroCard: View {
 private struct WorkerSidebarRow: View {
   let agent: AgentInfo
   var body: some View {
-    let dotColor: Color =
+    let statusDot: Color? =
       agent.hasFreshActive
       ? Color.purple
-      : (agent.isStaleOnly ? Color.orange : Color.secondary.opacity(0.38))
+      : (agent.isStaleOnly ? Color.orange : nil)
     let subtitle: String = {
       if let first = agent.freshActive.first {
         if !agent.staleActive.isEmpty {
@@ -115,10 +115,17 @@ private struct WorkerSidebarRow: View {
       return agent.recent.first.map { "最近 · " + $0.0.title } ?? "空闲 · 等待领取"
     }()
     HStack(alignment: .center, spacing: 8) {
-      Circle()
-        .fill(dotColor)
-        .frame(width: 7, height: 7)
-        .accessibilityHidden(true)
+      ZStack(alignment: .bottomTrailing) {
+        ActorAvatarView(actor: agent.id, size: 20)
+        if let dot = statusDot {
+          Circle()
+            .fill(dot)
+            .frame(width: 7, height: 7)
+            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.2))
+            .offset(x: 2, y: 2)
+        }
+      }
+      .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 1) {
         Text(agent.id).font(.system(size: 13, weight: .medium)).lineLimit(1)
         Text(subtitle)
@@ -303,6 +310,7 @@ private struct FooterSyncButton: View {
 
 struct SourceColumn: View {
   @ObservedObject var model: WorkspaceModel
+  @State private var showAllWorkers = false
   private func areaSymbol(_ area: DeskArea) -> String {
     switch area {
     case .board: return "gauge.with.dots.needle.67percent"
@@ -355,8 +363,48 @@ struct SourceColumn: View {
             .foregroundStyle(Color.secondary)
             .padding(.vertical, 2)
         } else {
-          ForEach(workers) { agent in
+          let activeWorkers = workers.filter { $0.hasFreshActive || $0.isStaleOnly }
+          let idleWorkers = workers.filter { !$0.hasFreshActive && !$0.isStaleOnly }
+          let visibleIdleLimit = max(0, 5 - activeWorkers.count)
+          let primaryIdle = Array(idleWorkers.prefix(visibleIdleLimit))
+          let overflowIdle = Array(idleWorkers.dropFirst(visibleIdleLimit))
+          let visibleWorkers: [AgentInfo] = {
+            if showAllWorkers || overflowIdle.isEmpty {
+              return workers
+            }
+            var base = activeWorkers + primaryIdle
+            if model.area == .agent,
+              let sel = overflowIdle.first(where: { $0.id == model.agentName })
+            {
+              base.append(sel)
+            }
+            return base
+          }()
+
+          ForEach(visibleWorkers) { agent in
             WorkerSidebarRow(agent: agent).tag("agent:" + agent.id)
+          }
+
+          if !overflowIdle.isEmpty {
+            Button {
+              withAnimation(.easeInOut(duration: 0.16)) {
+                showAllWorkers.toggle()
+              }
+            } label: {
+              HStack(spacing: 6) {
+                Image(systemName: showAllWorkers ? "chevron.up" : "chevron.down")
+                  .font(.system(size: 10, weight: .semibold))
+                Text(
+                  showAllWorkers
+                    ? model.L("收起空闲协作者", "Hide idle agents")
+                    : model.L("其余 \(overflowIdle.count) 位空闲协作者", "\(overflowIdle.count) more idle")
+                )
+                .font(.caption)
+              }
+              .foregroundStyle(Color.secondary)
+              .padding(.vertical, 2)
+            }
+            .buttonStyle(.plain)
           }
         }
       } header: {
