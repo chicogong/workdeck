@@ -27,6 +27,10 @@ struct DetailColumn: View {
           } else {
             WorkspaceSettings(model: model)
           }
+        } else if model.area == .history && key.hasPrefix("commit:") {
+          let sha = String(key.dropFirst(7))
+          let commit = model.syncHistory?.commits.first(where: { $0.sha == sha })
+          SyncHistoryDetailView(model: model, commit: commit).id(key)
         } else if let r = model.records.first(where: { $0.id == key })
           ?? model.openNotices.first(where: { $0.id == key })
         {
@@ -49,6 +53,8 @@ struct DetailColumn: View {
         }
       } else if model.area == .board {
         BoardOverview(model: model)
+      } else if model.area == .history {
+        SyncHistoryDetailView(model: model, commit: nil)
       } else if model.area == .agent {
         if model.agentName == "coordinator" {
           CoordinatorChatView(chat: model.coordinator, model: model)

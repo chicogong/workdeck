@@ -1,8 +1,28 @@
 import SwiftUI
 
+enum ActorAvatarRegistry {
+  static var humanGitHubHandle: String = ""
+
+  static func githubAvatarURL(for actor: String) -> URL? {
+    let lower = actor.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let owner = humanGitHubHandle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !owner.isEmpty else { return nil }
+    if ["human", "user", "owner", "chico", "chicogong", "haorangong", owner].contains(lower) {
+      var comps = URLComponents()
+      comps.scheme = "https"
+      comps.host = "github.com"
+      comps.path = "/\(owner).png"
+      comps.queryItems = [URLQueryItem(name: "size", value: "96")]
+      return comps.url
+    }
+    return nil
+  }
+}
+
 enum ActorBrand: String, Equatable {
   case grok
   case gemini
+  case antigravity
   case codex
   case claude
   case cursor
@@ -14,15 +34,18 @@ enum ActorBrand: String, Equatable {
   static func resolve(_ actor: String) -> ActorBrand {
     let lower = actor.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if lower.isEmpty { return .custom }
+    let owner = ActorAvatarRegistry.humanGitHubHandle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if !owner.isEmpty && lower == owner { return .human }
     if lower.contains("grok") { return .grok }
-    if lower.contains("gemini") || lower == "agy" || lower.contains("antigravity") { return .gemini }
+    if lower == "agy" || lower.contains("antigravity") { return .antigravity }
+    if lower.contains("gemini") { return .gemini }
     if lower.contains("codex") || lower.contains("openai") || lower.contains("chatgpt") || lower.contains("gpt") {
       return .codex
     }
     if lower.contains("claude") || lower.contains("anthropic") { return .claude }
     if lower.contains("cursor") { return .cursor }
     if lower.contains("opencode") { return .opencode }
-    if ["human", "user", "owner", "chico"].contains(lower) { return .human }
+    if ["human", "user", "owner", "chico", "chicogong", "haorangong"].contains(lower) { return .human }
     if ["launchd", "scheduler", "workdeck", "github-issue", "system", "bot"].contains(lower) {
       return .system
     }
@@ -33,6 +56,7 @@ enum ActorBrand: String, Equatable {
     switch self {
     case .grok: return "Grok"
     case .gemini: return "Gemini"
+    case .antigravity: return "Antigravity"
     case .codex: return "Codex"
     case .claude: return "Claude"
     case .cursor: return "Cursor"
@@ -45,13 +69,14 @@ enum ActorBrand: String, Equatable {
 
   func accentColor(for actor: String) -> Color {
     switch self {
-    case .grok: return Color(red: 0.16, green: 0.18, blue: 0.22)
-    case .gemini: return Color(red: 0.24, green: 0.45, blue: 0.95)
-    case .codex: return Color(red: 0.06, green: 0.56, blue: 0.48)
+    case .grok: return Color(red: 0.14, green: 0.16, blue: 0.20)
+    case .gemini: return Color(red: 0.22, green: 0.44, blue: 0.96)
+    case .antigravity: return Color(red: 0.49, green: 0.23, blue: 0.93)
+    case .codex: return Color(red: 0.05, green: 0.56, blue: 0.46)
     case .claude: return Color(red: 0.85, green: 0.47, blue: 0.34)
     case .cursor: return Color(red: 0.28, green: 0.34, blue: 0.88)
     case .opencode: return Color(red: 0.09, green: 0.54, blue: 0.36)
-    case .human: return Color(red: 0.07, green: 0.52, blue: 0.78)
+    case .human: return Color(red: 0.12, green: 0.42, blue: 0.32)
     case .system: return Color(red: 0.45, green: 0.48, blue: 0.54)
     case .custom:
       let palette: [Color] = [
@@ -148,6 +173,27 @@ private struct CodexRosetteGlyph: View {
   }
 }
 
+private struct AntigravityPrismGlyph: View {
+  let size: CGFloat
+  var body: some View {
+    ZStack {
+      Path { p in
+        p.move(to: CGPoint(x: size * 0.50, y: size * 0.14))
+        p.addLine(to: CGPoint(x: size * 0.84, y: size * 0.82))
+        p.addLine(to: CGPoint(x: size * 0.16, y: size * 0.82))
+        p.closeSubpath()
+      }
+      .stroke(Color.white, style: StrokeStyle(lineWidth: max(1.4, size * 0.11), lineCap: .round, lineJoin: .round))
+      Path { p in
+        p.move(to: CGPoint(x: size * 0.33, y: size * 0.58))
+        p.addLine(to: CGPoint(x: size * 0.67, y: size * 0.58))
+      }
+      .stroke(Color.white, style: StrokeStyle(lineWidth: max(1.3, size * 0.10), lineCap: .round))
+    }
+    .frame(width: size, height: size)
+  }
+}
+
 struct ActorAvatarView: View {
   let actor: String
   var size: CGFloat = 22
@@ -155,24 +201,30 @@ struct ActorAvatarView: View {
 
   private var brand: ActorBrand { ActorBrand.resolve(actor) }
   private var accent: Color { brand.accentColor(for: actor) }
+  private var avatarURL: URL? {
+    brand == .human ? ActorAvatarRegistry.githubAvatarURL(for: actor) : nil
+  }
 
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
-      ZStack {
-        Circle()
-          .fill(
-            LinearGradient(
-              colors: [accent, accent.opacity(0.78)],
-              startPoint: .topLeading,
-              endPoint: .bottomTrailing
-            )
-          )
-        brandGlyph
+      Group {
+        if let url = avatarURL {
+          AsyncImage(url: url) { phase in
+            if case .success(let image) = phase {
+              image.resizable().scaledToFill()
+            } else {
+              fallbackCircle
+            }
+          }
+        } else {
+          fallbackCircle
+        }
       }
       .frame(width: size, height: size)
+      .clipShape(Circle())
       .overlay(
         Circle()
-          .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+          .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75)
       )
 
       if showLiveDot {
@@ -189,6 +241,20 @@ struct ActorAvatarView: View {
     .help("\(actor) (\(brand.displayFamily))")
   }
 
+  private var fallbackCircle: some View {
+    ZStack {
+      Circle()
+        .fill(
+          LinearGradient(
+            colors: [accent, accent.opacity(0.78)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+          )
+        )
+      brandGlyph
+    }
+  }
+
   @ViewBuilder
   private var brandGlyph: some View {
     switch brand {
@@ -198,6 +264,8 @@ struct ActorAvatarView: View {
       GeminiSparkleShape()
         .fill(Color.white)
         .frame(width: size * 0.62, height: size * 0.62)
+    case .antigravity:
+      AntigravityPrismGlyph(size: size * 0.82)
     case .codex:
       CodexRosetteGlyph(size: size * 0.78)
     case .claude:

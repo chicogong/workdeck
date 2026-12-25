@@ -70,6 +70,8 @@ import UserNotifications
   @Published var syncRemoteURL = ""
   @Published var syncWebURL = ""
   @Published var syncHasUpstream = false
+  @Published var syncHistory: SyncHistoryResponse? = nil
+  @Published var loadingSyncHistory = false
   @Published var autoPullEnabled: Bool = UserDefaults.standard.bool(forKey: "workdeck.autoPullEnabled") {
     didSet {
       UserDefaults.standard.set(autoPullEnabled, forKey: "workdeck.autoPullEnabled")
@@ -126,6 +128,7 @@ import UserNotifications
     switch a {
     case .agent: return "Agents"
     case .settings: return "Settings"
+    case .history: return "Commit History"
     case .board: return "Board"
     case .tray: return "Desk"
     case .schedules: return "Schedules"
@@ -483,6 +486,8 @@ import UserNotifications
       group("board-inbox", "新想法 / 建议", Array(ideas))
       group("board-todos", "活跃待办", Array(activeTodos))
       group("board-done", "最近完成", Array(recentDone))
+    case .history:
+      return []
     case .settings:
       return [
         TrayRow(
@@ -654,6 +659,16 @@ import UserNotifications
     route = nil
     selected = "paths"
   }
+  func openHistory() {
+    area = .history
+    search = ""
+    route = nil
+    selected = nil
+    loadSyncHistory()
+  }
+  func openRecord(_ record: WorkRecord) {
+    reveal(record)
+  }
   func filterByProduct(_ name: String) {
     area = .tray
     route = nil
@@ -662,7 +677,8 @@ import UserNotifications
     chooseFirst()
   }
   func chooseFirst() {
-    if (area == .agent || area == .board) && selected == nil { return }
+    if (area == .agent || area == .board || area == .history) && selected == nil { return }
+    if area == .history { return }
     let all = rows().filter { !$0.section }
     if !all.contains(where: { $0.id == selected }), selected != all.first?.id {
       selected = (area == .agent || area == .board) ? nil : all.first?.id
@@ -731,12 +747,42 @@ import UserNotifications
       syncRemoteURL = info.remoteURL ?? ""
       syncWebURL = info.webURL ?? ""
       syncHasUpstream = info.hasUpstream ?? false
+      if let owner = info.githubOwner, !owner.isEmpty {
+        ActorAvatarRegistry.humanGitHubHandle = owner
+      }
     } catch {
       syncAvailable = false
       syncBranch = ""
       syncRemoteURL = ""
       syncWebURL = ""
       syncHasUpstream = false
+    }
+  }
+  func loadSyncHistory() {
+    guard !loadingSyncHistory else { return }
+    loadingSyncHistory = true
+    Task {
+      defer { self.loadingSyncHistory = false }
+      do {
+        let hist = try await api.get(SyncHistoryResponse.self, "sync", ["state": "history"])
+        self.syncHistory = hist
+        if let owner = hist.githubOwner, !owner.isEmpty {
+          ActorAvatarRegistry.humanGitHubHandle = owner
+        }
+      } catch {
+        self.notify(error.localizedDescription)
+      }
+    }
+  }
+  func installSyncHook() {
+    Task {
+      do {
+        _ = try await api.request("sync", ["state": "hooks-install"])
+        self.notify(L("已启用 post-commit 自动推送 Hook（首次秒推 / 60s 合并）", "Enabled post-commit auto-push hook"))
+        self.loadSyncHistory()
+      } catch {
+        self.notify(error.localizedDescription)
+      }
     }
   }
   func copySyncBindPrompt() {

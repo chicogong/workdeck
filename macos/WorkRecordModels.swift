@@ -351,6 +351,7 @@ struct SyncInfo: Decodable {
   let remoteName: String?
   let remoteURL: String?
   let webURL: String?
+  let githubOwner: String?
   let hasUpstream: Bool?
   let dirty: Int?
   enum CodingKeys: String, CodingKey {
@@ -358,7 +359,86 @@ struct SyncInfo: Decodable {
     case remoteName = "remote_name"
     case remoteURL = "remote_url"
     case webURL = "web_url"
+    case githubOwner = "github_owner"
     case hasUpstream = "has_upstream"
+  }
+}
+
+struct SyncHistoryFileChange: Decodable, Identifiable, Equatable {
+  let status: String
+  let path: String
+  var id: String { "\(status):\(path)" }
+}
+
+struct SyncHistoryCommit: Decodable, Identifiable, Equatable {
+  let sha: String
+  let shortSHA: String
+  let subject: String
+  let displayTitle: String
+  let body: String?
+  let outcome: [String]?
+  let authorName: String
+  let authorEmail: String
+  let actor: String
+  let coAuthors: [String]?
+  let committedAt: String
+  let action: String?
+  let product: String?
+  let recordIDs: [String]?
+  let deepLink: String?
+  let webURL: String?
+  let structured: Bool
+  let pushed: Bool
+  let files: [SyncHistoryFileChange]?
+  var id: String { sha }
+  enum CodingKeys: String, CodingKey {
+    case sha, subject, body, outcome, actor, action, product, structured, pushed, files
+    case shortSHA = "short_sha"
+    case displayTitle = "display_title"
+    case authorName = "author_name"
+    case authorEmail = "author_email"
+    case coAuthors = "co_authors"
+    case committedAt = "committed_at"
+    case recordIDs = "record_ids"
+    case deepLink = "deep_link"
+    case webURL = "web_url"
+  }
+}
+
+struct SyncHistoryActorStat: Decodable, Identifiable, Equatable {
+  let actor: String
+  let count: Int
+  let lastAt: String
+  let products: [String]?
+  var id: String { actor }
+  enum CodingKeys: String, CodingKey {
+    case actor, count, products
+    case lastAt = "last_at"
+  }
+}
+
+struct SyncHistoryResponse: Decodable, Equatable {
+  let branch: String
+  let webURL: String?
+  let githubOwner: String?
+  let aheadCount: Int
+  let hookInstalled: Bool
+  let hookManaged: Bool
+  let totalCommits: Int
+  let structuredCount: Int
+  let legacyCount: Int
+  let actors: [SyncHistoryActorStat]
+  let commits: [SyncHistoryCommit]
+  enum CodingKeys: String, CodingKey {
+    case branch, actors, commits
+    case webURL = "web_url"
+    case githubOwner = "github_owner"
+    case aheadCount = "ahead_count"
+    case hookInstalled = "hook_installed"
+    case hookManaged = "hook_managed"
+    case totalCommits = "total_commits"
+    case structuredCount = "structured_count"
+    case legacyCount = "legacy_count"
   }
 }
 enum WorkflowStage: String, CaseIterable, Identifiable {
@@ -396,6 +476,7 @@ enum DeskArea: String {
   static let workspaceAreas: [Self] = [.board, .tray, .schedules, .products, .library]
   case agent = "协作"
   case settings = "工作区设置"
+  case history = "提交历史"
   case board = "大盘"
   case tray = "工作台"
   case schedules = "周期任务"

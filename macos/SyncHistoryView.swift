@@ -1,0 +1,600 @@
+import SwiftUI
+
+enum SyncHistoryFilterMode: String, CaseIterable, Identifiable {
+  case all = "全部"
+  case structured = "里程碑"
+  case legacy = "历史旧提交"
+  var id: String { rawValue }
+}
+
+struct SyncHistoryListView: View {
+  @ObservedObject var model: WorkspaceModel
+  @State private var selectedActor: String? = nil
+  @State private var filterMode: SyncHistoryFilterMode = .all
+  @State private var searchText: String = ""
+
+  private var history: SyncHistoryResponse? { model.syncHistory }
+
+  private var filteredCommits: [SyncHistoryCommit] {
+    guard let commits = history?.commits else { return [] }
+    let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return commits.filter { c in
+      if let actor = selectedActor, c.actor.lowercased() != actor.lowercased() {
+        return false
+      }
+      switch filterMode {
+      case .all: break
+      case .structured: if !c.structured { return false }
+      case .legacy: if c.structured { return false }
+      }
+      if !q.isEmpty {
+        let hay = [c.displayTitle, c.subject, c.actor, c.product ?? "", c.shortSHA]
+          .joined(separator: " ")
+          .lowercased()
+        if !hay.contains(q) { return false }
+      }
+      return true
+    }
+  }
+
+  private var groupedCommits: [(label: String, items: [SyncHistoryCommit])] {
+    let cal = Calendar.current
+    var today: [SyncHistoryCommit] = []
+    var yesterday: [SyncHistoryCommit] = []
+    var earlier: [SyncHistoryCommit] = []
+    for c in filteredCommits {
+      if let d = workDate(c.committedAt) {
+        if cal.isDateInToday(d) {
+          today.append(c)
+        } else if cal.isDateInYesterday(d) {
+          yesterday.append(c)
+        } else {
+          earlier.append(c)
+        }
+      } else {
+        earlier.append(c)
+      }
+    }
+    var groups: [(String, [SyncHistoryCommit])] = []
+    if !today.isEmpty { groups.append((model.L("今天", "Today"), today)) }
+    if !yesterday.isEmpty { groups.append((model.L("昨天", "Yesterday"), yesterday)) }
+    if !earlier.isEmpty { groups.append((model.L("更早", "Earlier"), earlier)) }
+    return groups
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      statusBanner
+      Divider()
+      actorFilterStrip
+      filterRow
+      Divider()
+
+      if model.loadingSyncHistory && history == nil {
+        VStack(spacing: 10) {
+          ProgressView().controlSize(.small)
+          Text(model.L("正在读取提交历史…", "Loading commit history…"))
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if filteredCommits.isEmpty {
+        VStack(spacing: 8) {
+          Image(systemName: "clock.arrow.circlepath")
+            .font(.system(size: 26))
+            .foregroundStyle(Color.secondary.opacity(0.6))
+          Text(model.L("暂无匹配的提交记录", "No matching commits"))
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.secondary)
+          if selectedActor != nil || filterMode != .all {
+            Button(model.L("重置筛选", "Reset Filters")) {
+              selectedActor = nil
+              filterMode = .all
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 12) {
+            ForEach(groupedCommits, id: \.label) { group in
+              VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                  Text(group.label)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.secondary)
+                  Spacer()
+                  Text("\(group.items.count)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(Color.secondary.opacity(0.8))
+                }
+                .padding(.horizontal, 4)
+
+                ForEach(group.items) { commit in
+                  commitRow(commit)
+                }
+              }
+            }
+          }
+          .padding(.horizontal, 12)
+          .padding(.vertical, 10)
+        }
+      }
+    }
+    .onAppear {
+      if model.syncHistory == nil {
+        model.loadSyncHistory()
+      }
+    }
+  }
+
+  private var statusBanner: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Circle()
+          .fill((history?.aheadCount ?? 0) > 0 ? Color.orange : Color.green)
+          .frame(width: 8, height: 8)
+        Text(history?.branch.isEmpty == false ? (history?.branch ?? "main") : "main")
+          .font(.caption.weight(.semibold).monospaced())
+        if let ahead = history?.aheadCount, ahead > 0 {
+          Text(model.L("\(ahead) 条待推", "\(ahead) ahead"))
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(Color.orange)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Color.orange.opacity(0.14)))
+        } else {
+          Text(model.L("已与远端对齐", "In sync"))
+            .font(.caption2)
+            .foregroundStyle(Color.secondary)
+        }
+        Spacer()
+        Button {
+          model.loadSyncHistory()
+        } label: {
+          Image(systemName: "arrow.clockwise")
+            .font(.system(size: 11, weight: .semibold))
+        }
+        .buttonStyle(.borderless)
+        .help(model.L("刷新提交历史", "Refresh commit history"))
+
+        Button {
+          model.syncAuto()
+        } label: {
+          Text(model.syncing ? model.L("同步中…", "Syncing…") : model.L("立即同步", "Sync"))
+            .font(.caption2.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+        .disabled(model.syncing)
+      }
+
+      HStack(spacing: 6) {
+        let hookOn = history?.hookInstalled ?? false
+        Image(systemName: hookOn ? "bolt.circle.fill" : "bolt.slash.circle")
+          .font(.system(size: 11))
+          .foregroundStyle(hookOn ? adaptivePine : Color.secondary)
+        Text(
+          hookOn
+            ? model.L("post-commit Hook 已启用（首次秒推 / 60s 合并）", "post-commit hook active (instant + 60s coalesce)")
+            : model.L("未安装 post-commit 自动推送 Hook", "post-commit auto-push hook not installed")
+        )
+        .font(.caption2)
+        .foregroundStyle(Color.secondary)
+        .lineLimit(1)
+        Spacer()
+        if !hookOn {
+          Button(model.L("一键启用", "Enable")) {
+            model.installSyncHook()
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(adaptivePine)
+          .controlSize(.mini)
+        }
+      }
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
+    .background(Color.primary.opacity(0.02))
+  }
+
+  private var actorFilterStrip: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 6) {
+        actorChip(
+          actor: nil,
+          label: model.L("全部", "All"),
+          count: history?.totalCommits ?? 0,
+          active: selectedActor == nil
+        )
+        ForEach(history?.actors ?? []) { st in
+          actorChip(
+            actor: st.actor,
+            label: st.actor,
+            count: st.count,
+            active: selectedActor?.lowercased() == st.actor.lowercased()
+          )
+        }
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
+    }
+  }
+
+  private func actorChip(actor: String?, label: String, count: Int, active: Bool) -> some View {
+    Button {
+      selectedActor = actor
+    } label: {
+      HStack(spacing: 5) {
+        if let actor {
+          ActorAvatarView(actor: actor, size: 16)
+        }
+        Text(label)
+          .font(.caption2.weight(active ? .semibold : .medium))
+          .lineLimit(1)
+        Text("\(count)")
+          .font(.caption2.monospacedDigit())
+          .foregroundStyle(active ? Color.white.opacity(0.85) : Color.secondary)
+      }
+      .padding(.leading, actor == nil ? 9 : 4)
+      .padding(.trailing, 8)
+      .padding(.vertical, 4)
+      .foregroundStyle(active ? Color.white : Color.primary)
+      .background(
+        Capsule(style: .continuous)
+          .fill(active ? adaptivePine : Color.primary.opacity(0.05))
+      )
+    }
+    .buttonStyle(.plain)
+  }
+
+  private var filterRow: some View {
+    HStack(spacing: 6) {
+      ForEach(SyncHistoryFilterMode.allCases) { mode in
+        let active = filterMode == mode
+        Button {
+          filterMode = mode
+        } label: {
+          Text(mode.rawValue)
+            .font(.caption2.weight(active ? .semibold : .regular))
+            .foregroundStyle(active ? adaptivePine : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+              RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(active ? adaptivePine.opacity(0.12) : Color.clear)
+            )
+        }
+        .buttonStyle(.plain)
+      }
+      Spacer()
+      if let h = history {
+        Text("\(h.structuredCount)/\(h.totalCommits) " + model.L("结构化", "structured"))
+          .font(.caption2)
+          .foregroundStyle(Color.secondary)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.bottom, 8)
+  }
+
+  private func commitRow(_ c: SyncHistoryCommit) -> some View {
+    let isSelected = model.selected == "commit:" + c.sha
+    return Button {
+      model.select("commit:" + c.sha)
+    } label: {
+      HStack(alignment: .top, spacing: 9) {
+        ActorAvatarView(actor: c.actor, size: 24)
+          .padding(.top, 1)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(c.displayTitle)
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(Color.primary)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+
+          HStack(spacing: 6) {
+            Text(c.actor)
+              .font(.caption2.weight(.medium))
+              .foregroundStyle(Color.secondary)
+            if let prod = c.product, !prod.isEmpty {
+              Text(prod)
+                .font(.caption2)
+                .foregroundStyle(adaptivePine)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(adaptivePine.opacity(0.10)))
+            }
+            if !c.pushed {
+              Text(model.L("仅本地", "Local"))
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Color.orange)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.orange.opacity(0.14)))
+            }
+            Spacer(minLength: 4)
+            Text(relativeTimeString(c.committedAt))
+              .font(.caption2)
+              .foregroundStyle(Color.secondary.opacity(0.85))
+          }
+        }
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      .background(
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+          .fill(isSelected ? adaptivePine.opacity(0.12) : Color.primary.opacity(0.025))
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+          .strokeBorder(isSelected ? adaptivePine.opacity(0.42) : Color.primary.opacity(0.05), lineWidth: 1)
+      )
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func relativeTimeString(_ iso: String) -> String {
+    guard let d = workDate(iso) else { return String(iso.prefix(10)) }
+    let secs = Int(Date().timeIntervalSince(d))
+    if secs < 60 { return model.L("刚刚", "just now") }
+    if secs < 3600 { return "\(secs / 60)" + model.L("分钟前", "m ago") }
+    if secs < 86400 { return "\(secs / 3600)" + model.L("小时前", "h ago") }
+    return "\(secs / 86400)" + model.L("天前", "d ago")
+  }
+}
+
+struct SyncHistoryDetailView: View {
+  @ObservedObject var model: WorkspaceModel
+  let commit: SyncHistoryCommit?
+  @State private var showRawMessage = false
+
+  var body: some View {
+    if let c = commit {
+      commitDetail(c)
+    } else {
+      overviewPage
+    }
+  }
+
+  private var overviewPage: some View {
+    let h = model.syncHistory
+    return DetailPage(
+      label: model.L("提交历史", "Commit History"),
+      title: model.L("工作区提交与协作者统计", "Workspace Commits & Contributors"),
+      icon: "clock.arrow.circlepath"
+    ) {
+      if let h {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+          statBox(title: model.L("最近提交", "Recent Commits"), value: "\(h.totalCommits)", sub: model.L("分支 \(h.branch)", "Branch \(h.branch)"))
+          statBox(title: model.L("结构化里程碑", "Structured"), value: "\(h.structuredCount)", sub: model.L("零 Token 自动生成", "Zero-token protocol"))
+          statBox(title: model.L("待推送远端", "Unpushed"), value: "\(h.aheadCount)", sub: h.hookInstalled ? model.L("Hook 秒推已开启", "Hook active") : model.L("未开启 Hook", "Hook off"))
+          statBox(title: model.L("活跃协作者", "Contributors"), value: "\(h.actors.count)", sub: model.L("含真人与 AI Agent", "Human & AI Agents"))
+        }
+
+        if !h.actors.isEmpty {
+          VStack(alignment: .leading, spacing: 10) {
+            Text(model.L("协作者提交分布", "Commits by Contributor"))
+              .font(.headline)
+            let maxCount = max(1, h.actors.map(\.count).max() ?? 1)
+            ForEach(h.actors) { st in
+              HStack(spacing: 10) {
+                ActorAvatarView(actor: st.actor, size: 26)
+                VStack(alignment: .leading, spacing: 3) {
+                  HStack {
+                    Text(st.actor).font(.subheadline.weight(.semibold))
+                    if let prods = st.products, !prods.isEmpty {
+                      Text(prods.prefix(3).joined(separator: " · "))
+                        .font(.caption2)
+                        .foregroundStyle(Color.secondary)
+                    }
+                    Spacer()
+                    Text("\(st.count) " + model.L("次提交", "commits"))
+                      .font(.caption.monospacedDigit())
+                      .foregroundStyle(Color.secondary)
+                  }
+                  GeometryReader { geo in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                      .fill(adaptivePine.opacity(0.14))
+                      .overlay(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                          .fill(adaptivePine)
+                          .frame(width: max(8, geo.size.width * CGFloat(st.count) / CGFloat(maxCount)))
+                      }
+                  }
+                  .frame(height: 6)
+                }
+              }
+              .padding(10)
+              .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                  .fill(Color.primary.opacity(0.025))
+              )
+            }
+          }
+        }
+      } else {
+        Text(model.L("点击左侧任意一条提交记录，查看完整变更、关联任务与 GitHub 链接。", "Select any commit on the left to inspect changes, linked records, and GitHub links."))
+          .font(.subheadline)
+          .foregroundStyle(Color.secondary)
+      }
+    }
+  }
+
+  private func commitDetail(_ c: SyncHistoryCommit) -> some View {
+    DetailPage(
+      label: c.structured ? model.L("结构化里程碑提交", "Structured Milestone Commit") : model.L("工作区同步提交", "Workspace Sync Commit"),
+      title: c.displayTitle,
+      icon: "point.topleft.down.curvedto.point.bottomright.up"
+    ) {
+      // Meta bar
+      HStack(spacing: 10) {
+        ActorBadgePill(actor: c.actor)
+        if let coAuthors = c.coAuthors, !coAuthors.isEmpty {
+          ForEach(coAuthors, id: \.self) { ca in
+            let name = ca.split(separator: "<").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ca
+            ActorBadgePill(actor: name, compact: true)
+          }
+        }
+        Spacer()
+        Button {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(c.shortSHA, forType: .string)
+          model.notify(model.L("已复制 Commit SHA: \(c.shortSHA)", "Copied SHA: \(c.shortSHA)"))
+        } label: {
+          Text(c.shortSHA)
+            .font(.caption.monospaced())
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+
+        if let web = c.webURL, let url = URL(string: web) {
+          Button {
+            NSWorkspace.shared.open(url)
+          } label: {
+            Label(model.L("GitHub 查看", "GitHub"), systemImage: "arrow.up.right.square")
+              .font(.caption)
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+        }
+      }
+
+      HStack(spacing: 10) {
+        Label(c.pushed ? model.L("已推送到远端", "Pushed to remote") : model.L("仅本地提交（等待推送）", "Local only (pending push)"), systemImage: c.pushed ? "checkmark.circle.fill" : "clock.fill")
+          .font(.caption)
+          .foregroundStyle(c.pushed ? adaptivePine : Color.orange)
+        if let prod = c.product, !prod.isEmpty {
+          Text("· \(prod)").font(.caption).foregroundStyle(Color.secondary)
+        }
+        Text("· \(c.committedAt.replacingOccurrences(of: "T", with: " ").prefix(19))")
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(Color.secondary)
+      }
+
+      // Outcome summary
+      if let outcomes = c.outcome, !outcomes.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(model.L("做了什么 / 交付结果", "Outcome"))
+            .font(.headline)
+          VStack(alignment: .leading, spacing: 6) {
+            ForEach(outcomes, id: \.self) { line in
+              HStack(alignment: .top, spacing: 8) {
+                Circle().fill(adaptivePine).frame(width: 6, height: 6).padding(.top, 6)
+                Text(line).font(.subheadline).textSelection(.enabled)
+              }
+            }
+          }
+          .padding(12)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(RoundedRectangle(cornerRadius: 10).fill(adaptivePine.opacity(0.06)))
+        }
+      }
+
+      // Linked WorkDeck records
+      if let ids = c.recordIDs, !ids.isEmpty {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(model.L("关联任务与待办（点击直达）", "Linked Records"))
+            .font(.headline)
+          ForEach(ids, id: \.self) { rid in
+            let rec = model.records.first(where: { $0.id == rid })
+            Button {
+              if let rec {
+                model.openRecord(rec)
+              } else {
+                model.select(rid)
+              }
+            } label: {
+              HStack(spacing: 10) {
+                Image(systemName: rid.hasPrefix("TASK") ? "checklist" : (rid.hasPrefix("TODO") ? "checkmark.circle" : "lightbulb"))
+                  .foregroundStyle(adaptivePine)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(rec?.title ?? rid)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                  HStack(spacing: 6) {
+                    Text(rid).font(.caption2.monospaced()).foregroundStyle(Color.secondary)
+                    if let st = rec?.state {
+                      Text(st).font(.caption2.weight(.semibold)).foregroundStyle(adaptivePine)
+                    }
+                    if let p = rec?.product, !p.isEmpty {
+                      Text("· \(p)").font(.caption2).foregroundStyle(Color.secondary)
+                    }
+                  }
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                  .font(.caption)
+                  .foregroundStyle(Color.secondary)
+              }
+              .padding(10)
+              .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.03)))
+              .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+
+      // Changed files
+      if let files = c.files, !files.isEmpty {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(model.L("变更文件（\(files.count)）", "Changed Files (\(files.count))"))
+            .font(.headline)
+          VStack(alignment: .leading, spacing: 5) {
+            ForEach(files) { f in
+              HStack(spacing: 8) {
+                Text(f.status)
+                  .font(.caption2.weight(.bold).monospaced())
+                  .foregroundStyle(fileStatusColor(f.status))
+                  .frame(width: 18)
+                Text(f.path)
+                  .font(.caption.monospaced())
+                  .foregroundStyle(Color.primary)
+                  .lineLimit(1)
+                  .textSelection(.enabled)
+                Spacer()
+              }
+            }
+          }
+          .padding(11)
+          .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.025)))
+        }
+      }
+
+      // Raw commit message toggle
+      DisclosureGroup(model.L("查看原始 Commit 信息与 Trailers", "Raw Commit Message & Trailers"), isExpanded: $showRawMessage) {
+        Text([c.subject, c.body ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"))
+          .font(.caption.monospaced())
+          .foregroundStyle(Color.secondary)
+          .textSelection(.enabled)
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.03)))
+      }
+      .font(.caption.weight(.medium))
+      .foregroundStyle(Color.secondary)
+    }
+  }
+
+  private func statBox(title: String, value: String, sub: String) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title).font(.caption).foregroundStyle(Color.secondary)
+      Text(value).font(.title2.weight(.bold).monospacedDigit())
+      Text(sub).font(.caption2).foregroundStyle(Color.secondary)
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.03)))
+    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1))
+  }
+
+  private func fileStatusColor(_ st: String) -> Color {
+    if st.hasPrefix("A") { return adaptivePine }
+    if st.hasPrefix("D") { return Color.red }
+    return Color.orange
+  }
+}

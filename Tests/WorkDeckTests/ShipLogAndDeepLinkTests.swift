@@ -41,7 +41,8 @@ final class ShipLogAndDeepLinkTests: XCTestCase {
     XCTAssertEqual(ActorBrand.resolve("grok-bot"), .grok)
     XCTAssertEqual(ActorBrand.resolve("grok-build"), .grok)
     XCTAssertEqual(ActorBrand.resolve("gemini"), .gemini)
-    XCTAssertEqual(ActorBrand.resolve("agy"), .gemini)
+    XCTAssertEqual(ActorBrand.resolve("agy"), .antigravity)
+    XCTAssertEqual(ActorBrand.resolve("antigravity"), .antigravity)
     XCTAssertEqual(ActorBrand.resolve("codex-dev"), .codex)
     XCTAssertEqual(ActorBrand.resolve("codex-qa"), .codex)
     XCTAssertEqual(ActorBrand.resolve("claude-code"), .claude)
@@ -52,6 +53,10 @@ final class ShipLogAndDeepLinkTests: XCTestCase {
     XCTAssertEqual(ActorBrand.resolve("xiaozhi"), .custom)
     XCTAssertEqual(ActorBrand.monogram(for: "xiaozhi"), "XI")
     XCTAssertEqual(ActorBrand.monogram(for: "grok-bot"), "GB")
+    ActorAvatarRegistry.humanGitHubHandle = "chicogong"
+    XCTAssertNotNil(ActorAvatarRegistry.githubAvatarURL(for: "human"))
+    XCTAssertNotNil(ActorAvatarRegistry.githubAvatarURL(for: "chicogong"))
+    XCTAssertNil(ActorAvatarRegistry.githubAvatarURL(for: "gemini"))
   }
 
   func testShipLogWindowAndActorCommonalityStats() throws {

@@ -441,15 +441,10 @@ struct SourceColumn: View {
   private var footerBar: some View {
     VStack(spacing: 6) {
       if model.syncAvailable {
-        FooterSyncButton(
-          symbol: "arrow.triangle.2.circlepath",
-          title: model.syncing ? "正在同步…" : (model.syncError.isEmpty ? "同步工作区" : "重试同步"),
-          isError: !model.syncError.isEmpty,
-          disabled: model.syncing,
-          help: model.syncHelpText
-        ) {
-          model.syncAuto()
-        }
+        FooterSyncSplitPill(
+          model: model,
+          active: model.area == .history
+        )
       } else {
         FooterSyncButton(
           symbol: "arrow.triangle.2.circlepath.circle",
@@ -576,10 +571,10 @@ struct TrayColumn: View {
           .fixedSize()
           .help(model.L("大盘选项", "Board Options"))
           .accessibilityLabel(model.L("大盘选项", "Board Options"))
-        } else if model.area != .settings {
+        } else if model.area != .settings && model.area != .history {
           Menu {
             switch model.area {
-            case .agent, .settings, .board: EmptyView()
+            case .agent, .settings, .board, .history: EmptyView()
             case .tray:
               Button(model.L("新建 Agent 任务", "New Agent Task")) { model.panel("newtask") }
             case .schedules:
@@ -662,7 +657,9 @@ struct TrayColumn: View {
         .padding(.bottom, 8)
       }
       Divider()
-      if model.area == .agent && model.rows().isEmpty {
+      if model.area == .history {
+        SyncHistoryListView(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if model.area == .agent && model.rows().isEmpty {
         VStack(spacing: 8) {
           Image(systemName: "tray").font(.title2)
           Text(model.search.isEmpty ? "暂无相关事项" : "没有匹配的事项")

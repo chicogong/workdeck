@@ -185,6 +185,7 @@ func gitSyncInfo(dir string) map[string]any {
 		"remote_name":  remoteName,
 		"remote_url":   remoteURL,
 		"web_url":      remoteToWebURL(remoteURL),
+		"github_owner": extractGitHubOwner(remoteURL),
 		"has_upstream": upErr == nil,
 		"dirty":        dirty,
 	}
@@ -236,6 +237,8 @@ func gitSync(dir, mode string) (any, error) {
 		return gitSyncAuto(dir, git)
 	case "auto-pull", "auto_pull":
 		return gitSyncAutoPull(dir, git)
+	case "history", "log":
+		return gitSyncHistory(dir, git)
 	case "hooks-status", "hooks_status":
 		return gitSyncHooksStatus(dir, git)
 	case "hooks-install", "hooks_install":
@@ -243,7 +246,7 @@ func gitSync(dir, mode string) (any, error) {
 	case "hooks-remove", "hooks_remove":
 		return gitSyncHooksRemove(dir, git)
 	default:
-		return nil, errors.New("sync 支持 init、status、commit、pull、push、auto、auto-pull、hooks-install、hooks-remove 或 hooks-status")
+		return nil, errors.New("sync 支持 init、status、commit、pull、push、auto、auto-pull、history、hooks-install、hooks-remove 或 hooks-status")
 	}
 }
 
