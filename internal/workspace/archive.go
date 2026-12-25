@@ -32,6 +32,33 @@ func parseTitleTags(title string) (priority, product string) {
 	return priority, product
 }
 
+// MetadataWarnings returns non-blocking CLI warnings when structured fields
+// diverge from a title's leading [P0..P4] tag or when task add omits --product.
+func MetadataWarnings(action, title, explicitPriority, effectivePriority, effectiveProduct string) []string {
+	var warnings []string
+	titlePrio, _ := parseTitleTags(title)
+	expPrio := strings.ToUpper(strings.TrimSpace(explicitPriority))
+	effPrio := strings.ToUpper(strings.TrimSpace(effectivePriority))
+	switch action {
+	case "inbox.add", "todo.add":
+		if titlePrio != "" && expPrio != "" && expPrio != titlePrio {
+			warnings = append(warnings, fmt.Sprintf("⚠ 警告：标题优先级 [%s] 与 --priority %s 不一致（实际生效：%s）", titlePrio, expPrio, effPrio))
+		}
+	case "add":
+		if titlePrio != "" && effPrio != "" && effPrio != titlePrio {
+			if expPrio == "" {
+				warnings = append(warnings, fmt.Sprintf("⚠ 警告：标题包含 [%s]，但 task add 未传 --priority（实际生效：%s）", titlePrio, effPrio))
+			} else {
+				warnings = append(warnings, fmt.Sprintf("⚠ 警告：标题优先级 [%s] 与 --priority %s 不一致（实际生效：%s）", titlePrio, expPrio, effPrio))
+			}
+		}
+		if strings.TrimSpace(effectiveProduct) == "" {
+			warnings = append(warnings, "⚠ 警告：未指定 --product，任务在按产品筛选时将归为未分类")
+		}
+	}
+	return warnings
+}
+
 func priorityRank(p string) int {
 	switch strings.ToUpper(strings.TrimSpace(p)) {
 	case "P0":
