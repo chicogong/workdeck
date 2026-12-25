@@ -258,8 +258,7 @@ struct SourceColumn: View {
     let primaryLimit = max(activeWorkers.count, 3)
     let visibleWorkers = showAllAgents ? workers : Array(workers.prefix(primaryLimit))
     let hiddenCount = max(0, workers.count - primaryLimit)
-    let triageBadgeCount =
-      model.records.filter { $0.state == "inbox" }.count + model.pendingAttentionCount
+    let triageBadgeCount = model.pendingAttentionCount + model.triage.proposals.count
     List(
       selection: Binding<String?>(
         get: {

@@ -110,7 +110,6 @@ import SwiftUI
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [
       .init("workdeck.sidebar"), .sidebarTrackingSeparator, .flexibleSpace,
-      .init("workdeck.bot"),
       searchItem.itemIdentifier,
     ]
   }

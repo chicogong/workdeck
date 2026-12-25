@@ -6,12 +6,6 @@ private enum TriageDeskTab: String, CaseIterable, Identifiable {
   var id: String { rawValue }
 }
 
-private struct TriageIdeaCluster: Identifiable {
-  let id: String
-  let product: String
-  let records: [WorkRecord]
-}
-
 struct CoordinatorChatView: View {
   @ObservedObject var chat: CoordinatorChat
   @ObservedObject var model: WorkspaceModel
@@ -20,7 +14,6 @@ struct CoordinatorChatView: View {
   @State private var renaming = false
   @State private var nameDraft = ""
   @State private var localDraft = ""
-  @State private var skippedClusterIDs: Set<String> = []
 
   private var radarItems: [WorkRecord] {
     let urgent = model.records.filter {
@@ -39,37 +32,6 @@ struct CoordinatorChatView: View {
     model.records
       .filter { $0.state == "inbox" }
       .sorted { $0.updated > $1.updated }
-  }
-
-  private var ideaClusters: [TriageIdeaCluster] {
-    let priorityTokens: Set<String> = ["P0", "P1", "P2", "P3", "P4"]
-    var grouped: [String: (display: String, items: [WorkRecord])] = [:]
-    for r in inboxIdeas {
-      let raw = (r.parsedMeta.product ?? r.product ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !raw.isEmpty, !priorityTokens.contains(raw.uppercased()) else { continue }
-      let key = raw.lowercased()
-      var entry = grouped[key] ?? (raw, [])
-      entry.items.append(r)
-      grouped[key] = entry
-    }
-    return grouped
-      .compactMap { key, val -> TriageIdeaCluster? in
-        guard val.items.count >= 2 else { return nil }
-        return TriageIdeaCluster(id: "cluster:" + key, product: val.display, records: val.items)
-      }
-      .sorted { a, b in
-        if a.records.count != b.records.count { return a.records.count > b.records.count }
-        return a.product < b.product
-      }
-  }
-
-  private var visibleClusters: [TriageIdeaCluster] {
-    ideaClusters.filter { !skippedClusterIDs.contains($0.id) }
-  }
-
-  private var unclusteredIdeas: [WorkRecord] {
-    let clusteredIDs = Set(ideaClusters.flatMap { $0.records.map(\.id) })
-    return Array(inboxIdeas.filter { !clusteredIDs.contains($0.id) }.prefix(4))
   }
 
   private func cleanDisplayTitle(_ raw: String) -> String {
@@ -112,21 +74,20 @@ struct CoordinatorChatView: View {
         triageDeskBody
       } else {
         chatTranscriptBody
+        if let a = chat.approvals.first {
+          approvalBanner(a)
+        }
+        if !chat.error.isEmpty {
+          Text(chat.error)
+            .foregroundStyle(.red)
+            .font(.callout)
+            .textSelection(.enabled)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+        }
+        Divider()
+        composerBar
       }
-
-      if let a = chat.approvals.first {
-        approvalBanner(a)
-      }
-      if !chat.error.isEmpty {
-        Text(chat.error)
-          .foregroundStyle(.red)
-          .font(.callout)
-          .textSelection(.enabled)
-          .padding(.horizontal, 14)
-          .padding(.vertical, 6)
-      }
-      Divider()
-      composerBar
     }
     .onAppear {
       if !chat.draft.isEmpty {
@@ -295,60 +256,34 @@ struct CoordinatorChatView: View {
           }
         )
 
-        // Layer 2: Structured Triage Proposals
-        VStack(alignment: .leading, spacing: 8) {
-          HStack(spacing: 8) {
-            Text(model.L("智能收口提案", "Triage Proposals"))
-              .font(.subheadline.weight(.semibold))
-            Text(model.L("共 \(inboxIdeas.count) 条待整理", "\(inboxIdeas.count) in inbox"))
-              .font(.caption2.weight(.medium))
-              .padding(.horizontal, 6)
-              .padding(.vertical, 2)
-              .background(Capsule().fill(Color.secondary.opacity(0.12)))
-              .foregroundStyle(.secondary)
-            Spacer()
-            if !skippedClusterIDs.isEmpty {
-              Button(model.L("恢复已跳过 (\(skippedClusterIDs.count))", "Restore skipped")) {
-                skippedClusterIDs.removeAll()
-              }
-              .buttonStyle(.link)
-              .font(.caption)
-            }
+        // Compact footer pointing to raw inbox list & chat
+        HStack(spacing: 8) {
+          Image(systemName: "tray")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Text(
+            inboxIdeas.isEmpty
+              ? model.L("待整理想法已清空。", "Inbox is clear.")
+              : model.L(
+                "左侧列表共有 \(inboxIdeas.count) 条待整理想法，点击上方「AI 整理」即可批量筛查。",
+                "\(inboxIdeas.count) inbox ideas in the sidebar — click AI Triage above to review."
+              )
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          Spacer(minLength: 4)
+          Button(model.L("切到对话 ›", "Open Chat ›")) {
+            activeTab = .chat
           }
-
-          if visibleClusters.isEmpty && unclusteredIdeas.isEmpty {
-            HStack(spacing: 7) {
-              Image(systemName: "tray")
-                .foregroundStyle(.secondary)
-              Text(model.L("待整理池已清空，随时可在底部向 \(chat.botName) 追问。", "Inbox is clear. Ask \(chat.botName) below anytime."))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-              RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-            )
-          } else {
-            VStack(spacing: 10) {
-              ForEach(visibleClusters) { cluster in
-                clusterProposalCard(cluster)
-              }
-              if !unclusteredIdeas.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                  Text(model.L("单条快速收口", "Quick Single-Item Triage"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.top, visibleClusters.isEmpty ? 0 : 4)
-                  ForEach(unclusteredIdeas) { idea in
-                    singleIdeaCard(idea)
-                  }
-                }
-              }
-            }
-          }
+          .buttonStyle(.link)
+          .font(.caption)
         }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color.primary.opacity(0.035))
+        )
 
         // Layer 3: Recent Q&A preview if any
         if let lastAnswer = chat.lines.last(where: { $0.kind == .answer && !$0.text.isEmpty }) {
@@ -452,129 +387,6 @@ struct CoordinatorChatView: View {
     .overlay(
       RoundedRectangle(cornerRadius: 10, style: .continuous)
         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-    )
-  }
-
-  private func clusterProposalCard(_ cluster: TriageIdeaCluster) -> some View {
-    VStack(alignment: .leading, spacing: 9) {
-      HStack(spacing: 6) {
-        Label("聚类收口提案", systemImage: "sparkles")
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(adaptivePine)
-        Text(cluster.product)
-          .font(.caption2.monospaced().weight(.medium))
-          .padding(.horizontal, 6)
-          .padding(.vertical, 2)
-          .background(Capsule().fill(adaptivePine.opacity(0.12)))
-          .foregroundStyle(adaptivePine)
-        Spacer()
-        Text("\(cluster.records.count) 条相关想法")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-
-      Text("合并 \(cluster.records.count) 条「\(cluster.product)」待整理想法 → 1 条结构化调研/执行任务")
-        .font(.subheadline.weight(.semibold))
-
-      FlowRow(spacing: 5) {
-        ForEach(Array(cluster.records.prefix(5))) { rec in
-          Text(cleanDisplayTitle(rec.parsedMeta.title))
-            .font(.caption2)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(
-              RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-            )
-            .foregroundStyle(.secondary)
-        }
-        if cluster.records.count > 5 {
-          Text("+\(cluster.records.count - 5) 条")
-            .font(.caption2.weight(.medium))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .foregroundStyle(.secondary)
-        }
-      }
-
-      HStack(spacing: 8) {
-        Button("让 Bot 一键收口") {
-          let listText = cluster.records
-            .map { "- \($0.id): \($0.parsedMeta.title)" }
-            .joined(separator: "\n")
-          let prompt = """
-            请帮我把以下 \(cluster.records.count) 条属于 \(cluster.product) 的待整理想法聚类收口，先给出合并为 1 条任务（或少量任务）的清晰方案，并列出要归档的原 IDEA ID：
-            \(listText)
-            """
-          sendPrompt(prompt)
-        }
-        .buttonStyle(WorkDeckPrimaryButtonStyle())
-        .controlSize(.small)
-        .disabled(chat.busy)
-
-        if let first = cluster.records.first {
-          Button("查看首条") { model.reveal(first) }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        }
-        Spacer()
-        Button("跳过") {
-          withAnimation(.easeInOut(duration: 0.16)) {
-            skippedClusterIDs.insert(cluster.id)
-          }
-        }
-        .buttonStyle(.plain)
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      }
-    }
-    .padding(12)
-    .background(
-      RoundedRectangle(cornerRadius: 10, style: .continuous)
-        .fill(Color(nsColor: .controlBackgroundColor))
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: 10, style: .continuous)
-        .strokeBorder(adaptivePine.opacity(0.28), lineWidth: 1)
-    )
-  }
-
-  private func singleIdeaCard(_ r: WorkRecord) -> some View {
-    let meta = r.parsedMeta
-    return HStack(spacing: 10) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(cleanDisplayTitle(meta.title))
-          .font(.callout.weight(.medium))
-          .lineLimit(1)
-        let sub = [meta.product, meta.priority, workRelativeTime(r.created)]
-          .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        if !sub.isEmpty {
-          Text(sub)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        }
-      }
-      Spacer(minLength: 4)
-      Button("列为待办") { model.act("inbox.todo", r) }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .disabled(model.isInFlight(r.id))
-      Button("查看") { model.reveal(r) }
-        .buttonStyle(.plain)
-        .font(.caption)
-        .foregroundStyle(adaptivePine)
-    }
-    .padding(.horizontal, 10)
-    .padding(.vertical, 8)
-    .background(
-      RoundedRectangle(cornerRadius: 8, style: .continuous)
-        .fill(Color(nsColor: .controlBackgroundColor))
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: 8, style: .continuous)
-        .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
     )
   }
 

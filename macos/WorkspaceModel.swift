@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -182,6 +183,7 @@ import UserNotifications
   private var lastCatalogStamp: String?
   private var fetchSerial = 0
   private var messageSerial = 0
+  private var triageCancellable: AnyCancellable?
   init(endpoint: URL, location: WorkspaceLocation, chooseRoot: @escaping () -> Void) {
     api = WorkspaceAPI(endpoint: endpoint)
     directory = URL(fileURLWithPath: location.data)
@@ -189,6 +191,9 @@ import UserNotifications
     coordinator = CoordinatorChat(directory: directory, root: root)
     triage = TriageEngine(directory: directory, root: root)
     self.chooseRoot = chooseRoot
+    triageCancellable = triage.$proposals.sink { [weak self] _ in
+      self?.objectWillChange.send()
+    }
   }
 
   private func computeRecentDeliveryCount() -> Int {
