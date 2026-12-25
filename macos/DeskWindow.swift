@@ -128,13 +128,13 @@ import SwiftUI
     if id == .init("workdeck.bot") {
       let item = NSToolbarItem(itemIdentifier: id)
       item.label = model.coordinator.botName
-      item.toolTip = "打开或切回 \(model.coordinator.botName) 对话 (⌘J)"
+      item.toolTip = "打开或切回工作区值班整理台 (⌘J)"
       let button = NSButton(title: model.coordinator.botName, target: self, action: #selector(toggleBot))
       button.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "主助手对话")
       button.imagePosition = .imageLeading
       button.bezelStyle = .texturedRounded
       button.font = .systemFont(ofSize: 12.5, weight: .medium)
-      button.toolTip = "打开或切回 \(model.coordinator.botName) 对话 (⌘J)"
+      button.toolTip = "打开或切回工作区值班整理台 (⌘J)"
       button.setAccessibilityLabel("打开或切回 \(model.coordinator.botName) 对话")
       item.view = button
       return item

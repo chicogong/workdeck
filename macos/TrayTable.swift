@@ -224,7 +224,7 @@ final class TrayCell: NSTableCellView {
   }
   private let title = NSTextField(labelWithString: "")
   private let subtitle = NSTextField(labelWithString: "")
-  private let freshBadge = NSTextField(labelWithString: "")
+  private let freshDot = NSView()
   private let priorityBadge = NSTextField(labelWithString: "")
   private let mark = NSImageView()
   private let group: Bool
@@ -237,7 +237,11 @@ final class TrayCell: NSTableCellView {
     title.textColor = group ? .secondaryLabelColor : .labelColor
     subtitle.font = .systemFont(ofSize: 11)
     subtitle.textColor = .secondaryLabelColor
-    for badge in [freshBadge, priorityBadge] {
+    freshDot.wantsLayer = true
+    freshDot.layer?.cornerRadius = 3
+    freshDot.layer?.masksToBounds = true
+    freshDot.isHidden = true
+    for badge in [priorityBadge] {
       badge.font = .systemFont(ofSize: 10, weight: .semibold)
       badge.alignment = .center
       badge.wantsLayer = true
@@ -257,7 +261,7 @@ final class TrayCell: NSTableCellView {
     check.imagePosition = .imageOnly
     check.target = self
     check.action = #selector(didToggle)
-    let line = NSStackView(views: group ? [labels] : [mark, check, labels, freshBadge, priorityBadge])
+    let line = NSStackView(views: group ? [labels] : [mark, check, labels, freshDot, priorityBadge])
     line.orientation = .horizontal
     line.spacing = 8
     line.alignment = .centerY
@@ -272,8 +276,8 @@ final class TrayCell: NSTableCellView {
       mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
       check.widthAnchor.constraint(equalToConstant: 24).isActive = true
       check.heightAnchor.constraint(equalToConstant: 24).isActive = true
-      freshBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 20).isActive = true
-      freshBadge.heightAnchor.constraint(equalToConstant: 16).isActive = true
+      freshDot.widthAnchor.constraint(equalToConstant: 6).isActive = true
+      freshDot.heightAnchor.constraint(equalToConstant: 6).isActive = true
       priorityBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
       priorityBadge.heightAnchor.constraint(equalToConstant: 16).isActive = true
     }
@@ -307,20 +311,17 @@ final class TrayCell: NSTableCellView {
             : rowState == "completed" || rowState == "done" ? .systemGreen : .secondaryLabelColor
     }
     if rowFreshLevel > 0 {
-      freshBadge.stringValue = " 新 "
       if emphasized {
-        freshBadge.textColor = .white
-        freshBadge.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        freshDot.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.85).cgColor
       } else if rowFreshLevel >= 2 {
-        freshBadge.textColor = .systemOrange
-        freshBadge.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.15).cgColor
+        freshDot.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.85).cgColor
       } else {
-        freshBadge.textColor = .systemTeal
-        freshBadge.layer?.backgroundColor = NSColor.systemTeal.withAlphaComponent(0.14).cgColor
+        freshDot.layer?.backgroundColor = NSColor.systemTeal.withAlphaComponent(0.78).cgColor
       }
-      freshBadge.isHidden = false
+      freshDot.toolTip = rowFreshLevel >= 2 ? "6小时内新增" : "24小时内新增"
+      freshDot.isHidden = false
     } else {
-      freshBadge.isHidden = true
+      freshDot.isHidden = true
     }
     if let prio = rowPriority, ["P0", "P1"].contains(prio) {
       priorityBadge.stringValue = " " + prio + " "
