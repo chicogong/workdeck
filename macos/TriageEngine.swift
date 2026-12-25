@@ -1,0 +1,691 @@
+import CryptoKit
+import Foundation
+import SwiftUI
+
+enum TriageActionKind: String, Codable {
+  case archiveOrDrop = "archive_or_drop"
+  case promoteToTask = "promote_to_task"
+  case unblockHint = "unblock_hint"
+
+  var badgeTitle: String {
+    switch self {
+    case .archiveOrDrop: return "清理建议"
+    case .promoteToTask: return "聚合派单"
+    case .unblockHint: return "阻塞建议"
+    }
+  }
+
+  var primaryButtonTitle: String {
+    switch self {
+    case .archiveOrDrop: return "一键清理"
+    case .promoteToTask: return "聚合为 Task"
+    case .unblockHint: return "去对话处理 ↗"
+    }
+  }
+}
+
+struct TriageConfig: Codable {
+  var provider: String = "opencode"
+  var model: String = ""
+  var maxItems: Int = 35
+  var timeoutSec: Int = 30
+
+  enum CodingKeys: String, CodingKey {
+    case provider, model
+    case maxItems = "max_items"
+    case timeoutSec = "timeout_sec"
+  }
+
+  static func load(from directory: URL) -> TriageConfig {
+    let url = directory.appendingPathComponent("triage-config.json")
+    guard let data = try? Data(contentsOf: url),
+      let decoded = try? JSONDecoder().decode(TriageConfig.self, from: data)
+    else {
+      return TriageConfig()
+    }
+    return TriageConfig(
+      provider: decoded.provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ? "opencode" : decoded.provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+      model: decoded.model.trimmingCharacters(in: .whitespacesAndNewlines),
+      maxItems: min(max(decoded.maxItems, 10), 50),
+      timeoutSec: min(max(decoded.timeoutSec, 10), 90)
+    )
+  }
+}
+
+struct TriageProposal: Identifiable, Codable, Equatable {
+  let id: String
+  let signature: String
+  let kind: TriageActionKind
+  let title: String
+  let reason: String
+  let targetIDs: [String]
+  let suggestedTaskTitle: String?
+  let suggestedProduct: String?
+  let suggestedPriority: String?
+}
+
+struct TriageCache: Codable {
+  let fingerprint: String
+  let provider: String
+  let model: String
+  let generatedAt: Date
+  var proposals: [TriageProposal]
+  var dismissedSignatures: [String]
+}
+
+private struct TriageSnapshotItem: Encodable {
+  let id: String
+  let type: String
+  let title: String
+  let product: String
+  let priority: String
+  let status: String
+  let updated: String
+}
+
+private struct RawTriageEnvelope: Decodable {
+  let proposals: [RawTriageProposal]
+}
+
+private struct RawTriageProposal: Decodable {
+  let kind: String
+  let title: String
+  let reason: String
+  let targetIDs: [String]
+  let suggestedTaskTitle: String?
+  let suggestedProduct: String?
+  let suggestedPriority: String?
+
+  enum CodingKeys: String, CodingKey {
+    case kind, title, reason
+    case targetIDs = "target_ids"
+    case suggestedTaskTitle = "suggested_task_title"
+    case suggestedProduct = "suggested_product"
+    case suggestedPriority = "suggested_priority"
+  }
+}
+
+/// Pure-BYOA asynchronous triage engine (OpenCode-first via `opencode run --archived --format json`).
+/// Completely isolated from `CoordinatorChat` so Triage Desk never blocks on chat sessions or locks.
+@MainActor final class TriageEngine: ObservableObject {
+  let directory: URL
+  let projectRoot: URL
+
+  @Published private(set) var proposals: [TriageProposal] = []
+  @Published private(set) var isRunning = false
+  @Published private(set) var isApplyingID: String?
+  @Published private(set) var error = ""
+  @Published private(set) var lastGeneratedAt: Date?
+  @Published private(set) var lastProviderLabel: String = "OpenCode"
+  @Published private(set) var isStale = false
+
+  private var cache: TriageCache?
+  private var activeProcess: Process?
+  private var runTask: Task<Void, Never>?
+
+  private var cacheURL: URL { directory.appendingPathComponent("triage-cache.json") }
+
+  init(directory: URL, root: URL) {
+    self.directory = directory.resolvingSymlinksInPath().standardizedFileURL
+    self.projectRoot = root.resolvingSymlinksInPath().standardizedFileURL
+    loadPersistedCache()
+  }
+
+  func syncWithRecords(_ records: [WorkRecord]) {
+    let cfg = TriageConfig.load(from: directory)
+    let snapshot = buildSnapshot(from: records, maxItems: cfg.maxItems)
+    let fp = fingerprint(for: snapshot)
+    let validIDs = Set(records.map(\.id))
+    if var cached = cache {
+      let filtered = cached.proposals.filter { p in
+        !cached.dismissedSignatures.contains(p.signature)
+          && !p.targetIDs.isEmpty
+          && p.targetIDs.allSatisfy { validIDs.contains($0) }
+      }
+      if filtered != proposals {
+        proposals = filtered
+      }
+      cached.proposals = filtered
+      cache = cached
+      isStale = cached.fingerprint != fp && !snapshot.isEmpty
+    } else {
+      isStale = !snapshot.isEmpty
+    }
+  }
+
+  func cancel() {
+    runTask?.cancel()
+    runTask = nil
+    if let p = activeProcess, p.isRunning {
+      p.terminate()
+    }
+    activeProcess = nil
+    isRunning = false
+  }
+
+  func dismiss(_ proposal: TriageProposal) {
+    proposals.removeAll { $0.id == proposal.id }
+    if var cached = cache {
+      cached.proposals.removeAll { $0.id == proposal.id }
+      if !cached.dismissedSignatures.contains(proposal.signature) {
+        cached.dismissedSignatures.append(proposal.signature)
+      }
+      cache = cached
+      saveCache(cached)
+    }
+  }
+
+  func run(records: [WorkRecord], products: [ProductInfo], force: Bool = false) {
+    guard !isRunning else { return }
+    let cfg = TriageConfig.load(from: directory)
+    let snapshot = buildSnapshot(from: records, maxItems: cfg.maxItems)
+    guard !snapshot.isEmpty else {
+      error = ""
+      proposals = []
+      isStale = false
+      return
+    }
+    let fp = fingerprint(for: snapshot)
+    if !force, let cached = cache, cached.fingerprint == fp, !cached.proposals.isEmpty {
+      syncWithRecords(records)
+      return
+    }
+
+    error = ""
+    isRunning = true
+    let providerDisplay = displayName(for: cfg.provider, model: cfg.model)
+    lastProviderLabel = providerDisplay
+
+    let allowedIDs = Set(snapshot.map(\.id))
+    let allowedProducts = Set(products.map { $0.name.lowercased() })
+    let productDisplayByLower = Dictionary(
+      uniqueKeysWithValues: products.map { ($0.name.lowercased(), $0.name) }
+    )
+    let dismissed = Set(cache?.dismissedSignatures ?? [])
+    let prompt = buildPrompt(snapshot: snapshot, products: products.map(\.name))
+
+    runTask = Task { [weak self] in
+      guard let self else { return }
+      do {
+        let rawOutput = try await self.invokeBYOA(config: cfg, prompt: prompt)
+        guard !Task.isCancelled else { return }
+        let parsed = try self.parseAndValidate(
+          rawOutput: rawOutput,
+          allowedIDs: allowedIDs,
+          allowedProducts: allowedProducts,
+          productDisplayByLower: productDisplayByLower,
+          dismissedSignatures: dismissed
+        )
+        let newCache = TriageCache(
+          fingerprint: fp,
+          provider: cfg.provider,
+          model: cfg.model,
+          generatedAt: Date(),
+          proposals: parsed,
+          dismissedSignatures: Array(dismissed)
+        )
+        self.cache = newCache
+        self.proposals = parsed
+        self.lastGeneratedAt = newCache.generatedAt
+        self.lastProviderLabel = providerDisplay
+        self.isStale = false
+        self.saveCache(newCache)
+      } catch {
+        if !Task.isCancelled {
+          self.error = error.localizedDescription
+        }
+      }
+      self.activeProcess = nil
+      self.isRunning = false
+      self.runTask = nil
+    }
+  }
+
+  func apply(_ proposal: TriageProposal, using model: WorkspaceModel) async -> String? {
+    guard isApplyingID == nil else { return nil }
+    isApplyingID = proposal.id
+    defer { isApplyingID = nil }
+
+    let recordByID = Dictionary(uniqueKeysWithValues: model.records.map { ($0.id, $0) })
+    let targets = proposal.targetIDs.compactMap { recordByID[$0] }
+    guard !targets.isEmpty else {
+      dismiss(proposal)
+      return "目标记录已不存在，已移除该提案"
+    }
+
+    do {
+      switch proposal.kind {
+      case .archiveOrDrop:
+        var count = 0
+        for rec in targets {
+          if rec.isTodo {
+            _ = try await model.api.get(
+              WorkRecord.self, "todo.set",
+              [
+                "id": rec.id,
+                "revision": rec.revision,
+                "state": "completed",
+                "note": "整理台一键清理：\(proposal.reason)",
+                "actor": "human",
+              ])
+            count += 1
+          } else if rec.isIdea {
+            _ = try await model.api.get(
+              WorkRecord.self, "cancel",
+              [
+                "id": rec.id,
+                "revision": rec.revision,
+                "note": "整理台一键清理：\(proposal.reason)",
+                "actor": "human",
+              ])
+            count += 1
+          }
+        }
+        removeAfterApply(proposal)
+        await model.refresh()
+        return "已清理 \(count) 条待办"
+
+      case .promoteToTask:
+        let title = (proposal.suggestedTaskTitle ?? proposal.title)
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        let product = proposal.suggestedProduct ?? targets.first?.product ?? ""
+        let priority = proposal.suggestedPriority ?? "P2"
+        let sourceLines = targets.map { "- \($0.id): \($0.title)" }.joined(separator: "\n")
+        let body = "由整理台聚合以下条目：\n\(sourceLines)\n\n原因：\(proposal.reason)"
+        var fields: [String: Any] = [
+          "title": title,
+          "body": body,
+          "priority": priority,
+          "criteria": ["完成聚合后的核心目标并验证无回归"],
+          "actor": "human",
+        ]
+        if !product.isEmpty { fields["product"] = product }
+        let created = try await model.api.get(WorkRecord.self, "add", fields)
+
+        for rec in targets {
+          if rec.isTodo {
+            _ = try? await model.api.get(
+              WorkRecord.self, "todo.set",
+              [
+                "id": rec.id,
+                "revision": rec.revision,
+                "state": "completed",
+                "note": "已聚合为 \(created.id)",
+                "actor": "human",
+              ])
+          } else if rec.isIdea {
+            _ = try? await model.api.get(
+              WorkRecord.self, "cancel",
+              [
+                "id": rec.id,
+                "revision": rec.revision,
+                "note": "已聚合为 \(created.id)",
+                "actor": "human",
+              ])
+          }
+        }
+        removeAfterApply(proposal)
+        await model.refresh()
+        return "已聚合创建 \(created.id)"
+
+      case .unblockHint:
+        return nil
+      }
+    } catch {
+      self.error = "执行失败：\(error.localizedDescription)"
+      return nil
+    }
+  }
+
+  // MARK: - Snapshot & Fingerprinting
+
+  private func buildSnapshot(from records: [WorkRecord], maxItems: Int) -> [TriageSnapshotItem] {
+    var chosen: [WorkRecord] = []
+    var seen = Set<String>()
+
+    func appendRecord(_ r: WorkRecord) {
+      guard chosen.count < maxItems, seen.insert(r.id).inserted else { return }
+      chosen.append(r)
+    }
+
+    // 1. All blocked / urgent decision tasks first
+    let blockedTasks = records
+      .filter { $0.isTask && ($0.state == "blocked" || $0.isUrgentDecision || $0.isStaleDoing) }
+      .sorted { $0.updated > $1.updated }
+    for t in blockedTasks { appendRecord(t) }
+
+    // 2. Active inbox / todo items sorted by recency (top 20)
+    let activeInboxAndTodos = records
+      .filter { ($0.isIdea && $0.state == "inbox") || ($0.isTodo && $0.state == "todo") }
+      .sorted { $0.updated > $1.updated }
+    for item in activeInboxAndTodos.prefix(20) { appendRecord(item) }
+
+    // 3. Remaining items that share a normalized product or prefix (duplicate candidates)
+    if chosen.count < maxItems {
+      for item in activeInboxAndTodos.dropFirst(20) {
+        appendRecord(item)
+      }
+    }
+
+    return chosen.map { r in
+      TriageSnapshotItem(
+        id: r.id,
+        type: r.isTask ? "task" : (r.isTodo ? "todo" : "idea"),
+        title: String(r.title.prefix(120)),
+        product: r.parsedMeta.product ?? r.product ?? "",
+        priority: r.parsedMeta.priority ?? r.priority ?? "",
+        status: r.state,
+        updated: String(r.updated.prefix(10))
+      )
+    }
+  }
+
+  private func fingerprint(for items: [TriageSnapshotItem]) -> String {
+    let canonical = items
+      .sorted { $0.id < $1.id }
+      .map { "\($0.id)|\($0.status)|\($0.priority)|\($0.product)|\($0.title)" }
+      .joined(separator: "\n")
+    let digest = SHA256.hash(data: Data(canonical.utf8))
+    return digest.map { String(format: "%02x", $0) }.joined()
+  }
+
+  // MARK: - Prompt & BYOA Invocation
+
+  private func buildPrompt(snapshot: [TriageSnapshotItem], products: [String]) -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    let snapshotJSON = (try? encoder.encode(snapshot)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    let productList = products.isEmpty ? "（无预设产品）" : products.joined(separator: ", ")
+    return """
+    你是 WorkDeck 整理台的轻量分拣器。以下已提供全部活跃条目快照，严禁调用任何工具、命令或读取文件。
+    请直接输出严格 JSON（不要输出任何解释或多余文字），最多给出 5 条高价值行动提案：
+    1. archive_or_drop：高度重复、疑似已完成或明显过期的 todo/idea（必须给出具体 target_ids）。
+    2. promote_to_task：把 2~4 条同一主题的零散 todo/idea 聚合成 1 个可执行 Task（必填 suggested_task_title、suggested_product、suggested_priority）。
+    3. unblock_hint：针对 blocked 或滞留 task，给出一句可执行的下一步建议。
+
+    已知产品列表：\(productList)
+    输出 JSON 格式示例：
+    {"proposals":[{"kind":"promote_to_task","title":"聚合整理台优化待办","reason":"3条待办均涉及整理台交互，适合合并派单","target_ids":["TODO-1","TODO-2"],"suggested_task_title":"优化整理台交互与缓存","suggested_product":"workdeck","suggested_priority":"P1"}]}
+
+    硬约束：
+    - target_ids 只能从下方快照的 id 中原样复制，严禁编造。
+    - title <= 24 字，reason <= 40 字，用简体中文。
+    - 若没有高价值建议，输出 {"proposals":[]}。
+
+    当前快照：
+    \(snapshotJSON)
+    """
+  }
+
+  private func invokeBYOA(config: TriageConfig, prompt: String) async throws -> String {
+    let env = ProcessInfo.processInfo.environment
+    let paths = ChatProviderRegistry.defaultSearchPaths(environment: env) + [NSHomeDirectory() + "/.opencode/bin"]
+    let (exeURL, args, stdinData) = try resolveCommand(config: config, prompt: prompt, searchPaths: paths)
+
+    return try await withCheckedThrowingContinuation { continuation in
+      let process = Process()
+      let stdoutPipe = Pipe()
+      let stderrPipe = Pipe()
+      let stdinPipe = Pipe()
+
+      var procEnv = env
+      procEnv["PATH"] = paths.joined(separator: ":")
+      process.environment = procEnv
+      process.currentDirectoryURL = self.projectRoot
+      process.executableURL = exeURL
+      process.arguments = args
+      process.standardOutput = stdoutPipe
+      process.standardError = stderrPipe
+      if stdinData != nil {
+        process.standardInput = stdinPipe
+      } else {
+        process.standardInput = FileHandle.nullDevice
+      }
+
+      self.activeProcess = process
+
+      let timeoutWork = DispatchWorkItem { [weak process] in
+        if let p = process, p.isRunning { p.terminate() }
+      }
+      DispatchQueue.global().asyncAfter(
+        deadline: .now() + .seconds(config.timeoutSec), execute: timeoutWork
+      )
+
+      process.terminationHandler = { proc in
+        timeoutWork.cancel()
+        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        let outStr = String(data: outData, encoding: .utf8) ?? ""
+        let errStr = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if proc.terminationStatus == 0 || !outStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          continuation.resume(returning: outStr)
+        } else if proc.terminationReason == .uncaughtSignal {
+          continuation.resume(throwing: ChatFailure("整理超时或已取消（\(config.timeoutSec)s）。"))
+        } else {
+          let detail = errStr.isEmpty ? "退出码 \(proc.terminationStatus)" : String(errStr.prefix(180))
+          continuation.resume(throwing: ChatFailure("\(config.provider) 执行失败：\(detail)"))
+        }
+      }
+
+      do {
+        try process.run()
+        if let data = stdinData {
+          stdinPipe.fileHandleForWriting.write(data)
+          try? stdinPipe.fileHandleForWriting.close()
+        }
+      } catch {
+        timeoutWork.cancel()
+        continuation.resume(throwing: ChatFailure("无法启动 \(config.provider)：\(error.localizedDescription)"))
+      }
+    }
+  }
+
+  private func resolveCommand(
+    config: TriageConfig, prompt: String, searchPaths: [String]
+  ) throws -> (URL, [String], Data?) {
+    func findBin(_ names: [String]) -> URL? {
+      for name in names {
+        for dir in searchPaths {
+          let url = URL(fileURLWithPath: dir).appendingPathComponent(name)
+          if FileManager.default.isExecutableFile(atPath: url.path) { return url }
+        }
+      }
+      return nil
+    }
+
+    switch config.provider {
+    case "claude", "claude-acp", "claude-code":
+      guard let bin = findBin(["claude"]) else {
+        throw ChatFailure("找不到 claude CLI，请检查安装或在 triage-config.json 改用 opencode。")
+      }
+      var args = ["-p", "--output-format", "json", "--disallowedTools", "Bash,Edit,Write,NotebookEdit"]
+      if !config.model.isEmpty { args += ["--model", config.model] }
+      args.append(prompt)
+      return (bin, args, nil)
+
+    case "codex":
+      guard let bin = findBin(["codex"]) else {
+        throw ChatFailure("找不到 codex CLI。")
+      }
+      var args = ["exec"]
+      if !config.model.isEmpty { args += ["-c", "model=\"\(config.model)\""] }
+      args.append("-")
+      return (bin, args, Data(prompt.utf8))
+
+    default: // "opencode"
+      guard let bin = findBin(["opencode"]) else {
+        throw ChatFailure("找不到 opencode CLI，请先安装或切换到其他整理引擎。")
+      }
+      var args = ["run", "--archived", "--format", "json"]
+      if !config.model.isEmpty { args += ["-m", config.model] }
+      args.append(prompt)
+      return (bin, args, nil)
+    }
+  }
+
+  // MARK: - Strict Parsing & Whitelist Validation
+
+  private func parseAndValidate(
+    rawOutput: String,
+    allowedIDs: Set<String>,
+    allowedProducts: Set<String>,
+    productDisplayByLower: [String: String],
+    dismissedSignatures: Set<String>
+  ) throws -> [TriageProposal] {
+    let textPayload = extractAssistantText(from: rawOutput)
+    guard let jsonString = extractFirstJSONObject(from: textPayload),
+      let data = jsonString.data(using: .utf8),
+      let envelope = try? JSONDecoder().decode(RawTriageEnvelope.self, from: data)
+    else {
+      throw ChatFailure("模型返回未包含有效 JSON 提案，请重试。")
+    }
+
+    let validPriorities: Set<String> = ["P0", "P1", "P2", "P3"]
+    var seenSignatures = Set<String>()
+    var results: [TriageProposal] = []
+
+    for raw in envelope.proposals {
+      guard let kind = TriageActionKind(rawValue: raw.kind) else { continue }
+      let cleanTitle = raw.title.trimmingCharacters(in: .whitespacesAndNewlines)
+      let cleanReason = raw.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !cleanTitle.isEmpty, !cleanReason.isEmpty else { continue }
+
+      // Strict ID whitelist: drop any hallucinated IDs
+      let validTargets = Array(Set(raw.targetIDs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }))
+        .filter { allowedIDs.contains($0) }
+        .sorted()
+      guard !validTargets.isEmpty else { continue }
+
+      let sig = "\(kind.rawValue):\(validTargets.joined(separator: ","))"
+      guard !dismissedSignatures.contains(sig), seenSignatures.insert(sig).inserted else { continue }
+
+      let prodRaw = (raw.suggestedProduct ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      let validatedProduct = allowedProducts.contains(prodRaw) ? productDisplayByLower[prodRaw] : nil
+
+      let prioRaw = (raw.suggestedPriority ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+      let validatedPriority = validPriorities.contains(prioRaw) ? prioRaw : nil
+
+      let taskTitle = raw.suggestedTaskTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+      results.append(
+        TriageProposal(
+          id: UUID().uuidString,
+          signature: sig,
+          kind: kind,
+          title: String(cleanTitle.prefix(36)),
+          reason: String(cleanReason.prefix(80)),
+          targetIDs: validTargets,
+          suggestedTaskTitle: (taskTitle?.isEmpty == false) ? taskTitle : nil,
+          suggestedProduct: validatedProduct,
+          suggestedPriority: validatedPriority
+        )
+      )
+      if results.count >= 5 { break }
+    }
+    return results
+  }
+
+  /// Extracts assistant text from `opencode run --format json` NDJSON events,
+  /// `claude -p --output-format json` wrapper, or plain text fallback.
+  private func extractAssistantText(from raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let data = trimmed.data(using: .utf8),
+      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    {
+      if obj["proposals"] != nil { return trimmed }
+      if let result = obj["result"] as? String { return result }
+    }
+
+    var chunks: [String] = []
+    for line in trimmed.split(whereSeparator: \.isNewline) {
+      guard let data = line.data(using: .utf8),
+        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else { continue }
+      if let part = obj["part"] as? [String: Any], let text = part["text"] as? String {
+        chunks.append(text)
+      } else if let text = obj["text"] as? String {
+        chunks.append(text)
+      } else if let delta = obj["delta"] as? String {
+        chunks.append(delta)
+      } else if let content = obj["content"] as? String {
+        chunks.append(content)
+      }
+    }
+    return chunks.isEmpty ? trimmed : chunks.joined()
+  }
+
+  private func extractFirstJSONObject(from text: String) -> String? {
+    guard let start = text.firstIndex(of: "{") else { return nil }
+    var depth = 0
+    var inString = false
+    var escaped = false
+    var idx = start
+    while idx < text.endIndex {
+      let ch = text[idx]
+      if inString {
+        if escaped {
+          escaped = false
+        } else if ch == "\\" {
+          escaped = true
+        } else if ch == "\"" {
+          inString = false
+        }
+      } else {
+        if ch == "\"" {
+          inString = true
+        } else if ch == "{" {
+          depth += 1
+        } else if ch == "}" {
+          depth -= 1
+          if depth == 0 {
+            return String(text[start...idx])
+          }
+        }
+      }
+      idx = text.index(after: idx)
+    }
+    return nil
+  }
+
+  // MARK: - Persistence Helpers
+
+  private func loadPersistedCache() {
+    guard let data = try? Data(contentsOf: cacheURL) else { return }
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    guard let decoded = try? decoder.decode(TriageCache.self, from: data) else { return }
+    cache = decoded
+    proposals = decoded.proposals.filter { !decoded.dismissedSignatures.contains($0.signature) }
+    lastGeneratedAt = decoded.generatedAt
+    lastProviderLabel = displayName(for: decoded.provider, model: decoded.model)
+  }
+
+  private func saveCache(_ value: TriageCache) {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    encoder.dateEncodingStrategy = .iso8601
+    guard let data = try? encoder.encode(value) else { return }
+    try? data.write(to: cacheURL, options: .atomic)
+  }
+
+  private func removeAfterApply(_ proposal: TriageProposal) {
+    proposals.removeAll { $0.id == proposal.id }
+    if var cached = cache {
+      cached.proposals.removeAll { $0.id == proposal.id }
+      cache = cached
+      saveCache(cached)
+    }
+  }
+
+  private func displayName(for provider: String, model: String) -> String {
+    let base: String = {
+      switch provider.lowercased() {
+      case "claude", "claude-acp", "claude-code": return "Claude Code"
+      case "codex": return "Codex"
+      default: return "OpenCode"
+      }
+    }()
+    return model.isEmpty ? base : "\(base) · \(model)"
+  }
+}

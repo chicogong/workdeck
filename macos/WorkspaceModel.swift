@@ -6,6 +6,7 @@ import UserNotifications
   let api: WorkspaceAPI
   let root, directory: URL
   let coordinator: CoordinatorChat
+  let triage: TriageEngine
   let chooseRoot: () -> Void
   private struct RowsCacheKey: Equatable {
     let recordsVersion: Int
@@ -186,6 +187,7 @@ import UserNotifications
     directory = URL(fileURLWithPath: location.data)
     root = URL(fileURLWithPath: location.root)
     coordinator = CoordinatorChat(directory: directory, root: root)
+    triage = TriageEngine(directory: directory, root: root)
     self.chooseRoot = chooseRoot
   }
 

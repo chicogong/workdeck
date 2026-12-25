@@ -286,6 +286,15 @@ struct CoordinatorChatView: View {
           }
         }
 
+        // Layer 1.5: Async Pure-BYOA AI Triage Proposals (OpenCode-first, 0ms cache)
+        TriageProposalsSection(
+          triage: model.triage,
+          model: model,
+          onSendToChat: { prompt in
+            sendPrompt(prompt)
+          }
+        )
+
         // Layer 2: Structured Triage Proposals
         VStack(alignment: .leading, spacing: 8) {
           HStack(spacing: 8) {
@@ -941,5 +950,233 @@ private struct ToolGroupEntry: View {
         .padding(.leading, 8)
       }
     }
+  }
+}
+
+
+private struct TriageProposalsSection: View {
+  @ObservedObject var triage: TriageEngine
+  @ObservedObject var model: WorkspaceModel
+  let onSendToChat: (String) -> Void
+
+  private var relativeTimeText: String? {
+    guard let date = triage.lastGeneratedAt else { return nil }
+    let formatter = RelativeDateTimeFormatter()
+    formatter.locale = Locale(identifier: "zh_CN")
+    formatter.unitsStyle = .short
+    return formatter.localizedString(for: date, relativeTo: Date())
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Text(model.L("AI 深度整理", "AI Triage"))
+          .font(.subheadline.weight(.semibold))
+        Text(triage.lastProviderLabel)
+          .font(.caption2.weight(.medium))
+          .padding(.horizontal, 6)
+          .padding(.vertical, 2)
+          .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+          .foregroundStyle(Color.accentColor)
+        if triage.isStale && !triage.isRunning && !triage.proposals.isEmpty {
+          Text(model.L("有新变动", "Updated"))
+            .font(.caption2.weight(.medium))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Color.orange.opacity(0.14)))
+            .foregroundStyle(Color.orange)
+        }
+        Spacer(minLength: 4)
+        if let rel = relativeTimeText, !triage.isRunning {
+          Text(rel)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+        if triage.isRunning {
+          HStack(spacing: 6) {
+            ProgressView()
+              .controlSize(.small)
+            Text(model.L("整理中…", "Running…"))
+              .font(.caption)
+              .foregroundStyle(.secondary)
+            Button(model.L("取消", "Cancel")) {
+              triage.cancel()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+          }
+        } else {
+          Button {
+            triage.run(records: model.records, products: model.products, force: true)
+          } label: {
+            Label(
+              triage.proposals.isEmpty
+                ? model.L("AI 整理", "Run AI Triage")
+                : model.L("重新整理", "Refresh"),
+              systemImage: "sparkles"
+            )
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+        }
+      }
+
+      if !triage.error.isEmpty {
+        HStack(spacing: 8) {
+          Image(systemName: "exclamationmark.triangle.fill")
+            .foregroundStyle(.orange)
+            .font(.caption)
+          Text(triage.error)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+          Spacer()
+          Button(model.L("重试", "Retry")) {
+            triage.run(records: model.records, products: model.products, force: true)
+          }
+          .buttonStyle(.link)
+          .font(.caption)
+        }
+        .padding(9)
+        .background(
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color.orange.opacity(0.08))
+        )
+      }
+
+      if triage.proposals.isEmpty && !triage.isRunning && triage.error.isEmpty {
+        HStack(spacing: 7) {
+          Image(systemName: "wand.and.stars")
+            .foregroundStyle(.secondary)
+            .font(.callout)
+          Text(
+            model.L(
+              "按需点击「AI 整理」，后台用 \(triage.lastProviderLabel) 识别重复清理、碎待办聚合派单与阻塞建议（不污染对话记录）。",
+              "Click Run AI Triage to detect duplicates, bundle ideas into tasks, and surface unblock hints without polluting chat."
+            )
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .fill(Color(nsColor: .controlBackgroundColor))
+        )
+      } else if !triage.proposals.isEmpty {
+        VStack(spacing: 8) {
+          ForEach(triage.proposals) { proposal in
+            proposalCard(proposal)
+          }
+        }
+      }
+    }
+    .onAppear {
+      triage.syncWithRecords(model.records)
+    }
+    .onChange(of: model.recordsVersion) { _ in
+      triage.syncWithRecords(model.records)
+    }
+  }
+
+  private func proposalCard(_ proposal: TriageProposal) -> some View {
+    let badgeColor: Color = {
+      switch proposal.kind {
+      case .archiveOrDrop: return .secondary
+      case .promoteToTask: return adaptivePine
+      case .unblockHint: return .orange
+      }
+    }()
+    let recordByID = Dictionary(uniqueKeysWithValues: model.records.map { ($0.id, $0) })
+    let applying = triage.isApplyingID == proposal.id
+
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .top, spacing: 8) {
+        Text(proposal.kind.badgeTitle)
+          .font(.caption2.weight(.semibold))
+          .padding(.horizontal, 6)
+          .padding(.vertical, 2)
+          .background(Capsule().fill(badgeColor.opacity(0.14)))
+          .foregroundStyle(badgeColor)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(proposal.title)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(2)
+          Text(proposal.reason)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+        }
+        Spacer(minLength: 4)
+        if let prod = proposal.suggestedProduct {
+          Text(prod)
+            .font(.caption2.monospaced())
+            .foregroundStyle(.secondary)
+        }
+      }
+
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 6) {
+          ForEach(proposal.targetIDs, id: \.self) { tid in
+            let title = recordByID[tid]?.parsedMeta.title ?? tid
+            Button {
+              if let rec = recordByID[tid] { model.reveal(rec) }
+            } label: {
+              Text(String(title.prefix(24)))
+                .font(.caption2)
+                .lineLimit(1)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.primary.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+
+      HStack(spacing: 8) {
+        Button {
+          if proposal.kind == .unblockHint {
+            let ids = proposal.targetIDs.joined(separator: ", ")
+            onSendToChat("请帮我分析并推进以下受阻任务（\(ids)）：\(proposal.title)。参考建议：\(proposal.reason)")
+          } else {
+            Task {
+              if let msg = await triage.apply(proposal, using: model) {
+                model.notify(msg)
+              }
+            }
+          }
+        } label: {
+          if applying {
+            ProgressView().controlSize(.small)
+          } else {
+            Text(proposal.kind.primaryButtonTitle)
+          }
+        }
+        .buttonStyle(WorkDeckPrimaryButtonStyle())
+        .controlSize(.small)
+        .disabled(triage.isApplyingID != nil)
+
+        Button(model.L("忽略", "Dismiss")) {
+          triage.dismiss(proposal)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(applying)
+
+        Spacer()
+      }
+    }
+    .padding(11)
+    .background(
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .fill(Color(nsColor: .controlBackgroundColor))
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+    )
   }
 }
