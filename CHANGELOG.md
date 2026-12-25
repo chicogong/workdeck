@@ -12,7 +12,6 @@
 - **非阻塞 `post-commit` 自动推送 Hook**：新增 `workdeck sync hooks-install / hooks-remove / hooks-status` 与本地只提交模式（`sync commit`），采用「首次秒推 + 60 秒窗口合并」策略与 `WORKDECK_SKIP_POST_COMMIT=1` 防递归保护，在桌面端提交历史顶部支持一键启用。
 - **`workdeck://` 桌面端深度链接与大盘「迭代与交付日志（Ship Log）」**：支持 `workdeck://record/<ID>`、`verify/<ID>`、`agent/<name>`、`product/<name>`、`board` 热/冷启动跳转；大盘新增今天/近7天/近30天交付日志与统一协作者品牌徽章（真人支持 GitHub 头像，各 AI Agent 拥有独立品牌徽章）。
 - **「执行台账 + `/workdeck-shift` 按需值班派活」**：将侧边栏「执行团队」升级为品牌头像 + 空闲协作者自动折叠；右侧详情页重构为「执行台账」（4 项产出 KPI、一键复制全量/`quick`/`analyze` 值班指令、可点击任务卡片、旧版外部跳窗折叠收纳），并在仓库内置 `skills/workdeck-shift/SKILL.md` 分层值班技能。
-- **轻量增量热重启开发流**：新增 `scripts/dev.sh`、`make dev` 与 `make watch`，支持 Go/Swift 改动毫秒级热重载并在编译报错时保持监听不退出。
 
 ### Fixed
 

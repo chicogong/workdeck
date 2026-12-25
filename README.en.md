@@ -44,11 +44,11 @@ People decide what is worth doing and whether the result works. The Mac coordina
 
 ![WorkDeck built-in user guide with one-click AI setup copy and demo data controls](docs/images/guide-v1.png)
 
-## Get v1.4.1
+## Get v1.5.0
 
 [Codex workers](docs/codex-worker.md) can pick up assigned tasks by product and priority. Coding runs use isolated Git worktrees in locally authorized repositories and submit evidence for independent review.
 
-- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download v1.4.1](https://github.com/chicogong/workdeck/releases/tag/v1.5.0)
+- **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download v1.5.0](https://github.com/chicogong/workdeck/releases/tag/v1.5.0)
 - **CLI.** Run `npm install -g workdeck@latest` to install the stable release from the public npm registry, then check `workdeck --version`. The package includes native executables for macOS and Linux on arm64 and x86_64. For offline installation, use the `.tgz` from the same release. [Public npm package](https://www.npmjs.com/package/workdeck) · [Package guide](packaging/npm/README.md)
 
 Try the CLI with fictional data in a temporary directory:
