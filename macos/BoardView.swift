@@ -599,8 +599,8 @@ struct UserGuideView: View {
         Text("2. 日常 4 步用法").font(.headline)
         Text("① 随时随地记：在「工作台」随手记，或直接指挥任意 AI（手机助手、对话机器人、终端 Agent）远程写入工作区；").font(.callout)
         Text("② AI 与定时任务领取：让指定 AI 助手（Cursor / Claude Code / Codex / Gemini / OpenCode）或定时任务自动领取、执行并回写证据；").font(.callout)
-        Text("③ 看大盘掌握全局：平时只看「大盘」，通过「新」标记和进度条掌握所有产品与 Agent 动态；").font(.callout)
-        Text("④ 人或 Agent 验收闭环：在「待确认」亲自拍板验收，或交给支持桌面操作（Computer Use）的 Agent 实机体验与打磨细节。").font(.callout)
+        Text("③ 看大盘与助手巡检：平时看「大盘」掌握全局，点进「助手」用 0ms 卡点雷达 + AI 参谋简报快速聚焦重点与风险；").font(.callout)
+        Text("④ 自己验收或交 Agent 代审：关键发布亲自拍板验收，低风险常规交付可在助手中一键派给其他 Agent 交叉代审，或交给 Computer Use Agent 实机体验打磨。").font(.callout)
       }
 
       Divider()
