@@ -1,3 +1,4 @@
+import SwiftUI
 
 struct FooterSyncSplitPill: View {
   @ObservedObject var model: WorkspaceModel

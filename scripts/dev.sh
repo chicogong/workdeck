@@ -66,7 +66,11 @@ snapshot_hash() {
   find "$@" -type f \( -name '*.swift' -o -name '*.go' -o -name 'Info.plist' \) -exec stat -f '%m %N' {} + 2>/dev/null | sort | shasum
 }
 
-run_once both
+if [ "$WATCH_MODE" -eq 1 ]; then
+  run_once both || true
+else
+  run_once both
+fi
 
 if [ "$WATCH_MODE" -eq 1 ]; then
   echo "[dev] Watching macos/ and internal/ + cmd/ for changes (Ctrl+C to stop)..."

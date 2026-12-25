@@ -1,7 +1,21 @@
 import SwiftUI
 
 enum ActorAvatarRegistry {
-  static var humanGitHubHandle: String = ""
+  private static let lock = NSLock()
+  private static var _humanGitHubHandle: String = ""
+
+  static var humanGitHubHandle: String {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return _humanGitHubHandle
+    }
+    set {
+      lock.lock()
+      _humanGitHubHandle = newValue
+      lock.unlock()
+    }
+  }
 
   static func githubAvatarURL(for actor: String) -> URL? {
     let lower = actor.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
