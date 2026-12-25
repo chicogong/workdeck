@@ -1,4 +1,4 @@
-.PHONY: help check test test-go test-js test-flow test-ui build install clean
+.PHONY: help check test test-go test-js test-flow test-ui build install dev watch clean
 
 APP_DEST := /Applications/WorkDeck.app
 NPM_ROOT := $(shell npm root -g 2>/dev/null)
@@ -6,13 +6,15 @@ NPM_BIN := $(if $(NPM_ROOT),$(NPM_ROOT),/opt/homebrew/lib/node_modules)/workdeck
 
 help:
 	@echo "WorkDeck 常用开发与验证命令："
+	@echo "  make dev       增量 Debug 秒级编译并热重启本地开发版 WorkDeck-Dev.app（约 2-3 秒）"
+	@echo "  make watch     监听 macos/ 与 Go 源码变动，保存即自动增量编译并热重启"
 	@echo "  make check     运行全量门禁（go vet + go test -race + 前端单测 + test_flow.py）"
 	@echo "  make test-go   运行 Go 静态检查与竞态测试"
 	@echo "  make test-js   运行前端 JS 语法检查与零依赖单元测试"
 	@echo "  make test-flow 构建 CLI 并运行端到端协议流程测试"
 	@echo "  make test-ui   运行本地 Playwright + Chrome UI 冒烟测试"
-	@echo "  make build     构建 Go CLI 与 macOS WorkDeck.app"
-	@echo "  make install   构建并安装到 /Applications/WorkDeck.app，同时同步全局 CLI"
+	@echo "  make build     构建 Release 版 Go CLI 与 macOS WorkDeck.app"
+	@echo "  make install   构建 Release 版并安装到 /Applications/WorkDeck.app，同时同步全局 CLI"
 	@echo "  make clean     清理本地 build/ 产物与缓存"
 
 check: test-go test-js test-flow
@@ -35,6 +37,12 @@ test-ui:
 	mkdir -p build
 	go build -o build/workdeck ./cmd/workdeck
 	node scripts/test_ui.cjs
+
+dev:
+	./scripts/dev.sh
+
+watch:
+	./scripts/dev.sh --watch
 
 build:
 	./scripts/build.sh
