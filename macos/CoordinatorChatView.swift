@@ -42,10 +42,11 @@ struct CoordinatorChatView: View {
   }
 
   private var ideaClusters: [TriageIdeaCluster] {
+    let priorityTokens: Set<String> = ["P0", "P1", "P2", "P3", "P4"]
     var grouped: [String: (display: String, items: [WorkRecord])] = [:]
     for r in inboxIdeas {
       let raw = (r.parsedMeta.product ?? r.product ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !raw.isEmpty else { continue }
+      guard !raw.isEmpty, !priorityTokens.contains(raw.uppercased()) else { continue }
       let key = raw.lowercased()
       var entry = grouped[key] ?? (raw, [])
       entry.items.append(r)
@@ -69,6 +70,19 @@ struct CoordinatorChatView: View {
   private var unclusteredIdeas: [WorkRecord] {
     let clusteredIDs = Set(ideaClusters.flatMap { $0.records.map(\.id) })
     return Array(inboxIdeas.filter { !clusteredIDs.contains($0.id) }.prefix(4))
+  }
+
+  private func cleanDisplayTitle(_ raw: String) -> String {
+    var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    for _ in 0..<2 {
+      let open: Character? = s.first == "[" ? "[" : (s.first == "【" ? "【" : nil)
+      let close: Character? = open == "[" ? "]" : (open == "【" ? "】" : nil)
+      guard let close, let idx = s.firstIndex(of: close), idx > s.startIndex else { break }
+      let rest = String(s[s.index(after: idx)...]).trimmingCharacters(in: .whitespaces)
+      guard !rest.isEmpty else { break }
+      s = rest
+    }
+    return s
   }
 
   private func radarRank(_ r: WorkRecord) -> Int {
@@ -114,11 +128,18 @@ struct CoordinatorChatView: View {
       Divider()
       composerBar
     }
-    .task { await chat.restore() }
     .onAppear {
       if !chat.draft.isEmpty {
         localDraft = chat.draft
         activeTab = .chat
+      }
+      if activeTab == .chat {
+        Task { await chat.restore() }
+      }
+    }
+    .onChange(of: activeTab) { tab in
+      if tab == .chat {
+        Task { await chat.restore() }
       }
     }
     .onChange(of: chat.draft) { next in
@@ -130,7 +151,9 @@ struct CoordinatorChatView: View {
     .onReceive(
       NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
     ) { _ in
-      Task { await chat.restore() }
+      if activeTab == .chat {
+        Task { await chat.restore() }
+      }
     }
   }
 
@@ -446,7 +469,7 @@ struct CoordinatorChatView: View {
 
       FlowRow(spacing: 5) {
         ForEach(Array(cluster.records.prefix(5))) { rec in
-          Text(rec.parsedMeta.title)
+          Text(cleanDisplayTitle(rec.parsedMeta.title))
             .font(.caption2)
             .lineLimit(1)
             .padding(.horizontal, 7)
@@ -512,7 +535,7 @@ struct CoordinatorChatView: View {
     let meta = r.parsedMeta
     return HStack(spacing: 10) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(meta.title)
+        Text(cleanDisplayTitle(meta.title))
           .font(.callout.weight(.medium))
           .lineLimit(1)
         let sub = [meta.product, meta.priority, workRelativeTime(r.created)]
@@ -546,6 +569,38 @@ struct CoordinatorChatView: View {
     )
   }
 
+  private enum ChatDisplayBlock: Identifiable {
+    case message(ChatLine)
+    case toolGroup(id: String, lines: [ChatLine])
+    var id: String {
+      switch self {
+      case .message(let l): return "msg:" + l.id
+      case .toolGroup(let id, _): return id
+      }
+    }
+  }
+
+  private var groupedChatBlocks: [ChatDisplayBlock] {
+    var blocks: [ChatDisplayBlock] = []
+    var toolBuffer: [ChatLine] = []
+    func flushTools() {
+      guard !toolBuffer.isEmpty else { return }
+      let groupID = "tools:" + (toolBuffer.first?.id ?? UUID().uuidString)
+      blocks.append(.toolGroup(id: groupID, lines: toolBuffer))
+      toolBuffer.removeAll(keepingCapacity: true)
+    }
+    for line in chat.lines {
+      if line.kind == .user || line.kind == .answer {
+        flushTools()
+        blocks.append(.message(line))
+      } else {
+        toolBuffer.append(line)
+      }
+    }
+    flushTools()
+    return blocks
+  }
+
   private var chatTranscriptBody: some View {
     ScrollViewReader { proxy in
       GeometryReader { viewport in
@@ -555,8 +610,13 @@ struct CoordinatorChatView: View {
               Text(chat.provider.emptyHint)
                 .foregroundStyle(.secondary)
             }
-            ForEach(chat.lines) { line in
-              ChatEntry(line: line, botName: chat.botName)
+            ForEach(groupedChatBlocks) { block in
+              switch block {
+              case .message(let line):
+                ChatEntry(line: line, botName: chat.botName)
+              case .toolGroup(let id, let lines):
+                ToolGroupEntry(lines: lines).id(id)
+              }
             }
             Color.clear.frame(height: 1).id("bottom")
           }
@@ -814,8 +874,14 @@ private struct ChatEntry: View {
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
-        if !line.text.isEmpty {
-          Text(line.text)
+        let displayText: String = {
+          if line.user, let range = line.text.range(of: "\n[workdeck://workspace/coordinator]") {
+            return String(line.text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+          }
+          return line.text
+        }()
+        if !displayText.isEmpty {
+          Text(displayText)
             .font(.body)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -826,6 +892,54 @@ private struct ChatEntry: View {
         line.user ? adaptivePine.opacity(0.09) : Color.clear,
         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
       )
+    }
+  }
+}
+
+private struct ToolGroupEntry: View {
+  let lines: [ChatLine]
+  @State private var expanded = false
+
+  private var summaryTitle: String {
+    let cmdCount = lines.filter { $0.kind == .command || $0.kind == .tool }.count
+    let thinkCount = lines.filter { $0.kind == .summary }.count
+    if cmdCount > 0 && thinkCount > 0 {
+      return "已执行 \(cmdCount) 步工具调用 · \(thinkCount) 段思考"
+    } else if cmdCount > 0 {
+      return "已执行 \(cmdCount) 步工具调用"
+    }
+    return "思考过程（\(lines.count) 段）"
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Button {
+        withAnimation(.easeInOut(duration: 0.14)) { expanded.toggle() }
+      } label: {
+        HStack(spacing: 6) {
+          Image(systemName: "gearshape.2")
+            .font(.system(size: 11))
+          Text(summaryTitle)
+            .font(.caption.weight(.medium))
+          Image(systemName: expanded ? "chevron.down" : "chevron.right")
+            .font(.system(size: 9.5, weight: .semibold))
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Color.primary.opacity(0.055)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+      }
+      .buttonStyle(.plain)
+
+      if expanded {
+        VStack(alignment: .leading, spacing: 6) {
+          ForEach(lines) { line in
+            ChatEntry(line: line, botName: "")
+          }
+        }
+        .padding(.leading, 8)
+      }
     }
   }
 }
