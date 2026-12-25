@@ -982,9 +982,11 @@ private struct TriageProposalsSection: View {
             Button {
               if let rec = recordByID[tid] { model.reveal(rec) }
             } label: {
-              Text(String(title.prefix(24)))
+              Text(title)
                 .font(.caption2)
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 210, alignment: .leading)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(Capsule().fill(Color.primary.opacity(0.06)))

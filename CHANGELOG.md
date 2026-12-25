@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **macOS 助手「巡检 / AI 参谋简报」（纯 BYOA）**：侧栏主 Agent 升级为「助手」（巡检 | 对话双标签），上层保留 0ms 本地「卡点雷达」，下层新增异步 `TriageEngine`（默认 `opencode run --archived --format default`，支持 `.workdeck/triage-config.json` 与直连 OpenAI-Compatible API），输出 **重点关注**、**风险预警** 与 **交 Agent 交叉代审**（代码层强制防同人自审），缓存至 `.workdeck/triage-cache.json` 秒开且不污染对话。
+- **补充 `TriageEngineTests`**：覆盖参谋提案解析、幻觉 ID 过滤、ANSI 清洗、NDJSON 报错提取与默认配置加载。
+
+### Changed
+
+- **按钮视觉轻量化**：卡点雷达与参谋简报卡片统一采用柔和着色描边胶囊按钮（`SubtleActionButtonStyle`）与右侧静默「忽略」按钮，移除重复的顶栏 Bot 入口。
+- **全局大盘信息层级优化**：将「待我最后一步验收 / 拍板」提至 KPI 卡正下方并与左栏计数对齐（不再混入低优待整理建议），新增「去助手巡检 ›」直达入口，并将「Agent 运行态」改为活跃优先的紧凑双列布局。
+
+### Fixed
+
+- 修复工作区存在大小写重复产品名（如 `WorkDeck` / `workdeck`）时字典构造触发 `Fatal error` 的崩溃问题，以及 CLI 报错未清洗 ANSI 颜色转义符的问题。
+
 ## [1.4.1] - 2026-12-22
 
 ### Added

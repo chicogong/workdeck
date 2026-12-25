@@ -182,7 +182,7 @@ struct BoardOverview: View {
 
   @ViewBuilder
   private var kpiCards: some View {
-    let needHuman = waitingTasks.count + pendingSuggestions.count
+    let urgentCount = waitingTasks.count
     BoardKpiCard(
       title: model.L("运行中", "Running"),
       value: doingTasks.count,
@@ -193,11 +193,13 @@ struct BoardOverview: View {
 
     BoardKpiCard(
       title: model.L("待我拍板 / 验收", "Needs Review"),
-      value: needHuman,
-      detail: needHuman > 0
-        ? model.L("\(waitingTasks.count) 项任务 · \(pendingSuggestions.count) 条新建议", "\(waitingTasks.count) tasks · \(pendingSuggestions.count) suggestions")
+      value: urgentCount,
+      detail: urgentCount > 0
+        ? (pendingSuggestions.isEmpty
+          ? model.L("\(urgentCount) 项任务待确认", "\(urgentCount) task(s) pending")
+          : model.L("\(urgentCount) 项任务 · 另有 \(pendingSuggestions.count) 条建议", "\(urgentCount) tasks · \(pendingSuggestions.count) ideas"))
         : model.L("全部已清空", "All clear"),
-      accent: needHuman > 0 ? Color.orange : Color.green
+      accent: urgentCount > 0 ? Color.orange : Color.green
     ) { model.jumpToStage(.confirm) }
 
     BoardKpiCard(
@@ -226,19 +228,26 @@ struct BoardOverview: View {
   }
 
   private var humanQueueSection: some View {
-    let items = Array(waitingTasks.prefix(5)) + Array(pendingSuggestions.prefix(3))
+    let items = Array(waitingTasks.prefix(6))
     return VStack(alignment: .leading, spacing: 8) {
-      HStack {
-        Text("待我最后一步验收 / 拍板").font(.headline)
+      HStack(spacing: 8) {
+        Text(model.L("待我最后一步验收 / 拍板", "Pending Decisions & Reviews")).font(.headline)
         Spacer()
-        Text("\(waitingTasks.count + pendingSuggestions.count) 项需关注")
-          .font(.caption)
-          .foregroundStyle(Color.secondary)
+        if !waitingTasks.isEmpty {
+          Text(model.L("\(waitingTasks.count) 项待处理", "\(waitingTasks.count) pending"))
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+        }
+        Button(model.L("去助手巡检 ›", "Open Assistant ›")) {
+          model.showAgent("coordinator")
+        }
+        .buttonStyle(.link)
+        .font(.caption)
       }
       if items.isEmpty {
         HStack(spacing: 6) {
           Image(systemName: "checkmark.circle.fill").foregroundStyle(adaptivePine)
-          Text("暂无需要人工拍板或验收的事项，安心观测即可")
+          Text(model.L("暂无需要人工拍板或验收的事项，安心观测即可", "No pending decisions or reviews."))
             .font(.callout)
             .foregroundStyle(adaptivePine)
         }
@@ -251,20 +260,24 @@ struct BoardOverview: View {
       } else {
         VStack(spacing: 6) {
           ForEach(items) { r in
+            let badgeColor: Color = r.isUrgentDecision ? .red : .orange
             Button {
               model.reveal(r)
             } label: {
               HStack(spacing: 8) {
-                Circle()
-                  .fill(r.isUrgentDecision ? Color.red : Color.orange)
-                  .frame(width: 7, height: 7)
+                Text(r.stateName)
+                  .font(.caption2.weight(.semibold))
+                  .padding(.horizontal, 6)
+                  .padding(.vertical, 2)
+                  .background(Capsule().fill(badgeColor.opacity(0.14)))
+                  .foregroundStyle(badgeColor)
                 VStack(alignment: .leading, spacing: 2) {
                   Text(r.parsedMeta.title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                   Text(
-                    [r.stateName, r.parsedMeta.product, workRelativeTime(r.updated)]
+                    [r.parsedMeta.product, r.owner ?? r.assignee, workRelativeTime(r.updated)]
                       .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                   )
                   .font(.caption)
@@ -296,47 +309,74 @@ struct BoardOverview: View {
           }
         }
       }
+      if !pendingSuggestions.isEmpty {
+        HStack(spacing: 6) {
+          Image(systemName: "lightbulb")
+            .font(.caption2)
+            .foregroundStyle(Color.secondary)
+          Text(model.L("另有 \(pendingSuggestions.count) 条待确认建议，可在「助手」或「工作台」按需处理。", "\(pendingSuggestions.count) pending idea suggestion(s) in Assistant or Tray."))
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+        }
+        .padding(.top, 2)
+      }
     }
   }
 
   private var agentPulseSection: some View {
-    let workers = Array(model.agents.filter { $0.id != "coordinator" }.prefix(6))
+    let workers = Array(
+      model.agents
+        .filter { $0.id != "coordinator" }
+        .sorted { a, b in
+          if a.active.isEmpty != b.active.isEmpty { return !a.active.isEmpty }
+          return a.id < b.id
+        }
+        .prefix(6)
+    )
+    let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
     return VStack(alignment: .leading, spacing: 8) {
-      Text("Agent 运行态").font(.headline)
+      HStack {
+        Text(model.L("Agent 运行态", "Agent Activity")).font(.headline)
+        Spacer()
+        Text(model.L("\(activeAgentCount) 运行中 · \(workers.count) 活跃成员", "\(activeAgentCount) running · \(workers.count) shown"))
+          .font(.caption)
+          .foregroundStyle(Color.secondary)
+      }
       if workers.isEmpty {
-        Text("暂无活跃 Agent 记录，点左下角「复制 AI 接入指令」即可接入 Cursor / Codex / Claude Code。")
+        Text(model.L("暂无活跃 Agent 记录，点左下角「复制 AI 接入指令」即可接入 Cursor / Codex / Claude Code。", "No agents registered yet."))
           .font(.caption)
           .foregroundStyle(Color.secondary)
       } else {
-        VStack(spacing: 6) {
+        LazyVGrid(columns: cols, spacing: 6) {
           ForEach(workers) { a in
             let busy = !a.active.isEmpty
             let desc: String = {
-              if let first = a.active.first { return "正在执行 · " + first.title }
+              if let first = a.active.first { return model.L("正在执行 · ", "Running · ") + first.title }
               if let last = a.recent.first {
                 let act = eventNames[last.1.action] ?? last.1.action
                 let rel = workRelativeTime(last.1.at)
                 return [act, last.0.title, rel].filter { !$0.isEmpty }.joined(separator: " · ")
               }
-              return "待命中"
+              return model.L("待命中", "Idle")
             }()
             Button {
               model.showAgent(a.id)
             } label: {
               HStack(spacing: 8) {
                 Circle()
-                  .fill(busy ? Color.purple : Color.secondary.opacity(0.4))
-                  .frame(width: 8, height: 8)
+                  .fill(busy ? adaptivePine : Color.secondary.opacity(0.38))
+                  .frame(width: 7, height: 7)
                 VStack(alignment: .leading, spacing: 2) {
                   Text(a.id)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.primary)
+                    .lineLimit(1)
                   Text(desc)
                     .font(.caption)
                     .foregroundStyle(Color.secondary)
                     .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
                   .font(.caption2)
                   .foregroundStyle(Color.secondary)
@@ -525,10 +565,11 @@ struct BoardOverview: View {
         NoticeBannerStrip(model: model)
         exampleBanner
         kpiGrid
-        recurringSchedulesSection
         humanQueueSection
         Divider()
         agentPulseSection
+        Divider()
+        recurringSchedulesSection
         Divider()
         productProgressSection
       }
