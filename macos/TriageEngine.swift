@@ -26,14 +26,63 @@ enum TriageActionKind: String, Codable {
 
 struct TriageConfig: Codable {
   var provider: String = "opencode"
+  var baseURL: String = ""
+  var apiKey: String = ""
+  var apiKeyEnv: String = ""
   var model: String = ""
   var maxItems: Int = 35
   var timeoutSec: Int = 30
 
   enum CodingKeys: String, CodingKey {
     case provider, model
+    case baseURL = "base_url"
+    case apiKey = "api_key"
+    case apiKeyEnv = "api_key_env"
     case maxItems = "max_items"
     case timeoutSec = "timeout_sec"
+  }
+
+  init(
+    provider: String = "opencode",
+    baseURL: String = "",
+    apiKey: String = "",
+    apiKeyEnv: String = "",
+    model: String = "",
+    maxItems: Int = 35,
+    timeoutSec: Int = 30
+  ) {
+    self.provider = provider
+    self.baseURL = baseURL
+    self.apiKey = apiKey
+    self.apiKeyEnv = apiKeyEnv
+    self.model = model
+    self.maxItems = maxItems
+    self.timeoutSec = timeoutSec
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    provider = (try? c.decode(String.self, forKey: .provider)) ?? "opencode"
+    baseURL = (try? c.decode(String.self, forKey: .baseURL)) ?? ""
+    apiKey = (try? c.decode(String.self, forKey: .apiKey)) ?? ""
+    apiKeyEnv = (try? c.decode(String.self, forKey: .apiKeyEnv)) ?? ""
+    model = (try? c.decode(String.self, forKey: .model)) ?? ""
+    maxItems = (try? c.decode(Int.self, forKey: .maxItems)) ?? 35
+    timeoutSec = (try? c.decode(Int.self, forKey: .timeoutSec)) ?? 30
+  }
+
+  var isDirectHTTP: Bool {
+    provider == "openai_compatible" || !baseURL.isEmpty
+  }
+
+  func resolvedAPIKey(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+    let direct = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !direct.isEmpty { return direct }
+    let envName = apiKeyEnv.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !envName.isEmpty, let val = environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty {
+      return val
+    }
+    return ""
   }
 
   static func load(from directory: URL) -> TriageConfig {
@@ -43,9 +92,12 @@ struct TriageConfig: Codable {
     else {
       return TriageConfig()
     }
+    let cleanProvider = decoded.provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     return TriageConfig(
-      provider: decoded.provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        ? "opencode" : decoded.provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+      provider: cleanProvider.isEmpty ? "opencode" : cleanProvider,
+      baseURL: decoded.baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+      apiKey: decoded.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+      apiKeyEnv: decoded.apiKeyEnv.trimmingCharacters(in: .whitespacesAndNewlines),
       model: decoded.model.trimmingCharacters(in: .whitespacesAndNewlines),
       maxItems: min(max(decoded.maxItems, 10), 50),
       timeoutSec: min(max(decoded.timeoutSec, 10), 90)
@@ -129,6 +181,8 @@ private struct RawTriageProposal: Decodable {
   init(directory: URL, root: URL) {
     self.directory = directory.resolvingSymlinksInPath().standardizedFileURL
     self.projectRoot = root.resolvingSymlinksInPath().standardizedFileURL
+    let cfg = TriageConfig.load(from: self.directory)
+    lastProviderLabel = displayName(for: cfg.isDirectHTTP ? "openai_compatible" : cfg.provider, model: cfg.model)
     loadPersistedCache()
   }
 
@@ -208,7 +262,12 @@ private struct RawTriageProposal: Decodable {
     runTask = Task { [weak self] in
       guard let self else { return }
       do {
-        let rawOutput = try await self.invokeBYOA(config: cfg, prompt: prompt)
+        let rawOutput: String
+        if cfg.isDirectHTTP {
+          rawOutput = try await self.invokeDirectHTTP(config: cfg, prompt: prompt)
+        } else {
+          rawOutput = try await self.invokeBYOA(config: cfg, prompt: prompt)
+        }
         guard !Task.isCancelled else { return }
         let parsed = try self.parseAndValidate(
           rawOutput: rawOutput,
@@ -418,6 +477,60 @@ private struct RawTriageProposal: Decodable {
     """
   }
 
+  private func invokeDirectHTTP(config: TriageConfig, prompt: String) async throws -> String {
+    let base = config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+    guard !base.isEmpty, let endpoint = URL(string: base + "/chat/completions") else {
+      throw ChatFailure("triage-config.json 中 base_url 无效。")
+    }
+    guard !config.model.isEmpty else {
+      throw ChatFailure("直连 API 模式请在 triage-config.json 中填写 model。")
+    }
+    let apiKey = config.resolvedAPIKey()
+    let isLocalHost = base.contains("localhost") || base.contains("127.0.0.1")
+    if apiKey.isEmpty && !isLocalHost {
+      let hint = config.apiKeyEnv.isEmpty ? "api_key 或 api_key_env" : "环境变量 \(config.apiKeyEnv)"
+      throw ChatFailure("缺少 API Key，请在 triage-config.json 配置 \(hint)。")
+    }
+
+    var req = URLRequest(url: endpoint)
+    req.httpMethod = "POST"
+    req.timeoutInterval = TimeInterval(config.timeoutSec)
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    if !apiKey.isEmpty {
+      req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+    }
+    let body: [String: Any] = [
+      "model": config.model,
+      "temperature": 0,
+      "max_tokens": 1200,
+      "messages": [
+        ["role": "user", "content": prompt]
+      ],
+    ]
+    req.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+    let (data, response) = try await URLSession.shared.data(for: req)
+    let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+    guard statusCode == 200 else {
+      let detail = String(data: data, encoding: .utf8).map { String($0.prefix(160)) } ?? ""
+      if statusCode == 401 {
+        throw ChatFailure("API Key 无效或已过期（HTTP 401）。")
+      } else if statusCode == 429 {
+        throw ChatFailure("API 触发限流（HTTP 429），请稍后重试。")
+      }
+      throw ChatFailure("API 请求失败（HTTP \(statusCode)）：\(detail)")
+    }
+    guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let choices = obj["choices"] as? [[String: Any]],
+      let first = choices.first,
+      let message = first["message"] as? [String: Any],
+      let content = message["content"] as? String
+    else {
+      throw ChatFailure("API 响应格式无法识别。")
+    }
+    return content
+  }
+
   private func invokeBYOA(config: TriageConfig, prompt: String) async throws -> String {
     let env = ProcessInfo.processInfo.environment
     let paths = ChatProviderRegistry.defaultSearchPaths(environment: env) + [NSHomeDirectory() + "/.opencode/bin"]
@@ -526,7 +639,7 @@ private struct RawTriageProposal: Decodable {
 
   // MARK: - Strict Parsing & Whitelist Validation
 
-  private func parseAndValidate(
+  func parseAndValidate(
     rawOutput: String,
     allowedIDs: Set<String>,
     allowedProducts: Set<String>,
@@ -588,7 +701,7 @@ private struct RawTriageProposal: Decodable {
 
   /// Extracts assistant text from `opencode run --format json` NDJSON events,
   /// `claude -p --output-format json` wrapper, or plain text fallback.
-  private func extractAssistantText(from raw: String) -> String {
+  func extractAssistantText(from raw: String) -> String {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if let data = trimmed.data(using: .utf8),
       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -615,7 +728,7 @@ private struct RawTriageProposal: Decodable {
     return chunks.isEmpty ? trimmed : chunks.joined()
   }
 
-  private func extractFirstJSONObject(from text: String) -> String? {
+  func extractFirstJSONObject(from text: String) -> String? {
     guard let start = text.firstIndex(of: "{") else { return nil }
     var depth = 0
     var inString = false
@@ -679,13 +792,15 @@ private struct RawTriageProposal: Decodable {
   }
 
   private func displayName(for provider: String, model: String) -> String {
+    let shortModel = model.split(separator: "/").last.map(String.init) ?? model
     let base: String = {
       switch provider.lowercased() {
+      case "openai_compatible": return "直连 API"
       case "claude", "claude-acp", "claude-code": return "Claude Code"
       case "codex": return "Codex"
       default: return "OpenCode"
       }
     }()
-    return model.isEmpty ? base : "\(base) · \(model)"
+    return shortModel.isEmpty ? base : "\(base) · \(shortModel)"
   }
 }

@@ -46,6 +46,7 @@ opencode run \
   - `Claude Code`（可选）：`claude -p --model haiku --json-schema <schema> --disallowedTools Bash,Edit,Write`
   - `Codex`（可选）：`codex exec -`
   - `Ollama`（可选离线）：本地 `http://localhost:11434/api/chat` + JSON Schema `format`
+  - `openai_compatible`（可选直连 HTTP 兜底）：当配置 `base_url` 时走原生 `URLSession` 直连 `/chat/completions`（适合无 harness 环境或本机 Ollama；日常仍以 OpenCode 等 BYOA harness 为首选）
 
 ## 4. 核心数据结构与配置
 
