@@ -3,12 +3,19 @@ import Foundation
 import SwiftUI
 
 enum TriageActionKind: String, Codable {
+  case focusPriority = "focus_priority"
+  case riskAlert = "risk_alert"
+  case delegateReview = "delegate_review"
+  // Legacy kinds retained for backward-compatible cache decoding
   case archiveOrDrop = "archive_or_drop"
   case promoteToTask = "promote_to_task"
   case unblockHint = "unblock_hint"
 
   var badgeTitle: String {
     switch self {
+    case .focusPriority: return "重点关注"
+    case .riskAlert: return "风险预警"
+    case .delegateReview: return "交 Agent 代审"
     case .archiveOrDrop: return "清理建议"
     case .promoteToTask: return "聚合派单"
     case .unblockHint: return "阻塞建议"
@@ -17,9 +24,12 @@ enum TriageActionKind: String, Codable {
 
   var primaryButtonTitle: String {
     switch self {
+    case .focusPriority: return "查看详情"
+    case .riskAlert: return "去对话处理"
+    case .delegateReview: return "交 Agent 代审"
     case .archiveOrDrop: return "一键清理"
     case .promoteToTask: return "聚合为 Task"
-    case .unblockHint: return "去对话处理 ↗"
+    case .unblockHint: return "去对话处理"
     }
   }
 }
@@ -115,6 +125,7 @@ struct TriageProposal: Identifiable, Codable, Equatable {
   let suggestedTaskTitle: String?
   let suggestedProduct: String?
   let suggestedPriority: String?
+  let suggestedReviewer: String?
 }
 
 struct TriageCache: Codable {
@@ -133,6 +144,7 @@ private struct TriageSnapshotItem: Encodable {
   let product: String
   let priority: String
   let status: String
+  let owner: String
   let updated: String
 }
 
@@ -148,6 +160,7 @@ private struct RawTriageProposal: Decodable {
   let suggestedTaskTitle: String?
   let suggestedProduct: String?
   let suggestedPriority: String?
+  let suggestedReviewer: String?
 
   enum CodingKeys: String, CodingKey {
     case kind, title, reason
@@ -155,6 +168,7 @@ private struct RawTriageProposal: Decodable {
     case suggestedTaskTitle = "suggested_task_title"
     case suggestedProduct = "suggested_product"
     case suggestedPriority = "suggested_priority"
+    case suggestedReviewer = "suggested_reviewer"
   }
 
   init(from decoder: Decoder) throws {
@@ -172,6 +186,7 @@ private struct RawTriageProposal: Decodable {
     suggestedTaskTitle = try? c.decodeIfPresent(String.self, forKey: .suggestedTaskTitle)
     suggestedProduct = try? c.decodeIfPresent(String.self, forKey: .suggestedProduct)
     suggestedPriority = try? c.decodeIfPresent(String.self, forKey: .suggestedPriority)
+    suggestedReviewer = try? c.decodeIfPresent(String.self, forKey: .suggestedReviewer)
   }
 }
 
@@ -421,7 +436,41 @@ private final class LockedDataBuffer: @unchecked Sendable {
         await model.refresh()
         return "已聚合创建 \(created.id)"
 
-      case .unblockHint:
+      case .delegateReview:
+        let target = targets[0]
+        let author = (target.owner ?? target.assignee ?? "").lowercased()
+        let requested = (proposal.suggestedReviewer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let candidates = ["codex", "claude", "opencode", "grok-bot"]
+        let reviewer: String = {
+          if !requested.isEmpty && requested != author { return requested }
+          return candidates.first { $0 != author } ?? "codex"
+        }()
+        let product = proposal.suggestedProduct ?? target.product ?? ""
+        let priority = proposal.suggestedPriority ?? target.priority ?? "P2"
+        let taskTitle = "代审交付：\(String(target.parsedMeta.title.prefix(48)))"
+        let body = """
+        交叉代审目标：\(target.id)（原执行者：\(author.isEmpty ? "未标注" : author)）
+        代审原因：\(proposal.reason)
+
+        请独立复核该交付的改动、测试与风险：
+        1. 若验证无问题，直接回报可放行结论；
+        2. 若发现隐患或未验证项，立即标记 blocked 升级给人工审查。
+        """
+        var fields: [String: Any] = [
+          "title": taskTitle,
+          "body": body,
+          "priority": priority,
+          "assignee": reviewer,
+          "criteria": ["独立交叉复核目标交付并给出明确放行或拦截结论"],
+          "actor": "human",
+        ]
+        if !product.isEmpty { fields["product"] = product }
+        let created = try await model.api.get(WorkRecord.self, "add", fields)
+        removeAfterApply(proposal)
+        await model.refresh()
+        return "已派给 \(reviewer) 交叉代审（\(created.id)）"
+
+      case .focusPriority, .riskAlert, .unblockHint:
         return nil
       }
     } catch {
@@ -441,24 +490,37 @@ private final class LockedDataBuffer: @unchecked Sendable {
       chosen.append(r)
     }
 
-    // 1. All blocked / urgent decision tasks first
-    let blockedTasks = records
-      .filter { $0.isTask && ($0.state == "blocked" || $0.isUrgentDecision || $0.isStaleDoing) }
-      .sorted { $0.updated > $1.updated }
-    for t in blockedTasks { appendRecord(t) }
-
-    // 2. Active inbox / todo items sorted by recency (top 20)
-    let activeInboxAndTodos = records
-      .filter { ($0.isIdea && $0.state == "inbox") || ($0.isTodo && $0.state == "todo") }
-      .sorted { $0.updated > $1.updated }
-    for item in activeInboxAndTodos.prefix(20) { appendRecord(item) }
-
-    // 3. Remaining items that share a normalized product or prefix (duplicate candidates)
-    if chosen.count < maxItems {
-      for item in activeInboxAndTodos.dropFirst(20) {
-        appendRecord(item)
+    // 1. Urgent decisions, blocked, verify, review, staleDoing tasks first
+    let attentionTasks = records
+      .filter {
+        $0.isTask
+          && ($0.state == "blocked" || $0.state == "verify" || $0.state == "review"
+            || $0.isUrgentDecision || $0.isStaleDoing)
       }
-    }
+      .sorted { $0.updated > $1.updated }
+    for t in attentionTasks { appendRecord(t) }
+
+    // 2. Active ready / doing tasks (P0/P1 first, then recency)
+    let activeTasks = records
+      .filter { $0.isTask && ($0.state == "ready" || $0.state == "doing") }
+      .sorted { a, b in
+        let pa = a.parsedMeta.priority ?? a.priority ?? "P2"
+        let pb = b.parsedMeta.priority ?? b.priority ?? "P2"
+        if pa != pb { return pa < pb }
+        return a.updated > b.updated
+      }
+    for t in activeTasks.prefix(15) { appendRecord(t) }
+
+    // 3. Active todos (P0/P1 first) and a few newest inbox ideas
+    let activeTodos = records
+      .filter { $0.isTodo && $0.state == "todo" }
+      .sorted { $0.updated > $1.updated }
+    for item in activeTodos.prefix(10) { appendRecord(item) }
+
+    let recentInbox = records
+      .filter { $0.isIdea && $0.state == "inbox" }
+      .sorted { $0.updated > $1.updated }
+    for item in recentInbox.prefix(8) { appendRecord(item) }
 
     return chosen.map { r in
       TriageSnapshotItem(
@@ -468,6 +530,7 @@ private final class LockedDataBuffer: @unchecked Sendable {
         product: r.parsedMeta.product ?? r.product ?? "",
         priority: r.parsedMeta.priority ?? r.priority ?? "",
         status: r.state,
+        owner: r.owner ?? r.assignee ?? "",
         updated: String(r.updated.prefix(10))
       )
     }
@@ -490,20 +553,22 @@ private final class LockedDataBuffer: @unchecked Sendable {
     let snapshotJSON = (try? encoder.encode(snapshot)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
     let productList = products.isEmpty ? "（无预设产品）" : products.joined(separator: ", ")
     return """
-    你是 WorkDeck 整理台的轻量分拣器。以下已提供全部活跃条目快照，严禁调用任何工具、命令或读取文件。
-    请直接输出严格 JSON（不要输出任何解释或多余文字），最多给出 5 条高价值行动提案：
-    1. archive_or_drop：高度重复、疑似已完成或明显过期的 todo/idea（必须给出具体 target_ids）。
-    2. promote_to_task：把 2~4 条同一主题的零散 todo/idea 聚合成 1 个可执行 Task（必填 suggested_task_title、suggested_product、suggested_priority）。
-    3. unblock_hint：针对 blocked 或滞留 task，给出一句可执行的下一步建议。
+    你是 WorkDeck 的首席参谋（Chief of Staff），帮用户节省注意力，而不是让用户手动整理杂物。以下已提供全部活跃任务与待办快照，严禁调用任何工具、命令或读取文件。
+    请直接输出严格 JSON（不要输出任何解释或多余文字），按重要程度从高到低给出最多 5 条参谋简报：
+    1. focus_priority（重点关注）：用户今天最应该亲自看/拍板的 1~2 项高优任务或关键交付（如 P0/P1 主线、对外发布、方向决策），说明为什么值得亲自看。
+    2. risk_alert（风险预警）：主动暴露隐蔽风险（如 P1 长时间未动、受阻滞留、同一产品多任务可能冲突、优先级疑似标低），给出一句直击要害的风险提示。
+    3. delegate_review（可交 Agent 代审）：对于低风险、常规工程交付（尤其是 state 为 verify/review 的任务），用户不必亲自细看，推荐一位不同于原 owner 的 Agent（从 codex、claude、opencode、grok-bot 中选）交叉代审，并填写 suggested_reviewer。
 
     已知产品列表：\(productList)
     输出 JSON 格式示例：
-    {"proposals":[{"kind":"promote_to_task","title":"聚合整理台优化待办","reason":"3条待办均涉及整理台交互，适合合并派单","target_ids":["TODO-1","TODO-2"],"suggested_task_title":"优化整理台交互与缓存","suggested_product":"workdeck","suggested_priority":"P1"}]}
+    {"proposals":[{"kind":"focus_priority","title":"优先拍板 Aimake v2.3 发布","reason":"涉及对外 npm 发布与主线闭环，建议先亲自验收","target_ids":["TASK-1"],"suggested_product":"aimake-studio","suggested_priority":"P1"},{"kind":"delegate_review","title":"常规 UI 修复可交 codex 代审","reason":"原执行者为 grok-bot，纯样式修复适合交 codex 交叉复核","target_ids":["TASK-2"],"suggested_product":"aimake-studio","suggested_reviewer":"codex"}]}
 
     硬约束：
     - target_ids 只能从下方快照的 id 中原样复制，严禁编造。
-    - title <= 24 字，reason <= 40 字，用简体中文。
-    - 若没有高价值建议，输出 {"proposals":[]}。
+    - delegate_review 的 suggested_reviewer 绝对不能与目标任务的 owner 相同。
+    - 不要针对普通参考资料/灵感输出低价值的清理建议，聚焦真正影响进度、风险和审查分流的条目。
+    - title <= 26 字，reason <= 48 字，用简体中文。
+    - 若当前一切正常无需关注，输出 {"proposals":[]}。
 
     当前快照：
     \(snapshotJSON)
@@ -743,6 +808,9 @@ private final class LockedDataBuffer: @unchecked Sendable {
       let validatedPriority = validPriorities.contains(prioRaw) ? prioRaw : nil
 
       let taskTitle = raw.suggestedTaskTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let validReviewers: Set<String> = ["codex", "claude", "opencode", "grok-bot", "gemini"]
+      let revRaw = (raw.suggestedReviewer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      let validatedReviewer = validReviewers.contains(revRaw) ? revRaw : nil
 
       results.append(
         TriageProposal(
@@ -750,11 +818,12 @@ private final class LockedDataBuffer: @unchecked Sendable {
           signature: sig,
           kind: kind,
           title: String(cleanTitle.prefix(36)),
-          reason: String(cleanReason.prefix(80)),
+          reason: String(cleanReason.prefix(90)),
           targetIDs: validTargets,
           suggestedTaskTitle: (taskTitle?.isEmpty == false) ? taskTitle : nil,
           suggestedProduct: validatedProduct,
-          suggestedPriority: validatedPriority
+          suggestedPriority: validatedPriority,
+          suggestedReviewer: validatedReviewer
         )
       )
       if results.count >= 5 { break }

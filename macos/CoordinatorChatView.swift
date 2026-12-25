@@ -250,10 +250,10 @@ struct CoordinatorChatView: View {
             .foregroundStyle(.secondary)
           Text(
             inboxIdeas.isEmpty
-              ? model.L("待整理想法已清空。", "Inbox is clear.")
+              ? model.L("待整理想法已清空，有需要可切到对话让 \(chat.botName) 代劳。", "Inbox is clear.")
               : model.L(
-                "左侧列表共有 \(inboxIdeas.count) 条待整理想法，点击上方「AI 整理」即可批量筛查。",
-                "\(inboxIdeas.count) inbox ideas in the sidebar — click AI Triage above to review."
+                "左侧另有 \(inboxIdeas.count) 条想法备忘，需要细聊或派活时随时切到对话。",
+                "\(inboxIdeas.count) inbox ideas in the sidebar — switch to Chat anytime."
               )
           )
           .font(.caption)
@@ -341,27 +341,21 @@ struct CoordinatorChatView: View {
       HStack(spacing: 8) {
         if r.isNotice {
           Button("转待办") { model.promoteNotice(r, target: "todo") }
-            .buttonStyle(WorkDeckPrimaryButtonStyle())
-            .controlSize(.small)
+            .buttonStyle(SubtleActionButtonStyle(.tinted(adaptivePine)))
           Button("标记已解决") { model.resolveNotice(r) }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(SubtleActionButtonStyle(.neutral))
         } else if r.state == "verify" {
           Button("验收通过") { model.act("accept", r) }
-            .buttonStyle(WorkDeckPrimaryButtonStyle())
-            .controlSize(.small)
+            .buttonStyle(SubtleActionButtonStyle(.tinted(adaptivePine)))
         } else if r.state == "review" {
           Button("批准方案") { model.act("approve", r) }
-            .buttonStyle(WorkDeckPrimaryButtonStyle())
-            .controlSize(.small)
+            .buttonStyle(SubtleActionButtonStyle(.tinted(adaptivePine)))
         } else if r.isUrgentDecision {
           Button("拍板开放") { model.act("ready", r) }
-            .buttonStyle(WorkDeckPrimaryButtonStyle())
-            .controlSize(.small)
+            .buttonStyle(SubtleActionButtonStyle(.tinted(adaptivePine)))
         }
         Button("查看详情") { model.reveal(r) }
-          .buttonStyle(.bordered)
-          .controlSize(.small)
+          .buttonStyle(SubtleActionButtonStyle(.neutral))
         Spacer()
       }
       .disabled(model.isInFlight(r.id))
@@ -753,6 +747,69 @@ private struct ToolGroupEntry: View {
 }
 
 
+private struct SubtleActionButtonStyle: ButtonStyle {
+  enum Variant {
+    case tinted(Color)
+    case neutral
+    case ghost
+  }
+
+  let variant: Variant
+
+  init(_ variant: Variant) {
+    self.variant = variant
+  }
+
+  func makeBody(configuration: Configuration) -> some View {
+    SubtleButtonBody(configuration: configuration, variant: variant)
+  }
+
+  private struct SubtleButtonBody: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let configuration: Configuration
+    let variant: Variant
+
+    var body: some View {
+      let pressed = configuration.isPressed
+      switch variant {
+      case .tinted(let color):
+        configuration.label
+          .font(.caption.weight(.medium))
+          .foregroundStyle(color)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 4.5)
+          .background(
+            Capsule().fill(color.opacity(pressed ? 0.20 : 0.11))
+          )
+          .overlay(
+            Capsule().strokeBorder(color.opacity(0.24), lineWidth: 0.75)
+          )
+          .opacity(isEnabled ? 1 : 0.45)
+      case .neutral:
+        configuration.label
+          .font(.caption.weight(.medium))
+          .foregroundStyle(Color.primary.opacity(0.85))
+          .padding(.horizontal, 10)
+          .padding(.vertical, 4.5)
+          .background(
+            Capsule().fill(Color.primary.opacity(pressed ? 0.11 : 0.055))
+          )
+          .overlay(
+            Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75)
+          )
+          .opacity(isEnabled ? 1 : 0.45)
+      case .ghost:
+        configuration.label
+          .font(.caption)
+          .foregroundStyle(Color.secondary.opacity(pressed ? 0.5 : 0.85))
+          .padding(.horizontal, 6)
+          .padding(.vertical, 4.5)
+          .opacity(isEnabled ? 1 : 0.45)
+      }
+    }
+  }
+}
+
 private struct TriageProposalsSection: View {
   @ObservedObject var triage: TriageEngine
   @ObservedObject var model: WorkspaceModel
@@ -769,7 +826,7 @@ private struct TriageProposalsSection: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        Text(model.L("AI 深度整理", "AI Triage"))
+        Text(model.L("AI 参谋简报", "AI Briefing"))
           .font(.subheadline.weight(.semibold))
         Text(triage.lastProviderLabel)
           .font(.caption2.weight(.medium))
@@ -795,14 +852,13 @@ private struct TriageProposalsSection: View {
           HStack(spacing: 6) {
             ProgressView()
               .controlSize(.small)
-            Text(model.L("整理中…", "Running…"))
+            Text(model.L("分析中…", "Analyzing…"))
               .font(.caption)
               .foregroundStyle(.secondary)
             Button(model.L("取消", "Cancel")) {
               triage.cancel()
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(SubtleActionButtonStyle(.neutral))
           }
         } else {
           Button {
@@ -810,13 +866,12 @@ private struct TriageProposalsSection: View {
           } label: {
             Label(
               triage.proposals.isEmpty
-                ? model.L("AI 整理", "Run AI Triage")
-                : model.L("重新整理", "Refresh"),
+                ? model.L("生成简报", "Generate Briefing")
+                : model.L("刷新简报", "Refresh"),
               systemImage: "sparkles"
             )
           }
-          .buttonStyle(.bordered)
-          .controlSize(.small)
+          .buttonStyle(SubtleActionButtonStyle(.neutral))
         }
       }
 
@@ -850,8 +905,8 @@ private struct TriageProposalsSection: View {
             .font(.callout)
           Text(
             model.L(
-              "按需点击「AI 整理」，后台用 \(triage.lastProviderLabel) 识别重复清理、碎待办聚合派单与阻塞建议（不污染对话记录）。",
-              "Click Run AI Triage to detect duplicates, bundle ideas into tasks, and surface unblock hints without polluting chat."
+              "点击「生成简报」，用 \(triage.lastProviderLabel) 提炼今日重点关注、暴露隐蔽风险，并将常规交付分流给其他 Agent 交叉代审。",
+              "Click Generate Briefing to surface top priorities, hidden risks, and cross-agent review delegations."
             )
           )
           .font(.caption)
@@ -883,12 +938,16 @@ private struct TriageProposalsSection: View {
   private func proposalCard(_ proposal: TriageProposal) -> some View {
     let badgeColor: Color = {
       switch proposal.kind {
+      case .focusPriority: return adaptivePine
+      case .riskAlert: return .red
+      case .delegateReview: return Color.accentColor
       case .archiveOrDrop: return .secondary
       case .promoteToTask: return adaptivePine
       case .unblockHint: return .orange
       }
     }()
     let recordByID = Dictionary(uniqueKeysWithValues: model.records.map { ($0.id, $0) })
+    let firstRecord = proposal.targetIDs.compactMap { recordByID[$0] }.first
     let applying = triage.isApplyingID == proposal.id
 
     return VStack(alignment: .leading, spacing: 8) {
@@ -936,36 +995,89 @@ private struct TriageProposalsSection: View {
       }
 
       HStack(spacing: 8) {
-        Button {
-          if proposal.kind == .unblockHint {
+        switch proposal.kind {
+        case .focusPriority:
+          if let rec = firstRecord {
+            Button(model.L("查看详情", "Inspect")) {
+              model.reveal(rec)
+            }
+            .buttonStyle(SubtleActionButtonStyle(.tinted(adaptivePine)))
+          }
+          Button(model.L("追问进度", "Ask Bot")) {
             let ids = proposal.targetIDs.joined(separator: ", ")
-            onSendToChat("请帮我分析并推进以下受阻任务（\(ids)）：\(proposal.title)。参考建议：\(proposal.reason)")
-          } else {
+            onSendToChat("请简要汇报以下重点任务的当前进展、关键风险与下一步（\(ids)）：\(proposal.title)")
+          }
+          .buttonStyle(SubtleActionButtonStyle(.neutral))
+
+        case .riskAlert:
+          Button(model.L("去对话处理", "Discuss")) {
+            let ids = proposal.targetIDs.joined(separator: ", ")
+            onSendToChat("请帮我分析并处理以下风险预警（\(ids)）：\(proposal.title)。风险说明：\(proposal.reason)")
+          }
+          .buttonStyle(SubtleActionButtonStyle(.tinted(.orange)))
+          if let rec = firstRecord {
+            Button(model.L("查看详情", "Inspect")) {
+              model.reveal(rec)
+            }
+            .buttonStyle(SubtleActionButtonStyle(.neutral))
+          }
+
+        case .delegateReview:
+          let reviewerLabel = proposal.suggestedReviewer.map { "交 \($0) 代审" } ?? "交 Agent 代审"
+          Button {
             Task {
               if let msg = await triage.apply(proposal, using: model) {
                 model.notify(msg)
               }
             }
+          } label: {
+            if applying {
+              ProgressView().controlSize(.small)
+            } else {
+              Text(reviewerLabel)
+            }
           }
-        } label: {
-          if applying {
-            ProgressView().controlSize(.small)
-          } else {
-            Text(proposal.kind.primaryButtonTitle)
+          .buttonStyle(SubtleActionButtonStyle(.tinted(.accentColor)))
+          .disabled(triage.isApplyingID != nil)
+          if let rec = firstRecord {
+            Button(model.L("自己看", "Review Myself")) {
+              model.reveal(rec)
+            }
+            .buttonStyle(SubtleActionButtonStyle(.neutral))
           }
+
+        case .unblockHint:
+          Button(proposal.kind.primaryButtonTitle) {
+            let ids = proposal.targetIDs.joined(separator: ", ")
+            onSendToChat("请帮我分析并推进以下受阻任务（\(ids)）：\(proposal.title)。参考建议：\(proposal.reason)")
+          }
+          .buttonStyle(SubtleActionButtonStyle(.tinted(.orange)))
+
+        case .archiveOrDrop, .promoteToTask:
+          Button {
+            Task {
+              if let msg = await triage.apply(proposal, using: model) {
+                model.notify(msg)
+              }
+            }
+          } label: {
+            if applying {
+              ProgressView().controlSize(.small)
+            } else {
+              Text(proposal.kind.primaryButtonTitle)
+            }
+          }
+          .buttonStyle(SubtleActionButtonStyle(.tinted(badgeColor)))
+          .disabled(triage.isApplyingID != nil)
         }
-        .buttonStyle(WorkDeckPrimaryButtonStyle())
-        .controlSize(.small)
-        .disabled(triage.isApplyingID != nil)
+
+        Spacer()
 
         Button(model.L("忽略", "Dismiss")) {
           triage.dismiss(proposal)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(SubtleActionButtonStyle(.ghost))
         .disabled(applying)
-
-        Spacer()
       }
     }
     .padding(11)
