@@ -59,6 +59,9 @@ func TestComputeStats(t *testing.T) {
 	if st.Totals.Todos != 1 || st.Totals.Tasks != 2 {
 		t.Fatalf("unexpected totals: %+v", st.Totals)
 	}
+	if sum := st.Totals.Ideas + st.Totals.Todos + st.Totals.Tasks + st.Totals.Schedules + st.Totals.Notices + st.Totals.Other; sum != st.Totals.All {
+		t.Fatalf("totals mismatch: sum=%d all=%d (%+v)", sum, st.Totals.All, st.Totals)
+	}
 	if st.Throughput.CreatedTodos != 1 || st.Throughput.CreatedTasks != 2 || st.Throughput.DoneTasks != 1 {
 		t.Fatalf("unexpected throughput: %+v", st.Throughput)
 	}
