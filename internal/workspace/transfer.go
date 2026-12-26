@@ -418,7 +418,9 @@ func gitSyncAutoPullApply(git func(args ...string) (string, error)) (any, error)
 	}, nil
 }
 
-const maxSyncAttachmentBytes int64 = 5 << 20
+// Match workdeck-data's 1 MiB attachment pre-push check so sync auto never
+// commits 1-5 MiB images that permanently wedge subsequent pushes.
+const maxSyncAttachmentBytes int64 = 1 << 20
 
 var syncSkipVideoExts = map[string]bool{
 	".mp4":  true,
