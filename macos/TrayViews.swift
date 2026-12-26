@@ -263,9 +263,6 @@ struct SourceColumn: View {
   private var sidebarList: some View {
     let workers = model.agents.filter { $0.id != "coordinator" }
     let activeWorkers = workers.filter { !$0.active.isEmpty }
-    let primaryLimit = max(activeWorkers.count, 3)
-    let visibleWorkers = showAllAgents ? workers : Array(workers.prefix(primaryLimit))
-    let hiddenCount = max(0, workers.count - primaryLimit)
     let triageBadgeCount = model.pendingAttentionCount + model.triage.proposals.count
     List(
       selection: Binding<String?>(
