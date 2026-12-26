@@ -6,12 +6,12 @@ import (
 
 func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Dispatch(dir, "", Input{Action: "init"}); err != nil {
-		t.Fatalf("init: %v", err)
+	if err := initDir(dir); err != nil {
+		t.Fatalf("initDir: %v", err)
 	}
 
 	// 1. Add proactive idea via ProactiveOnly shorthand + SuggestedBot.
-	rawIdea, err := Dispatch(dir, "", Input{
+	rawIdea, err := Dispatch(dir, dir, Input{
 		Action:        "inbox.add",
 		Actor:         "claude",
 		ProactiveOnly: true,
@@ -36,7 +36,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 	}
 
 	// 2. Add a user-originated idea (default empty or explicit user).
-	if _, err := Dispatch(dir, "", Input{
+	if _, err := Dispatch(dir, dir, Input{
 		Action: "inbox.add",
 		Actor:  "owner",
 		Proposal: Proposal{
@@ -50,7 +50,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 	}
 
 	// 3. Invalid discovery_mode rejected.
-	if _, err := Dispatch(dir, "", Input{
+	if _, err := Dispatch(dir, dir, Input{
 		Action: "inbox.add",
 		Actor:  "owner",
 		Proposal: Proposal{
@@ -63,7 +63,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 	}
 
 	// 4. Filter inbox by ProactiveOnly and by SuggestedBot.
-	proListRaw, err := Dispatch(dir, "", Input{
+	proListRaw, err := Dispatch(dir, dir, Input{
 		Action:        "inbox.list",
 		ProactiveOnly: true,
 	})
@@ -75,7 +75,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 		t.Fatalf("expected 1 proactive idea (%s), got %d", idea.ID, len(proList))
 	}
 
-	botListRaw, err := Dispatch(dir, "", Input{
+	botListRaw, err := Dispatch(dir, dir, Input{
 		Action:   "inbox.list",
 		Proposal: Proposal{SuggestedBot: "grok-bot"},
 	})
@@ -88,7 +88,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 	}
 
 	// 5. Adopt idea -> TASK inherits DiscoveryMode and SuggestedBot.
-	taskRaw, err := Dispatch(dir, "", Input{
+	taskRaw, err := Dispatch(dir, dir, Input{
 		Action:    "inbox.adopt",
 		ID:        idea.ID,
 		Target:    "task",
@@ -107,8 +107,8 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 	}
 
 	// 6. Ready queue filters by ProactiveOnly and SuggestedBot.
-	readyRaw, err := Dispatch(dir, "", Input{
-		Action:        "ready.queue",
+	readyRaw, err := Dispatch(dir, dir, Input{
+		Action:        "ready",
 		ProactiveOnly: true,
 		Proposal:      Proposal{SuggestedBot: "grok-bot"},
 	})
@@ -121,7 +121,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 	}
 
 	// 7. Idea -> TODO inherits DiscoveryMode and todo.update can update suggested_bot + discovery_mode.
-	rawIdea2, err := Dispatch(dir, "", Input{
+	rawIdea2, err := Dispatch(dir, dir, Input{
 		Action: "inbox.add",
 		Actor:  "gemini",
 		Proposal: Proposal{
@@ -135,7 +135,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 		t.Fatalf("inbox.add idea2: %v", err)
 	}
 	idea2 := rawIdea2.(Record)
-	todoRaw, err := Dispatch(dir, "", Input{
+	todoRaw, err := Dispatch(dir, dir, Input{
 		Action: "inbox.todo",
 		ID:     idea2.ID,
 		Actor:  "owner",
@@ -148,7 +148,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 		t.Fatalf("ideaTodo should inherit proactive + codex, got mode=%q bot=%q", todoRec.DiscoveryMode, todoRec.SuggestedBot)
 	}
 
-	updatedTodoRaw, err := Dispatch(dir, "", Input{
+	updatedTodoRaw, err := Dispatch(dir, dir, Input{
 		Action:           "todo.update",
 		ID:               todoRec.ID,
 		Actor:            "owner",
@@ -168,7 +168,7 @@ func TestV17DiscoveryModeAndProactiveRouting(t *testing.T) {
 	}
 
 	// 8. Clear discovery_mode and suggested_bot via inbox.update / update.
-	clearedRaw, err := Dispatch(dir, "", Input{
+	clearedRaw, err := Dispatch(dir, dir, Input{
 		Action:           "update",
 		ID:               taskRec.ID,
 		Actor:            "owner",

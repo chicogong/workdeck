@@ -411,7 +411,7 @@ import UserNotifications
   }
   var knownSuggestedAgents: [String] {
     var set = Set(["claude", "codex", "gemini", "grok-bot"])
-    for a in agents where !a.name.isEmpty && a.name != "coordinator" { set.insert(a.name) }
+    for a in agents where !a.id.isEmpty && a.id != "coordinator" { set.insert(a.id) }
     for r in records {
       if let b = r.suggestedBot?.trimmingCharacters(in: .whitespacesAndNewlines), !b.isEmpty { set.insert(b) }
     }
