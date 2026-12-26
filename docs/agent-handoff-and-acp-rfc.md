@@ -1,5 +1,8 @@
 # RFC: Agent 对话跳转与多宿主统一架构（DeepLink + ACP Registry）
 
+> 状态：已落地 · 现行参考规范（v1.4+，v1.5 升级为「执行台账」+ `/workdeck-shift` 值班分发）
+
+
 ## 1. 背景与问题根因
 
 WorkDeck 中「与 Agent 对话」与「派发编排」曾存在三套割裂逻辑：

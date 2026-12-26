@@ -1,5 +1,8 @@
 # WorkDeck 只读观测大盘设计说明（Read-First Mission Control）
 
+> 状态：已落地 · 现行设计规范（v1.0+，v1.5 新增「今日交付日志」与独立「提交历史」「执行台账」视图）
+
+
 > 状态：Web UI 首版已落地（`ui/workspace.js` + `ui/style.css`），macOS 原生端可按同一数据契约同步演进
 
 ## 设计出发点
