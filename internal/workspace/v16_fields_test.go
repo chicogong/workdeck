@@ -8,6 +8,9 @@ import (
 
 func TestV16TagsCategoryScoreCommentsAndInboxArchive(t *testing.T) {
 	dir := t.TempDir()
+	if err := initDir(dir); err != nil {
+		t.Fatalf("initDir failed: %v", err)
+	}
 
 	// 1. Add idea with tags, category, score
 	addedAny, err := Dispatch(dir, dir, Input{
