@@ -66,6 +66,59 @@ private struct WorkerSidebarRow: View {
   }
 }
 
+struct WorkDeckAutoGrowingTextField: View {
+  let placeholder: String
+  @Binding var text: String
+  var minLines: Int = 1
+  var maxLines: Int = 8
+  var accessibilityLabelText: String? = nil
+  var onSubmit: (() -> Void)? = nil
+  @FocusState private var isFocused: Bool
+
+  init(
+    _ placeholder: String,
+    text: Binding<String>,
+    minLines: Int = 1,
+    maxLines: Int = 8,
+    accessibilityLabel: String? = nil,
+    onSubmit: (() -> Void)? = nil
+  ) {
+    self.placeholder = placeholder
+    self._text = text
+    self.minLines = minLines
+    self.maxLines = maxLines
+    self.accessibilityLabelText = accessibilityLabel
+    self.onSubmit = onSubmit
+  }
+
+  var body: some View {
+    TextField(placeholder, text: $text, axis: .vertical)
+      .textFieldStyle(.plain)
+      .lineLimit(minLines...maxLines)
+      .fixedSize(horizontal: false, vertical: true)
+      .focused($isFocused)
+      .onSubmit { onSubmit?() }
+      .accessibilityLabel(accessibilityLabelText ?? placeholder)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 7)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .fill(Color(nsColor: .textBackgroundColor))
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .strokeBorder(
+            isFocused ? adaptivePine.opacity(0.75) : Color.primary.opacity(0.14),
+            lineWidth: isFocused ? 1.5 : 1
+          )
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+      .onTapGesture { isFocused = true }
+      .animation(.easeOut(duration: 0.12), value: text)
+  }
+}
+
 struct WorkDeckPrimaryButtonStyle: ButtonStyle {
   @Environment(\.isEnabled) private var isEnabled
   @State private var hovering = false
@@ -596,8 +649,11 @@ struct TrayColumn: View {
           } label: {
             Image(systemName: model.captureTodo ? "checklist" : "lightbulb")
           }.menuStyle(.borderlessButton).fixedSize().help("记录类型").accessibilityLabel("记录类型")
-          TextField(model.captureTodo ? "添加个人待办" : "记下想法…", text: $localDraft)
-            .textFieldStyle(.plain).focused($capturing).onSubmit { submitCapture() }
+          TextField(model.captureTodo ? "添加个人待办" : "记下想法…", text: $localDraft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...4)
+            .fixedSize(horizontal: false, vertical: true)
+            .focused($capturing).onSubmit { submitCapture() }
             .accessibilityLabel("快速记录")
           Button {
             submitCapture()

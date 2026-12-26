@@ -153,7 +153,8 @@ func isRecordAction(action string) bool {
 		"todo.move", "todo.claim", "todo.release", "todo.append", "todo.update", "todo.set",
 		"schedule.set", "schedule.pause", "schedule.resume", "schedule.archive", "schedule.update", "schedule.run",
 		"notice.snooze", "notice.resolve", "notice.dismiss", "notice.promote",
-		"inbox.todo", "inbox.adopt", "inbox.decline", "inbox.update", "inbox.append", "inbox.prompt", "inbox.preview", "inbox.apply",
+		"inbox.todo", "inbox.adopt", "inbox.decline", "inbox.archive", "inbox.update", "inbox.append", "inbox.prompt", "inbox.preview", "inbox.apply",
+		"comment",
 		"update", "ready", "claim", "reclaim", "supersede", "cancel", "progress", "release", "block", "plan", "approve", "check", "report", "accept", "reopen", "delegate":
 		return true
 	}

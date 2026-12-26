@@ -495,11 +495,14 @@ struct CoordinatorChatView: View {
         quickPromptChip("哪些 P1 还卡着？", prompt: "请列出目前所有 P0/P1 未完成的任务和待办，并标出卡点。")
         quickPromptChip("聚类整理想法", prompt: "请扫描待整理想法（inbox），按产品聚类给出合并或归档建议。")
       }
-      TextField("向 \(chat.botName) 追问工作区状态…", text: $localDraft, axis: .vertical)
-        .lineLimit(1...5)
-        .textFieldStyle(.roundedBorder)
-        .accessibilityLabel("给 \(chat.botName) 发消息")
-        .onSubmit { send() }
+      WorkDeckAutoGrowingTextField(
+        "向 \(chat.botName) 追问工作区状态…",
+        text: $localDraft,
+        minLines: 1,
+        maxLines: 8,
+        accessibilityLabel: "给 \(chat.botName) 发消息",
+        onSubmit: send
+      )
       HStack {
         if chat.busy {
           ProgressView().controlSize(.small)
@@ -509,6 +512,9 @@ struct CoordinatorChatView: View {
         if chat.busy {
           Button("停止回复") { Task { await chat.interrupt() } }.disabled(chat.turnID == nil)
         } else {
+          Text("⏎ 发送 · ⌥⏎ 换行")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
           Button("发送", action: send)
             .buttonStyle(WorkDeckPrimaryButtonStyle())
             .disabled(localDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

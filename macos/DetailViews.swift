@@ -374,9 +374,12 @@ struct RecordDetail: View {
               }.disabled(model.isInFlight(r.id))
               if showDeclineBox {
                 VStack(alignment: .leading, spacing: 6) {
-                  TextField("填写不采纳原因（必填，原文将保留）", text: $declineReason, axis: .vertical)
-                    .lineLimit(2...4)
-                    .textFieldStyle(.roundedBorder)
+                  WorkDeckAutoGrowingTextField(
+                    "填写不采纳原因（必填，原文将保留）",
+                    text: $declineReason,
+                    minLines: 2,
+                    maxLines: 6
+                  )
                   HStack {
                     Button("确认不采纳") {
                       let note = declineReason.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -994,9 +997,12 @@ struct AgentDetail: View {
       // 6. Optional legacy external-host launch (collapsed by default)
       DisclosureGroup(model.L("高级：外部宿主窗口跳转（可选）", "Advanced: External Host Launch (Optional)"), isExpanded: $showLegacyLaunch) {
         VStack(alignment: .leading, spacing: 8) {
-          TextField("讨论什么？", text: $note, axis: .vertical)
-            .lineLimit(2...4)
-            .textFieldStyle(.roundedBorder)
+          WorkDeckAutoGrowingTextField(
+            "讨论什么？",
+            text: $note,
+            minLines: 2,
+            maxLines: 6
+          )
           HStack {
             Picker("宿主", selection: $host) {
               if linked { Text("已关联对话").tag("linked") }
@@ -1472,7 +1478,7 @@ struct MemoryDetail: View {
           }
           TextField("本地路径（如 $WORKSPACE_ROOT/AGENTS.md 或 ~/...）", text: $newPath).textFieldStyle(.roundedBorder)
           TextField("或外部链接（https://...）", text: $newURL).textFieldStyle(.roundedBorder)
-          TextField("摘要说明（或 inline 内容）", text: $newSummary, axis: .vertical).lineLimit(2...4).textFieldStyle(.roundedBorder)
+          WorkDeckAutoGrowingTextField("摘要说明（或 inline 内容）", text: $newSummary, minLines: 2, maxLines: 6)
           HStack {
             Button("保存链接") {
               Task {

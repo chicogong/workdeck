@@ -622,6 +622,9 @@ func (s *Store) run(in Input) (any, error) {
 	if in.Action == "show" {
 		return r, nil
 	}
+	if in.Action == "comment" {
+		return s.addComment(in, r)
+	}
 	if folder(r.ID) == "todos" {
 		return s.runTodoAction(in, r)
 	}
@@ -651,9 +654,6 @@ func (s *Store) run(in Input) (any, error) {
 	}
 	if folder(r.ID) == "catalog" {
 		return nil, errors.New("此操作需要任务编号")
-	}
-	if in.Action == "comment" {
-		return s.addComment(in, r)
 	}
 	if folder(r.ID) == "inbox" {
 		return s.runInboxAction(in, r)
