@@ -875,7 +875,7 @@ private final class LockedDataBuffer: @unchecked Sendable {
   /// `claude -p --output-format json` wrapper, or plain text fallback.
   nonisolated static func stripANSICodes(_ text: String) -> String {
     text.replacingOccurrences(
-      of: "\\u{001B}\\[[0-9;?]*[ -/]*[@-~]",
+      of: "\u{001B}\\[[0-9;?]*[ -/]*[@-~]",
       with: "",
       options: .regularExpression
     )
