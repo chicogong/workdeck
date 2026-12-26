@@ -391,3 +391,44 @@ func TestGitSyncAutoPullCleanDirtyDivergedAndNoUpstream(t *testing.T) {
 		t.Fatalf("expected skipped_no_upstream, got %+v", resNoUp)
 	}
 }
+
+func TestGitSyncCommitSkipsGitignoredAttachments(t *testing.T) {
+	_, localA, _ := setupGitSyncPair(t)
+
+	if err := os.WriteFile(filepath.Join(localA, ".gitignore"), []byte("aimake-preview/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ignoredDir := filepath.Join(localA, "attachments", "aimake-preview")
+	if err := os.MkdirAll(ignoredDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ignoredDir, "index.html"), []byte("<html>preview</html>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(localA, "attachments", "valid.png"), []byte("png"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Dispatch(localA, localA, Input{
+		Action:   "todo.add",
+		Actor:    "gemini",
+		Proposal: Proposal{Title: "Gitignore-safe sync todo", Body: "must skip ignored attachment dirs"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	resAny, err := gitSync(localA, "commit")
+	if err != nil {
+		t.Fatalf("sync commit failed with gitignored attachment subdir: %v", err)
+	}
+	res := resAny.(map[string]any)
+	if !res["committed"].(bool) {
+		t.Fatalf("expected committed=true, got %+v", res)
+	}
+	tracked := runGitTest(t, localA, "ls-files")
+	if !strings.Contains(tracked, "attachments/valid.png") {
+		t.Fatalf("expected attachments/valid.png to be tracked: %s", tracked)
+	}
+	if strings.Contains(tracked, "aimake-preview") {
+		t.Fatalf("gitignored attachments/aimake-preview must not be tracked: %s", tracked)
+	}
+}

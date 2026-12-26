@@ -1,4 +1,4 @@
-.PHONY: help check test test-go test-js test-flow test-ui build install dev watch clean
+.PHONY: help check test test-go test-js test-flow test-ui build install install-safe dev watch clean
 
 APP_DEST := /Applications/WorkDeck.app
 NPM_ROOT := $(shell npm root -g 2>/dev/null)
@@ -15,6 +15,7 @@ help:
 	@echo "  make test-ui   运行本地 Playwright + Chrome UI 冒烟测试"
 	@echo "  make build     构建 Release 版 Go CLI 与 macOS WorkDeck.app"
 	@echo "  make install   构建 Release 版并安装到 /Applications/WorkDeck.app，同时同步全局 CLI"
+	@echo "  make install-safe 构建并通过后台分离进程安全替换应用（防止应用内 Bot 自杀）"
 	@echo "  make clean     清理本地 build/ 产物与缓存"
 
 check: test-go test-js test-flow
@@ -56,6 +57,14 @@ install: build
 		echo "Synced global CLI -> $(NPM_BIN)"; \
 	fi
 	open "$(APP_DEST)"
+
+install-safe: build
+	@if [ -d "$$(dirname "$(NPM_BIN)")" ]; then \
+		cp build/workdeck "$(NPM_BIN)"; \
+		echo "Synced global CLI -> $(NPM_BIN)"; \
+	fi
+	@nohup sh -c 'sleep 2; killall WorkDeck 2>/dev/null || true; sleep 1; rm -rf "$(APP_DEST)" && cp -R "$(CURDIR)/build/WorkDeck.app" "$(APP_DEST)" && open "$(APP_DEST)"' >/tmp/workdeck-swap.log 2>&1 </dev/null &
+	@echo "Detached swap scheduled (2s delay) -> /tmp/workdeck-swap.log"
 
 clean:
 	rm -rf build .ruff_cache coverage.out

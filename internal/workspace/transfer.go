@@ -460,6 +460,26 @@ func collectSyncableAttachments(dir string, git func(args ...string) (string, er
 		include = append(include, rel)
 		return nil
 	})
+	if len(include) > 0 {
+		cmd := exec.Command("git", "-C", dir, "check-ignore", "--stdin", "-z")
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		cmd.Stdin = strings.NewReader(strings.Join(include, "\x00") + "\x00")
+		if out, err := cmd.Output(); err == nil && len(out) > 0 {
+			ignored := map[string]bool{}
+			for _, p := range strings.Split(string(out), "\x00") {
+				if p = filepath.ToSlash(p); p != "" {
+					ignored[p] = true
+				}
+			}
+			filtered := include[:0]
+			for _, p := range include {
+				if !ignored[p] {
+					filtered = append(filtered, p)
+				}
+			}
+			include = filtered
+		}
+	}
 	if deletedRaw, err := git("ls-files", "--deleted", "-z", "--", "attachments"); err == nil && deletedRaw != "" {
 		for _, p := range strings.Split(deletedRaw, "\x00") {
 			p = filepath.ToSlash(p)
