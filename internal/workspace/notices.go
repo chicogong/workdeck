@@ -411,20 +411,22 @@ func (s *Store) noticeReport(in Input) (any, error) {
 
 	// Open a brand-new notice.
 	r := Record{
-		ID:               id("NOTICE"),
-		Title:            title,
-		Body:             body,
-		State:            "open",
-		Product:          strings.TrimSpace(in.Product),
-		URL:              sourceURL,
-		Reporter:         actor,
-		NoticeKey:        noticeKey,
-		Severity:         sev,
-		SourceKind:       sourceKind,
-		Occurrences:      ps.ConsecutiveFailures,
-		FailureThreshold: threshold,
-		FirstSeenAt:      ts,
-		LastSeenAt:       ts,
+		ID:       id("NOTICE"),
+		Title:    title,
+		Body:     body,
+		State:    "open",
+		Product:  strings.TrimSpace(in.Product),
+		URL:      sourceURL,
+		Reporter: actor,
+		NoticeFields: NoticeFields{
+			NoticeKey:        noticeKey,
+			Severity:         sev,
+			SourceKind:       sourceKind,
+			Occurrences:      ps.ConsecutiveFailures,
+			FailureThreshold: threshold,
+			FirstSeenAt:      ts,
+			LastSeenAt:       ts,
+		},
 	}
 	r.log(actor, "notice.open", fmt.Sprintf("key=%s severity=%s", noticeKey, sev))
 	deliveries := dispatchNotifiers(NotifyEvent{

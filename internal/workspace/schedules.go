@@ -703,15 +703,17 @@ func (s *Store) scheduleAdd(in Input) (any, error) {
 		NeedsPlan:        in.Review,
 		NeedsVerify:      resolveNeedsVerify(in.Review, in.Verifier, in.Verify, in.VerifySet),
 		Checks:           checks,
-		ScheduleMode:     mode,
-		ScheduleSpec:     spec,
-		Timezone:         tzName,
-		MissPolicy:       missPolicy,
-		ScheduleTarget:   target,
-		DispatchMode:     dispatchMode,
-		HostTag:          hostTag,
-		AutoReady:        in.AutoReady,
-		NextRunAt:        nextRunAt,
+		ScheduleFields: ScheduleFields{
+			ScheduleMode:   mode,
+			ScheduleSpec:   spec,
+			Timezone:       tzName,
+			MissPolicy:     missPolicy,
+			ScheduleTarget: target,
+			DispatchMode:   dispatchMode,
+			HostTag:        hostTag,
+			AutoReady:      in.AutoReady,
+			NextRunAt:      nextRunAt,
+		},
 	}
 	r.log(actor, "schedule.add", mode+" · "+spec)
 	return r, s.save(r)
@@ -978,8 +980,10 @@ func (s *Store) materializeInstance(sched Record, periodKey, actor string) Recor
 		SuggestedModel:   sched.SuggestedModel,
 		SuggestedBot:     sched.SuggestedBot,
 		SuggestReason:    sched.SuggestReason,
-		ScheduleID:       sched.ID,
-		PeriodKey:        periodKey,
+		ScheduleFields: ScheduleFields{
+			ScheduleID: sched.ID,
+			PeriodKey:  periodKey,
+		},
 	}
 	r.log(actor, "capture", "schedule:"+sched.ID)
 	return r
