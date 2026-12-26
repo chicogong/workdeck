@@ -627,15 +627,24 @@ function recordDetail(id) {
           : "workdeck show " + id,
       );
   }
+  const historyTone = (action) => {
+    if (["accept", "complete", "done"].includes(action)) return "ok";
+    if (["report", "verify", "review"].includes(action)) return "warn";
+    if (["reopen", "block", "cancel"].includes(action)) return "danger";
+    return "info";
+  };
   const historyItems = (r.history || [])
     .slice()
     .reverse()
-    .map(
-      (h) =>
-        `<li>${esc(stamp(h.at))} · ${esc(h.actor)} · ${esc(eventNames[h.action] || h.action)} ${esc(h.note)}</li>`,
-    )
+    .map((h) => {
+      const actor = h.actor || "system";
+      const initial = Array.from(actor.trim())[0]?.toUpperCase() || "A";
+      const tone = historyTone(h.action);
+      const label = eventNames[h.action] || h.action;
+      return `<li class="ht-item tone-${tone}"><span class="ht-dot" aria-hidden="true">${esc(initial)}</span><div class="ht-body"><div class="ht-head"><span class="ht-actor">${esc(actor)}</span><span class="ht-action tone-${tone}">${esc(label)}</span><span class="ht-time">${esc(stamp(h.at))}</span></div>${h.note ? `<p class="ht-note">${esc(h.note)}</p>` : ""}</div></li>`;
+    })
     .join("");
-  body += `<details class="section"><summary>操作记录 · ${r.history?.length || 0}</summary>${historyItems ? `<ul class="history">${historyItems}</ul>` : '<div class="empty">暂无流转记录</div>'}</details>`;
+  body += `<details class="section" open><summary>流转时间线 · ${r.history?.length || 0}</summary>${historyItems ? `<ul class="history-timeline">${historyItems}</ul>` : '<div class="empty">暂无流转记录</div>'}</details>`;
   openDetail(body);
 }
 function showEditor(title, html, fn = null, submit = "保存") {
@@ -865,14 +874,20 @@ function searchResults() {
         r.evidence,
         r.steps,
       ].some((v) => v?.toLowerCase().includes(q)),
-    )
-    .slice(0, 12);
+    );
+  const totalMatches = result.length;
+  const shownResult = result.slice(0, 40);
   const repo = q
-    ? catalog.repos.filter((r) => r.path.toLowerCase().includes(q)).slice(0, 6)
+    ? catalog.repos.filter((r) => r.path.toLowerCase().includes(q)).slice(0, 8)
     : [];
+  const totalCount = totalMatches + repo.length;
+  const metaText =
+    totalMatches > shownResult.length
+      ? `找到 ${totalCount} 项匹配（显示前 ${shownResult.length} 条记录）`
+      : `找到 ${totalCount} 项匹配`;
   $("#search-results").innerHTML =
-    (q ? `<p class="search-meta">找到 ${result.length + repo.length} 项匹配</p>` : "") +
-    rows(result, repo.length ? "没有匹配的工作记录。" : "没有匹配的记录。") +
+    (q ? `<p class="search-meta">${metaText}</p>` : "") +
+    rows(shownResult, repo.length ? "没有匹配的工作记录。" : "没有匹配的记录。") +
     (repo.length ? `<div class="actions">${repo.map((r) => btn(r.path, "repo", r.path, "chip")).join("")}</div>` : "");
   highlightSearchItem();
 }

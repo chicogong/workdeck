@@ -860,6 +860,102 @@ struct TrayColumn: View {
           }
           .padding(.bottom, 6)
         }
+        if let prodLabel = model.productFilterDisplayName {
+          HStack(spacing: 6) {
+            Image(systemName: "line.3.horizontal.decrease.circle.fill")
+              .font(.caption2)
+              .foregroundStyle(adaptivePine)
+            Text(model.L("产品筛选：\(prodLabel)", "Product: \(prodLabel)"))
+              .font(.caption2.weight(.medium))
+              .foregroundStyle(adaptivePine)
+              .lineLimit(1)
+            Spacer(minLength: 4)
+            Button {
+              model.productFilter = nil
+              model.chooseFirst()
+            } label: {
+              HStack(spacing: 2) {
+                Text(model.L("清除", "Clear"))
+                Image(systemName: "xmark")
+              }
+              .font(.caption2.weight(.medium))
+              .foregroundStyle(Color.secondary)
+            }
+            .buttonStyle(.plain)
+          }
+          .padding(.horizontal, 10)
+          .padding(.vertical, 4)
+          .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+              .fill(adaptivePine.opacity(0.08))
+          )
+          .padding(.horizontal, 12)
+          .padding(.bottom, 6)
+        }
+        if model.workflowStage == .done && model.search.isEmpty {
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+              ForEach([(nil as String?, model.L("全部", "All")), ("task", model.L("任务", "Tasks")), ("todo", model.L("待办", "TODOs"))], id: \.1) { val, label in
+                let active = model.doneTypeFilter == val
+                Button {
+                  model.doneTypeFilter = val
+                  model.chooseFirst()
+                } label: {
+                  Text(label)
+                    .font(.caption2.weight(active ? .semibold : .regular))
+                    .lineLimit(1)
+                    .foregroundStyle(active ? Color.white : Color.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(active ? adaptivePine : Color.secondary.opacity(0.1)))
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                .buttonStyle(.plain)
+              }
+
+              Menu {
+                Button(model.L("全部执行者", "All Contributors")) {
+                  model.doneActorFilter = nil
+                  model.chooseFirst()
+                }
+                if !model.doneActors.isEmpty {
+                  Divider()
+                  ForEach(model.doneActors, id: \.self) { actor in
+                    Button(actor) {
+                      model.doneActorFilter = actor
+                      model.chooseFirst()
+                    }
+                  }
+                }
+              } label: {
+                Text(model.doneActorFilter.map { model.L("执行者: ", "By: ") + $0 } ?? model.L("执行者", "Contributor"))
+                  .font(.caption2.weight(model.doneActorFilter != nil ? .semibold : .regular))
+                  .lineLimit(1)
+                  .fixedSize(horizontal: true, vertical: false)
+              }
+              .menuStyle(.borderlessButton)
+              .padding(.horizontal, 7)
+              .padding(.vertical, 3)
+              .background(Capsule().fill(model.doneActorFilter != nil ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.1)))
+              .fixedSize(horizontal: true, vertical: false)
+
+              if model.hasActiveDoneFilters {
+                Button(model.L("重置", "Reset")) {
+                  model.resetDoneFilters()
+                  model.chooseFirst()
+                }
+                .font(.caption2.weight(.medium))
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+              }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 2)
+          }
+          .padding(.bottom, 6)
+        }
       }
       Divider()
       if model.area == .history {

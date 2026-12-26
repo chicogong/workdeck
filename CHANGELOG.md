@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-26
+
+### Added
+- **Exact Product Filtering (`WorkspaceModel` / `TrayViews`)**: Clicking a product from the Products catalog or Board now applies an exact `productFilter` (with a dismissible filter banner in the Desk list) instead of injecting the product name into free-text search, eliminating false-positive body-text matches.
+- **Done Stage Multi-Filters (macOS & Web)**: Added `全部 / 任务 / 待办` type pills and a `执行者` contributor filter to the `已完成` stage across both macOS (`TrayViews`) and Web (`ui/workspace.js`).
+- **Board Inline Accept & 1-Line Send Back (`BoardView`)**: Added compact inline `验收` and `退回` controls with an inline single-line rejection reason input directly on `verify` rows in `待我最后一步验收 / 拍板`.
+- **Web Visual Record History Timeline & Expanded Search (`ui/app.js`, `ui/style.css`)**: Upgraded the Web detail panel's `操作记录` into a visual `流转时间线` with colored actor badges, semantic action pills, and timestamps; expanded global search display cap from 12 to 40 matches with total count feedback.
+- **Unit Tests**: Added `Tests/WorkDeckTests/FilterTests.swift` covering exact product filtering and Done stage type/actor filters.
+
 ## [1.8.0] - 2026-12-26
 
 ### Added

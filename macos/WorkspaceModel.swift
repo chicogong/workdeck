@@ -21,6 +21,9 @@ import UserNotifications
     let inboxAgentFilter: String?
     let inboxProductFilter: String?
     let inboxPriorityFilter: String?
+    let productFilter: String?
+    let doneTypeFilter: String?
+    let doneActorFilter: String?
   }
   private(set) var recordsVersion = 0
   private var catalogVersion = 0
@@ -58,6 +61,9 @@ import UserNotifications
   @Published var inboxAgentFilter: String? = nil
   @Published var inboxProductFilter: String? = nil
   @Published var inboxPriorityFilter: String? = nil
+  @Published var productFilter: String? = nil
+  @Published var doneTypeFilter: String? = nil
+  @Published var doneActorFilter: String? = nil
   @Published var message = ""
   @Published var busy = false
   @Published private(set) var inFlightIDs: Set<String> = []
@@ -441,6 +447,68 @@ import UserNotifications
       return true
     }
   }
+  static func matchesProduct(_ r: WorkRecord, filter: String?) -> Bool {
+    guard let pf = filter, !pf.isEmpty else { return true }
+    let prod = r.parsedMeta.product?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if pf == "__unassigned__" {
+      return prod.isEmpty
+    }
+    return prod.caseInsensitiveCompare(pf) == .orderedSame
+  }
+  static func filterDoneRecords(
+    _ records: [WorkRecord],
+    productFilter: String?,
+    typeFilter: String?,
+    actorFilter: String?
+  ) -> [WorkRecord] {
+    records.filter { r in
+      guard WorkflowStage.done.matches(r) && matchesProduct(r, filter: productFilter) else { return false }
+      if let tf = typeFilter, !tf.isEmpty {
+        if tf == "task" && !r.isTask { return false }
+        if tf == "todo" && !r.isTodo { return false }
+      }
+      if let af = actorFilter, !af.isEmpty {
+        let actor = completedActor(for: r) ?? r.owner ?? r.assignee ?? r.reportBy ?? ""
+        if actor.caseInsensitiveCompare(af) != .orderedSame { return false }
+      }
+      return true
+    }
+  }
+  func matchesProductFilter(_ r: WorkRecord) -> Bool {
+    Self.matchesProduct(r, filter: productFilter)
+  }
+  var productFilterDisplayName: String? {
+    guard let pf = productFilter, !pf.isEmpty else { return nil }
+    return pf == "__unassigned__" ? L("未归类", "Unassigned") : pf
+  }
+  var doneRecords: [WorkRecord] {
+    records.filter { WorkflowStage.done.matches($0) && matchesProductFilter($0) }
+  }
+  var doneActors: [String] {
+    var set = Set<String>()
+    for r in doneRecords {
+      if let actor = completedActor(for: r) ?? r.owner ?? r.assignee ?? r.reportBy {
+        let trimmed = actor.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { set.insert(trimmed) }
+      }
+    }
+    return Array(set).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+  }
+  var hasActiveDoneFilters: Bool {
+    doneTypeFilter != nil || doneActorFilter != nil
+  }
+  func resetDoneFilters() {
+    doneTypeFilter = nil
+    doneActorFilter = nil
+  }
+  var filteredDoneRecords: [WorkRecord] {
+    Self.filterDoneRecords(
+      records,
+      productFilter: productFilter,
+      typeFilter: doneTypeFilter,
+      actorFilter: doneActorFilter
+    )
+  }
   func matches(_ text: String) -> Bool {
     search.isEmpty || text.localizedCaseInsensitiveContains(search)
   }
@@ -502,7 +570,8 @@ import UserNotifications
       agentName: agentName, search: search,
       includeRepos: includeRepos, workflowStage: workflowStage,
       inboxProactiveOnly: inboxProactiveOnly, inboxAgentFilter: inboxAgentFilter,
-      inboxProductFilter: inboxProductFilter, inboxPriorityFilter: inboxPriorityFilter)
+      inboxProductFilter: inboxProductFilter, inboxPriorityFilter: inboxPriorityFilter,
+      productFilter: productFilter, doneTypeFilter: doneTypeFilter, doneActorFilter: doneActorFilter)
     if rowsCacheKey == key { return cachedRows }
     let computed = computeRows()
     rowsCacheKey = key
@@ -594,34 +663,34 @@ import UserNotifications
     case .tray:
       if !search.isEmpty {
         let attention = records.filter {
-          $0.isUrgentDecision || ["review", "verify"].contains($0.state)
+          matchesProductFilter($0) && ($0.isUrgentDecision || ["review", "verify"].contains($0.state))
         }.sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }
         group("review", "待确认", attention.map(workRow))
-        group("todos", "待办", openTodos.map(workRow))
+        group("todos", "待办", openTodos.filter { matchesProductFilter($0) }.map(workRow))
         group(
           "tasks", "进行中",
-          records.filter { $0.isTask && ["ready", "doing", "backlog"].contains($0.state) }
+          records.filter { matchesProductFilter($0) && $0.isTask && ["ready", "doing", "backlog"].contains($0.state) }
             .sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }.map(workRow))
-        group("ideas", "收集", records.filter { $0.state == "inbox" }.map(workRow))
+        group("ideas", "收集", records.filter { matchesProductFilter($0) && $0.state == "inbox" }.map(workRow))
         group(
           "complete", "已完成",
-          records.filter { ["completed", "done", "canceled", "organized"].contains($0.state) }
+          records.filter { matchesProductFilter($0) && ["completed", "done", "canceled", "organized"].contains($0.state) }
             .sorted { $0.updated > $1.updated }.map(workRow))
       } else {
         switch workflowStage {
         case .todo:
-          group("todos", "待办", openTodos.map(workRow), always: true)
+          group("todos", "待办", openTodos.filter { matchesProductFilter($0) }.map(workRow), always: true)
         case .inbox:
-          let items = filteredInboxRecords.sorted { $0.updated > $1.updated }
+          let items = filteredInboxRecords.filter { matchesProductFilter($0) }.sorted { $0.updated > $1.updated }
           group("ideas", "收集", items.map(workRow), always: true)
         case .confirm:
-          let items = records.filter { workflowStage.matches($0) }.sorted { a, b in
+          let items = records.filter { matchesProductFilter($0) && workflowStage.matches($0) }.sorted { a, b in
             if a.isUrgentDecision != b.isUrgentDecision { return a.isUrgentDecision }
             return (a.priority ?? "P2") < (b.priority ?? "P2")
           }
           group("review", "待确认", items.map(workRow), always: true)
         case .active:
-          let items = records.filter { workflowStage.matches($0) }
+          let items = records.filter { matchesProductFilter($0) && workflowStage.matches($0) }
           let doing = items.filter { effectiveState($0) == "doing" }
             .sorted { (priorityRank($0.priority), $1.updated) < (priorityRank($1.priority), $0.updated) }
           let ready = items.filter { effectiveState($0) == "ready" }
@@ -636,8 +705,7 @@ import UserNotifications
             group("tasks-backlog", "待安排", backlog.map(workRow))
           }
         case .done:
-          let items = records.filter { workflowStage.matches($0) }
-            .sorted { $0.updated > $1.updated }
+          let items = filteredDoneRecords.sorted { $0.updated > $1.updated }
           group("complete", "已完成", items.map(workRow), always: true)
         }
       }
@@ -742,7 +810,8 @@ import UserNotifications
     area = .tray
     route = nil
     selected = nil
-    search = name == "未归类" ? "" : name
+    search = ""
+    productFilter = name == "未归类" ? "__unassigned__" : name
     chooseFirst()
   }
   func chooseFirst() {

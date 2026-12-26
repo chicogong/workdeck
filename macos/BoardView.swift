@@ -64,6 +64,8 @@ private struct ProductProgressStat: Identifiable {
 
 struct BoardOverview: View {
   @ObservedObject var model: WorkspaceModel
+  @State private var sendBackRecordID: String? = nil
+  @State private var sendBackNote = ""
 
   private var allWork: [WorkRecord] {
     model.records.filter { $0.isTodo || $0.isTask || $0.isIdea }
@@ -261,30 +263,40 @@ struct BoardOverview: View {
         VStack(spacing: 6) {
           ForEach(items) { r in
             let badgeColor: Color = r.isUrgentDecision ? .red : .orange
-            Button {
-              model.reveal(r)
-            } label: {
+            let isVerify = model.effectiveState(r) == "verify"
+            let isSendingBack = sendBackRecordID == r.id
+            VStack(alignment: .leading, spacing: 6) {
               HStack(spacing: 8) {
-                Text(r.stateName)
-                  .font(.caption2.weight(.semibold))
-                  .padding(.horizontal, 6)
-                  .padding(.vertical, 2)
-                  .background(Capsule().fill(badgeColor.opacity(0.14)))
-                  .foregroundStyle(badgeColor)
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(r.parsedMeta.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.primary)
-                    .lineLimit(1)
-                  Text(
-                    [r.parsedMeta.product, r.owner ?? r.assignee, workRelativeTime(r.updated)]
-                      .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                  )
-                  .font(.caption)
-                  .foregroundStyle(Color.secondary)
-                  .lineLimit(1)
+                Button {
+                  model.reveal(r)
+                } label: {
+                  HStack(spacing: 8) {
+                    Text(r.stateName)
+                      .font(.caption2.weight(.semibold))
+                      .padding(.horizontal, 6)
+                      .padding(.vertical, 2)
+                      .background(Capsule().fill(badgeColor.opacity(0.14)))
+                      .foregroundStyle(badgeColor)
+                      .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 2) {
+                      Text(r.parsedMeta.title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                      Text(
+                        [r.parsedMeta.product, r.owner ?? r.assignee, workRelativeTime(r.updated)]
+                          .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                      )
+                      .font(.caption)
+                      .foregroundStyle(Color.secondary)
+                      .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                  }
+                  .contentShape(Rectangle())
                 }
-                Spacer()
+                .buttonStyle(.plain)
+
                 if let p = r.parsedMeta.priority {
                   Text(p)
                     .font(.caption2.weight(.semibold))
@@ -292,20 +304,80 @@ struct BoardOverview: View {
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.orange.opacity(0.16)))
                     .foregroundStyle(Color.orange)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                Image(systemName: "chevron.right")
-                  .font(.caption2)
-                  .foregroundStyle(Color.secondary)
+
+                if isVerify {
+                  Button(model.L("验收", "Accept")) {
+                    model.act("accept", r)
+                  }
+                  .buttonStyle(.borderedProminent)
+                  .tint(adaptivePine)
+                  .controlSize(.mini)
+                  .disabled(model.isInFlight(r.id))
+
+                  Button(model.L("退回", "Send back")) {
+                    if isSendingBack {
+                      sendBackRecordID = nil
+                      sendBackNote = ""
+                    } else {
+                      sendBackRecordID = r.id
+                      sendBackNote = ""
+                    }
+                  }
+                  .buttonStyle(.bordered)
+                  .controlSize(.mini)
+                  .disabled(model.isInFlight(r.id))
+                }
+
+                Button {
+                  model.reveal(r)
+                } label: {
+                  Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+                }
+                .buttonStyle(.plain)
               }
-              .padding(.horizontal, 10)
-              .padding(.vertical, 8)
-              .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                  .fill(Color(nsColor: .controlBackgroundColor))
-              )
-              .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+              if isSendingBack {
+                HStack(spacing: 6) {
+                  TextField(model.L("输入退回原因（回车提交）…", "Reason to send back…"), text: $sendBackNote)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                    .onSubmit {
+                      let reason = sendBackNote.trimmingCharacters(in: .whitespacesAndNewlines)
+                      guard !reason.isEmpty else { return }
+                      model.act("reopen", r, ["note": reason])
+                      sendBackRecordID = nil
+                      sendBackNote = ""
+                    }
+                  Button(model.L("确认退回", "Send")) {
+                    let reason = sendBackNote.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !reason.isEmpty else { return }
+                    model.act("reopen", r, ["note": reason])
+                    sendBackRecordID = nil
+                    sendBackNote = ""
+                  }
+                  .buttonStyle(.bordered)
+                  .controlSize(.small)
+                  .disabled(sendBackNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isInFlight(r.id))
+                  Button(model.L("取消", "Cancel")) {
+                    sendBackRecordID = nil
+                    sendBackNote = ""
+                  }
+                  .buttonStyle(.plain)
+                  .font(.caption)
+                  .foregroundStyle(Color.secondary)
+                }
+              }
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+              RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+            )
           }
         }
       }

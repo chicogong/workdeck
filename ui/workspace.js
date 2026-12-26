@@ -20,6 +20,8 @@ let selectedAgent = "",
   suggestionStateFilter = "all",
   inboxProactiveOnly = false,
   inboxAgentFilter = "all",
+  doneTypeFilter = "all",
+  doneActorFilter = "all",
   scheduleStateFilter = "active",
   scheduleModeFilter = "all",
   scheduleRunFilter = "all",
@@ -784,6 +786,39 @@ function dashboard() {
       filtered = filtered.filter((r) => (r.suggested_bot || "").toLowerCase() === inboxAgentFilter.toLowerCase());
     }
   }
+  let doneSubbar = "";
+  if (activeStage.id === "done") {
+    const typeTabs = [
+      ["all", "全部"],
+      ["task", "任务"],
+      ["todo", "待办"],
+    ]
+      .map(
+        ([v, label]) =>
+          `<button type="button" class="subfilter-chip ${doneTypeFilter === v ? "active" : ""}" data-act="donefilter" data-arg="${v}">${label}</button>`,
+      )
+      .join("");
+    const actorOf = (r) => (completedActor(r) || r.owner || r.assignee || r.reportBy || "").trim();
+    const actorList = [...new Set(filtered.map(actorOf).filter(Boolean))].sort();
+    const actorTabs = actorList.length
+      ? `<span class="subfilter-sep">|</span>` +
+        [["all", "全部执行者"], ...actorList.map((a) => [a, a])]
+          .map(
+            ([v, label]) =>
+              `<button type="button" class="subfilter-chip ${doneActorFilter === v ? "active" : ""}" data-act="doneactor" data-arg="${esc(v)}">${esc(label)}</button>`,
+          )
+          .join("")
+      : "";
+    doneSubbar = `<div class="subfilter-bar">${typeTabs}${actorTabs}</div>`;
+    if (doneTypeFilter === "task") {
+      filtered = filtered.filter((r) => r.id.startsWith("TASK-"));
+    } else if (doneTypeFilter === "todo") {
+      filtered = filtered.filter((r) => r.id.startsWith("TODO-"));
+    }
+    if (doneActorFilter !== "all") {
+      filtered = filtered.filter((r) => actorOf(r).toLowerCase() === doneActorFilter.toLowerCase());
+    }
+  }
   if (activeStage.id === "todo") {
     filtered.sort(
       (a, b) =>
@@ -814,7 +849,9 @@ function dashboard() {
             (filtered.length
               ? filtered.map(ideaRow).join("")
               : quiet(inboxKindFilter === "suggestion" ? "暂无匹配的建议" : "暂无想法"))
-          : rows(filtered, `「${activeStage.label}」当前没有事项`);
+          : activeStage.id === "done"
+            ? doneSubbar + rows(filtered, "暂无匹配的已完成记录")
+            : rows(filtered, `「${activeStage.label}」当前没有事项`);
   return (
     topHeader +
     region(
@@ -1308,6 +1345,14 @@ async function deskAction(a, arg) {
       return true;
     case "inboxagent":
       inboxAgentFilter = arg || "all";
+      render();
+      return true;
+    case "donefilter":
+      doneTypeFilter = arg || "all";
+      render();
+      return true;
+    case "doneactor":
+      doneActorFilter = arg || "all";
       render();
       return true;
     case "schedrunfilter":
