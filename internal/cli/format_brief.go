@@ -273,6 +273,9 @@ func renderStatusTable(w io.Writer, st workspace.WorkspaceStatus, useColor bool)
 		if st.Sync.Ahead > 0 {
 			syncLine += fmt.Sprintf(" · ahead=%d", st.Sync.Ahead)
 		}
+		if st.Sync.ConsecutivePushFailures > 0 {
+			syncLine += fmt.Sprintf(" · push_fail=%d", st.Sync.ConsecutivePushFailures)
+		}
 		if st.Sync.RecommendSync {
 			fmt.Fprintln(w, paint("⚠ "+syncLine, ansiYellow, useColor))
 			if st.Sync.Recommendation != "" {
@@ -336,6 +339,9 @@ func renderStatusMD(w io.Writer, st workspace.WorkspaceStatus) error {
 	if st.Sync.Git {
 		line := fmt.Sprintf("sync: branch=%s dirty=%d (mod=%d untracked=%d) ahead=%d",
 			dashIfEmpty(st.Sync.Branch), st.Sync.Dirty, st.Sync.Modified, st.Sync.Untracked, st.Sync.Ahead)
+		if st.Sync.ConsecutivePushFailures > 0 {
+			line += fmt.Sprintf(" push_fail=%d", st.Sync.ConsecutivePushFailures)
+		}
 		if st.Sync.RecommendSync && st.Sync.Recommendation != "" {
 			line += " | ⚠ " + st.Sync.Recommendation
 		}

@@ -730,11 +730,25 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 				st := recordSyncRateLimit(dir, err)
 				return nil, fmt.Errorf("远端触发 GitHub HTTP 429 限流，已进入冷却退避（第 %d 次，预计 %s 后重试）: %w", st.Consecutive429, st.RetryAfter, err)
 			}
+			ahead := 0
+			if _, serr := fmt.Sscanf(strings.TrimSpace(aheadOut), "%d", &ahead); serr != nil && committed {
+				ahead = 1
+			}
+			branch, _ := git("rev-parse", "--abbrev-ref", "HEAD")
+			st, _ := recordSyncPushFailure(dir, branch, ahead, err)
+			if st.ConsecutivePushFailures >= 2 {
+				return nil, fmt.Errorf("同步推送失败（已连续 %d 次，ahead=%d，详见 .runtime/sync-state.json）: %w", st.ConsecutivePushFailures, ahead, err)
+			}
 			return nil, err
 		}
 		pushed = true
 	}
-	clearSyncRateLimitState(dir)
+	prevSync := loadSyncRateLimitState(dir)
+	var recoverBranch string
+	if prevSync.PushAlertNotifiedAt != "" {
+		recoverBranch, _ = git("rev-parse", "--abbrev-ref", "HEAD")
+	}
+	clearSyncPushFailuresOnSuccess(dir, recoverBranch)
 	status, _ := git("status", "--short", "--branch")
 	res := map[string]any{
 		"committed":      committed,

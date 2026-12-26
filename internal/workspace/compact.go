@@ -56,15 +56,18 @@ type StatusHighlights struct {
 
 // GitSyncStatus summarizes local Git cleanliness for a .workdeck data repository.
 type GitSyncStatus struct {
-	Git            bool   `json:"git"`
-	Branch         string `json:"branch,omitempty"`
-	HasUpstream    bool   `json:"has_upstream,omitempty"`
-	Dirty          int    `json:"dirty"`
-	Modified       int    `json:"modified"`
-	Untracked      int    `json:"untracked"`
-	Ahead          int    `json:"ahead,omitempty"`
-	RecommendSync  bool   `json:"recommend_sync"`
-	Recommendation string `json:"recommendation,omitempty"`
+	Git                     bool   `json:"git"`
+	Branch                  string `json:"branch,omitempty"`
+	HasUpstream             bool   `json:"has_upstream,omitempty"`
+	Dirty                   int    `json:"dirty"`
+	Modified                int    `json:"modified"`
+	Untracked               int    `json:"untracked"`
+	Ahead                   int    `json:"ahead,omitempty"`
+	RecommendSync           bool   `json:"recommend_sync"`
+	Recommendation          string `json:"recommendation,omitempty"`
+	ConsecutivePushFailures int    `json:"consecutive_push_failures,omitempty"`
+	LastPushError           string `json:"last_push_error,omitempty"`
+	LastPushFailAt          string `json:"last_push_fail_at,omitempty"`
 }
 
 // WorkspaceStatus is returned by `workdeck status`.
@@ -314,12 +317,13 @@ func gitSyncStatus(dir string) GitSyncStatus {
 		}
 	}
 	dirty := modified + untracked
-	recommend := dirty > 0 || ahead > 0
+	syncSt := loadSyncRateLimitState(dir)
+	recommend := dirty > 0 || ahead > 0 || syncSt.ConsecutivePushFailures > 0
 	recText := ""
 	if recommend {
 		recText = "workdeck sync auto"
 	}
-	return GitSyncStatus{
+	res := GitSyncStatus{
 		Git:            true,
 		Branch:         branch,
 		HasUpstream:    hasUpstream,
@@ -330,4 +334,10 @@ func gitSyncStatus(dir string) GitSyncStatus {
 		RecommendSync:  recommend,
 		Recommendation: recText,
 	}
+	if syncSt.ConsecutivePushFailures > 0 {
+		res.ConsecutivePushFailures = syncSt.ConsecutivePushFailures
+		res.LastPushError = syncSt.LastPushError
+		res.LastPushFailAt = syncSt.LastPushFailAt
+	}
+	return res
 }
