@@ -27,6 +27,18 @@ private let workDateCache = WorkDateCache()
 func workDate(_ value: String) -> Date? {
   workDateCache.parse(value)
 }
+private let workDisplayDateTimeFormatter: DateFormatter = {
+  let f = DateFormatter()
+  f.locale = Locale(identifier: "en_US_POSIX")
+  f.dateFormat = "yyyy-MM-dd HH:mm"
+  return f
+}()
+func workFormatDateTime(_ iso: String) -> String {
+  if let d = workDate(iso) {
+    return workDisplayDateTimeFormatter.string(from: d)
+  }
+  return String(iso.prefix(16)).replacingOccurrences(of: "T", with: " ")
+}
 func workRelativeTime(_ iso: String) -> String {
   guard let date = workDate(iso) else { return "" }
   let diff = max(0, Date().timeIntervalSince(date))
@@ -201,8 +213,8 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     var displayTitle = title
     var displayPriority = priority
     var displayProduct = product
-    if isTodo || isIdea {
-      for _ in 0..<2 {
+    if isTodo || isIdea || isTask || isSchedule {
+      for _ in 0..<3 {
         let open: Character? = displayTitle.first == "[" ? "[" : displayTitle.first == "【" ? "【" : nil
         let closeChar: Character? = open == "[" ? "]" : open == "【" ? "】" : nil
         guard let closeChar,
@@ -215,14 +227,26 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
           .trimmingCharacters(in: .whitespaces)
         guard !token.isEmpty, !rest.isEmpty else { break }
         let upper = token.uppercased()
-        if (displayPriority == nil || displayPriority!.isEmpty),
-          ["P0", "P1", "P2", "P3", "P4"].contains(upper)
-        {
-          displayPriority = upper
+        if ["P0", "P1", "P2", "P3", "P4"].contains(upper) {
+          if displayPriority == nil || displayPriority!.isEmpty {
+            displayPriority = upper
+          }
           displayTitle = rest
-        } else if (displayProduct == nil || displayProduct!.isEmpty), token.count <= 16 {
-          displayProduct = token
-          displayTitle = rest
+        } else if token.count <= 24 {
+          let isLowerSlug =
+            token == token.lowercased()
+            && token.range(of: #"^[a-z0-9][a-z0-9._-]{0,23}$"#, options: .regularExpression) != nil
+          if displayProduct == nil || displayProduct!.isEmpty {
+            displayProduct = token
+            displayTitle = rest
+          } else if token.caseInsensitiveCompare(displayProduct!) == .orderedSame
+            || token.lowercased().hasPrefix(displayProduct!.lowercased() + "-")
+            || isLowerSlug
+          {
+            displayTitle = rest
+          } else {
+            break
+          }
         } else {
           break
         }

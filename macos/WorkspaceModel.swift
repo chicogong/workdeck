@@ -390,16 +390,17 @@ import UserNotifications
     let currentState = effectiveState(r)
     if r.isSchedule {
       let rt = scheduleRuntime(for: r)
+      let meta = r.parsedMeta
       let sym = rt.open ? "play.circle.fill" : (currentState == "paused" ? "pause.circle" : "repeat.circle")
       let info = [
         rt.badge,
         r.scheduleSpec,
-        r.product,
+        meta.product,
         r.scheduleTarget == "task" ? L("Agent 任务", "Agent Task") : L("个人待办", "TODO"),
       ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
       return TrayRow(
-        id: r.id, title: r.title, subtitle: info, symbol: sym, state: currentState,
-        priority: r.priority, revision: r.revision, freshLevel: 0
+        id: r.id, title: meta.title, subtitle: info, symbol: sym, state: currentState,
+        priority: meta.priority, revision: r.revision, freshLevel: 0
       )
     }
     let symbol: String

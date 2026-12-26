@@ -187,6 +187,7 @@ struct ChatApproval: Identifiable {
     guard !busy, !message.isEmpty else { return }
     busy = true
     error = ""
+    draft = ""
     status = "正在连接 " + provider.rawValue
     do {
       let isNew = connection == nil && !FileManager.default.fileExists(atPath: marker.path)
@@ -194,12 +195,12 @@ struct ChatApproval: Identifiable {
       guard let threadID else { throw ChatFailure("会话未连接。") }
       if turnID != nil {
         status = "正在回复"
+        if draft.isEmpty { draft = message }
         return
       }
       status = "正在回复"
       if let session = acp {
         turnID = UUID().uuidString
-        draft = ""
         do {
           try await session.prompt(message, context: instructions)
         } catch {
@@ -213,12 +214,12 @@ struct ChatApproval: Identifiable {
       }
       guard let codex else { throw ChatFailure("Codex 尚未连接。") }
       let turn = try await codex.send(message, id: threadID, nameNewChat: isNew)
-      if draft.trimmingCharacters(in: .whitespacesAndNewlines) == message { draft = "" }
       if busy { turnID = turn }
     } catch {
       busy = false
       status = ""
       self.error = error.localizedDescription
+      if draft.isEmpty { draft = message }
     }
   }
   func newChat() async {

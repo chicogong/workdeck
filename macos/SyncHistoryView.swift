@@ -270,6 +270,8 @@ struct SyncHistoryListView: View {
         } label: {
           Text(mode.rawValue)
             .font(.caption2.weight(active ? .semibold : .regular))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(active ? adaptivePine : Color.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -284,6 +286,8 @@ struct SyncHistoryListView: View {
       if let h = history {
         Text("\(h.structuredCount)/\(h.totalCommits) " + model.L("结构化", "structured"))
           .font(.caption2)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
           .foregroundStyle(Color.secondary)
       }
     }
@@ -309,10 +313,14 @@ struct SyncHistoryListView: View {
           HStack(spacing: 6) {
             Text(c.actor)
               .font(.caption2.weight(.medium))
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
               .foregroundStyle(Color.secondary)
             if let prod = c.product, !prod.isEmpty {
               Text(prod)
                 .font(.caption2)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(adaptivePine)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
@@ -321,6 +329,8 @@ struct SyncHistoryListView: View {
             if !c.pushed {
               Text(model.L("仅本地", "Local"))
                 .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(Color.orange)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
@@ -329,6 +339,8 @@ struct SyncHistoryListView: View {
             Spacer(minLength: 4)
             Text(relativeTimeString(c.committedAt))
               .font(.caption2)
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
               .foregroundStyle(Color.secondary.opacity(0.85))
           }
         }
@@ -537,7 +549,7 @@ struct SyncHistoryDetailView: View {
                 Image(systemName: rid.hasPrefix("TASK") ? "checklist" : (rid.hasPrefix("TODO") ? "checkmark.circle" : "lightbulb"))
                   .foregroundStyle(adaptivePine)
                 VStack(alignment: .leading, spacing: 2) {
-                  Text(rec?.title ?? rid)
+                  Text(rec?.parsedMeta.title ?? rid)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)

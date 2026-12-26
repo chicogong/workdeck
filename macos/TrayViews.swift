@@ -33,14 +33,14 @@ private struct WorkerSidebarRow: View {
     let subtitle: String = {
       if let first = agent.freshActive.first {
         if !agent.staleActive.isEmpty {
-          return first.title + "（含 \(agent.staleActive.count) 项超24h）"
+          return first.parsedMeta.title + "（含 \(agent.staleActive.count) 项超24h）"
         }
-        return first.title
+        return first.parsedMeta.title
       }
       if let stale = agent.staleActive.first {
-        return "待跟进 · 超24h · " + stale.title
+        return "待跟进 · 超24h · " + stale.parsedMeta.title
       }
-      return agent.recent.first.map { "最近 · " + $0.0.title } ?? "空闲 · 等待领取"
+      return agent.recent.first.map { "最近 · " + $0.0.parsedMeta.title } ?? "空闲 · 等待领取"
     }()
     HStack(alignment: .center, spacing: 8) {
       ZStack(alignment: .bottomTrailing) {

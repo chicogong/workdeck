@@ -630,6 +630,9 @@ struct CoordinatorChatView: View {
     activeTab = .chat
     chat.draft = text
     localDraft = ""
+    DispatchQueue.main.async {
+      localDraft = ""
+    }
     Task { await chat.send() }
   }
 

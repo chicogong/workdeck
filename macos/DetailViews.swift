@@ -487,7 +487,7 @@ struct RecordDetail: View {
             r.scheduleTarget.map { model.L("派生目标: ", "Target: ") + ($0 == "task" ? model.L("Agent 任务", "Agent Task") : model.L("个人待办", "TODO")) },
             rt.agent.map { model.L("当前执行 Agent: ", "Claimed Agent: ") + $0 },
             r.hostTag.map { model.L("执行设备: ", "Host: ") + $0 },
-            r.nextRunAt.map { model.L("下次到期: ", "Next Run: ") + $0 },
+            r.nextRunAt.map { model.L("下次到期: ", "Next Run: ") + workFormatDateTime($0) },
           ].compactMap { $0 }
           if !schedInfo.isEmpty {
             FlowRow(spacing: 10) {
@@ -507,7 +507,7 @@ struct RecordDetail: View {
                   model.reveal(inst)
                 } label: {
                   let claim = inst.owner ?? inst.assignee
-                  Text(inst.title + " · " + inst.stateName + (claim != nil ? " · Agent: " + claim! : ""))
+                  Text(inst.parsedMeta.title + " · " + inst.stateName + (claim != nil ? " · Agent: " + claim! : ""))
                 }.buttonStyle(.link)
               }
             }
@@ -772,7 +772,7 @@ struct ProductDetail: View {
                   .padding(.horizontal, 5)
                   .padding(.vertical, 1)
                   .background(.quaternary, in: Capsule())
-                Button(r.title) { model.reveal(r) }.buttonStyle(.link)
+                Button(r.parsedMeta.title) { model.reveal(r) }.buttonStyle(.link)
               }
             }
           }
@@ -780,7 +780,7 @@ struct ProductDetail: View {
             DisclosureGroup("已完成 / 已取消 (\(closedLinked.count))") {
               VStack(alignment: .leading, spacing: 4) {
                 ForEach(closedLinked) { r in
-                  Button(r.title) { model.reveal(r) }.buttonStyle(.link)
+                  Button(r.parsedMeta.title) { model.reveal(r) }.buttonStyle(.link)
                 }
               }
               .padding(.top, 4)
@@ -1068,16 +1068,17 @@ struct AgentDetail: View {
         Image(systemName: rec.state == "done" ? "checkmark.circle.fill" : (rec.state == "verify" ? "eye.circle.fill" : "play.circle.fill"))
           .foregroundStyle(rec.state == "done" ? adaptivePine : (rec.state == "verify" ? Color.orange : Color.purple))
           .font(.system(size: 13))
+        let meta = rec.parsedMeta
         VStack(alignment: .leading, spacing: 2) {
-          Text(rec.title)
+          Text(meta.title)
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Color.primary)
             .lineLimit(1)
           HStack(spacing: 6) {
-            if let p = rec.product, !p.isEmpty {
+            if let p = meta.product, !p.isEmpty {
               Text(p).font(.caption2).foregroundStyle(adaptivePine)
             }
-            if let pri = rec.priority, !pri.isEmpty {
+            if let pri = meta.priority, !pri.isEmpty {
               Text(pri).font(.caption2.weight(.semibold)).foregroundStyle(Color.secondary)
             }
             if rec.isStaleDoing {

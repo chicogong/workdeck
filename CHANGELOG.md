@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-26
+
+### Fixed
+
+- **提交历史单行徽章与筛选胶囊**：修复 `SyncHistoryView` 筛选栏 `历史旧提交` 与提交行 `actor`/`product`/`仅本地` 徽章在窄栏下折成两行的问题，同时关联记录改用清洗后的标题。
+- **全视图去重 `[P0-P4][product]` 标题前缀**：扩展 `WorkRecord.parsedMeta` 至 `TASK-*` 与 `SCHED-*`，即使 frontmatter 已填写 `priority`/`product` 仍自动剥离标题中的重复优先级与小写产品/子模块前缀，并统一应用至工作台、周期任务、产品关联工作、执行团队侧栏与执行台账。
+- **周期任务到期时间格式化**：将 `RecordDetail` 中的 `nextRunAt` 从裸露 ISO8601 字符串格式化为易读的 `YYYY-MM-DD HH:MM`。
+- **助手对话草稿即时清空**：修复 `CoordinatorChat.send()` 与 `CoordinatorChatView.sendPrompt()` 在流式回复期间输入框残留已发送草稿的问题（仅在发送前报错时恢复草稿）。
+
 ## [1.6.0] - 2026-12-26
 
 ### Added

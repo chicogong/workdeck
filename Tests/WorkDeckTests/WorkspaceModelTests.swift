@@ -326,4 +326,64 @@ final class WorkspaceModelTests: XCTestCase {
     XCTAssertNil(records[2].verify)
     XCTAssertFalse(records[2].needsVerify)
   }
+
+  func testParsedMetaStripsDuplicatePrefixesAcrossRecordTypes() throws {
+    let payload = """
+      [
+        {
+          "id": "TODO-0000000000000001",
+          "title": "[P2][workdeck-sync] Phase 2：第二台 Mac 双向同步",
+          "body": "body",
+          "state": "todo",
+          "product": "workdeck",
+          "priority": "P2",
+          "created": "2026-12-26T08:00:00Z",
+          "updated": "2026-12-26T08:00:00Z",
+          "revision": 1
+        },
+        {
+          "id": "SCHED-0000000000000001",
+          "title": "[P1][aimake-studio] 每周 Seller 闭环发布与数据复盘",
+          "body": "body",
+          "state": "active",
+          "product": "aimake-studio",
+          "priority": "P1",
+          "created": "2026-12-26T08:00:00Z",
+          "updated": "2026-12-26T08:00:00Z",
+          "revision": 1
+        },
+        {
+          "id": "TASK-0000000000000009",
+          "title": "[P0][aimake-studio] 录制 2x 截图",
+          "body": "body",
+          "state": "ready",
+          "product": "aimake-studio",
+          "priority": "P0",
+          "created": "2026-12-26T08:00:00Z",
+          "updated": "2026-12-26T08:00:00Z",
+          "revision": 1
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let records = try JSONDecoder().decode([WorkRecord].self, from: payload)
+    XCTAssertEqual(records[0].parsedMeta.title, "Phase 2：第二台 Mac 双向同步")
+    XCTAssertEqual(records[0].parsedMeta.product, "workdeck")
+    XCTAssertEqual(records[0].parsedMeta.priority, "P2")
+
+    XCTAssertEqual(records[1].parsedMeta.title, "每周 Seller 闭环发布与数据复盘")
+    XCTAssertEqual(records[1].parsedMeta.product, "aimake-studio")
+    XCTAssertEqual(records[1].parsedMeta.priority, "P1")
+
+    XCTAssertEqual(records[2].parsedMeta.title, "录制 2x 截图")
+    XCTAssertEqual(records[2].parsedMeta.product, "aimake-studio")
+    XCTAssertEqual(records[2].parsedMeta.priority, "P0")
+  }
+
+  func testWorkFormatDateTimeFormatsISO8601Cleanly() {
+    let formatted = workFormatDateTime("2027-01-01T18:00:00+08:00")
+    XCTAssertEqual(formatted.count, 16)
+    XCTAssertFalse(formatted.contains("T"))
+    XCTAssertEqual(workFormatDateTime("invalid-date"), "invalid-date")
+  }
 }
