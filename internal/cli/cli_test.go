@@ -131,7 +131,9 @@ func TestRunUnifiedAliasesAndIdeaTodoEdit(t *testing.T) {
 		"reclaim", "version", "只查看可领队列，不领取", "直接领取下一条任务", "verify TASK", "--ready", "--id-only",
 		"todo append TODO --body 追加内容 [--note 说明] [--actor 来源]",
 		"todo set TODO --state completed|todo|canceled [--note 说明] [--actor 来源]",
-		"todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--note 说明] [--actor 来源]",
+		"todo update TODO [--title 标题] [--body 正文] [--priority P1] [--product 产品] [--tags a,b | --add-tag x | --remove-tag y] [--note 说明] [--actor 来源]",
+		"task update TASK [--priority P1] [--assignee NAME] [--tags a,b | --add-tag x | --remove-tag y] [--verify|--no-verify] [--suggested-harness H] --actor human",
+		"[--tag TAG]",
 		"idea append IDEA --body 追加内容 [--note 说明] [--actor 来源]",
 	} {
 		if !strings.Contains(usage, want) {
@@ -290,6 +292,144 @@ func TestLogsAndStatsCLI(t *testing.T) {
 	}
 	if !strings.Contains(statsOut, "# WorkDeck Stats (7d") {
 		t.Fatalf("unexpected stats output: %q", statsOut)
+	}
+}
+
+func TestTaskTagsAndProductCaseWarningCLI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+	if err := Run([]string{"--dir", dir, "init"}); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	// Create canonical lowercase product task.
+	taskOut, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "task", "add",
+			"--title", "Task tags smoke",
+			"--body", "verify tags on task",
+			"--criterion", "tags persist",
+			"--product", "workdeck",
+			"--priority", "P2",
+			"--actor", "agy",
+			"--id-only",
+		})
+	})
+	if err != nil {
+		t.Fatalf("task add failed: %v", err)
+	}
+	taskID := strings.TrimSpace(taskOut)
+
+	// Add/remove tags via task update, then filter via task list --tag.
+	if err := Run([]string{"--dir", dir, "task", "update", taskID, "--add-tag", "defer", "--add-tag", "needs-review", "--actor", "agy"}); err != nil {
+		t.Fatalf("task update --add-tag failed: %v", err)
+	}
+	if err := Run([]string{"--dir", dir, "task", "update", taskID, "--remove-tag", "defer", "--actor", "agy"}); err != nil {
+		t.Fatalf("task update --remove-tag failed: %v", err)
+	}
+	listOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "task", "list", "--tag", "needs-review", "--json"})
+	})
+	if err != nil {
+		t.Fatalf("task list --tag failed: %v", err)
+	}
+	if !strings.Contains(listOut, taskID) {
+		t.Fatalf("expected %s in filtered list, got %s", taskID, listOut)
+	}
+	emptyOut, err := captureStdout(t, func() error {
+		return Run([]string{"--dir", dir, "task", "list", "--tag", "defer", "--json"})
+	})
+	if err != nil {
+		t.Fatalf("task list --tag defer failed: %v", err)
+	}
+	if strings.Contains(emptyOut, taskID) {
+		t.Fatalf("expected %s removed from tag=defer list, got %s", taskID, emptyOut)
+	}
+
+	// Adding a case-variant product ("WorkDeck") should warn on stderr without polluting stdout.
+	var stderr string
+	stdout, err := captureStdout(t, func() error {
+		var runErr error
+		stderr, runErr = captureStderr(t, func() error {
+			return Run([]string{
+				"--dir", dir, "todo", "add",
+				"--title", "[P2][WorkDeck] 大小写漂移测试",
+				"--product", "WorkDeck",
+				"--priority", "P2",
+				"--body", "verify case warning",
+				"--actor", "agy",
+				"--id-only",
+			})
+		})
+		return runErr
+	})
+	if err != nil {
+		t.Fatalf("todo add case variant failed: %v", err)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout), "TODO-") {
+		t.Fatalf("stdout polluted: %q", stdout)
+	}
+	if !strings.Contains(stderr, "WorkDeck") || !strings.Contains(stderr, "workdeck") {
+		t.Fatalf("expected product case warning on stderr, got %q", stderr)
+	}
+
+	// Adding a second canonical "workdeck" makes it the majority spelling (2 vs 1 "WorkDeck");
+	// adding a third canonical "workdeck" must NOT falsely warn to switch to the minority typo.
+	if _, err := captureStdout(t, func() error {
+		return Run([]string{
+			"--dir", dir, "todo", "add",
+			"--title", "[P2][workdeck] 规范拼写",
+			"--product", "workdeck",
+			"--priority", "P2",
+			"--body", "canonical majority",
+			"--actor", "agy",
+			"--id-only",
+		})
+	}); err != nil {
+		t.Fatalf("todo add canonical failed: %v", err)
+	}
+	var stderrCanon string
+	if _, err := captureStdout(t, func() error {
+		var runErr error
+		stderrCanon, runErr = captureStderr(t, func() error {
+			return Run([]string{
+				"--dir", dir, "todo", "add",
+				"--title", "[P2][workdeck] 再加规范拼写",
+				"--product", "workdeck",
+				"--priority", "P2",
+				"--body", "should not warn",
+				"--actor", "agy",
+				"--id-only",
+			})
+		})
+		return runErr
+	}); err != nil {
+		t.Fatalf("todo add third canonical failed: %v", err)
+	}
+	if strings.Contains(stderrCanon, "仅大小写不同") {
+		t.Fatalf("unexpected case warning for majority spelling: %q", stderrCanon)
+	}
+	var stderrTypo string
+	if _, err := captureStdout(t, func() error {
+		var runErr error
+		stderrTypo, runErr = captureStderr(t, func() error {
+			return Run([]string{
+				"--dir", dir, "todo", "add",
+				"--title", "[P2][WORKDECK] 全大写漂移",
+				"--product", "WORKDECK",
+				"--priority", "P2",
+				"--body", "should warn toward workdeck",
+				"--actor", "agy",
+				"--id-only",
+			})
+		})
+		return runErr
+	}); err != nil {
+		t.Fatalf("todo add WORKDECK failed: %v", err)
+	}
+	if !strings.Contains(stderrTypo, `建议统一为 "workdeck"`) {
+		t.Fatalf("expected warning toward canonical workdeck, got %q", stderrTypo)
 	}
 }
 
