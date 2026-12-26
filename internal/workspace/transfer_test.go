@@ -254,8 +254,11 @@ func TestGitSyncAutoAttachmentsGuardrailAndCatalogJSON(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localA, "catalog.json"), []byte(`{"selfRepo":"products/open-source/workdeck"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// Video file and >5MB file should be skipped by guardrail.
+	// Video file and >1 MiB file should be skipped by guardrail (matching pre-push 1 MiB cap).
 	if err := os.WriteFile(filepath.Join(attDir, "demo.mp4"), []byte("fake-mp4"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(attDir, "borderline.png"), make([]byte, (1<<20)+1), 0600); err != nil {
 		t.Fatal(err)
 	}
 	big := make([]byte, maxSyncAttachmentBytes+1024)
@@ -276,7 +279,7 @@ func TestGitSyncAutoAttachmentsGuardrailAndCatalogJSON(t *testing.T) {
 	if !strings.Contains(tracked, "attachments/shot.png") || !strings.Contains(tracked, "catalog.json") {
 		t.Fatalf("expected shot.png and catalog.json to be tracked: %s", tracked)
 	}
-	if strings.Contains(tracked, "demo.mp4") || strings.Contains(tracked, "huge.png") {
+	if strings.Contains(tracked, "demo.mp4") || strings.Contains(tracked, "huge.png") || strings.Contains(tracked, "borderline.png") {
 		t.Fatalf("oversized/video attachments must not be tracked: %s", tracked)
 	}
 }

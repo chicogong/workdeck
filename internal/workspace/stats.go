@@ -16,6 +16,7 @@ type StatsTotals struct {
 	Tasks     int `json:"tasks"`
 	Schedules int `json:"schedules"`
 	Notices   int `json:"notices"`
+	Other     int `json:"other"`
 }
 
 // StatsThroughput counts record lifecycle transitions within the requested day window.
@@ -164,6 +165,8 @@ func computeStats(dir string, in Input) (WorkspaceStats, error) {
 				out.Totals.Schedules++
 			case "notices":
 				out.Totals.Notices++
+			default:
+				out.Totals.Other++
 			}
 
 			if prod := strings.TrimSpace(r.Product); prod != "" {

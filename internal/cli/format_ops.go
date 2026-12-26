@@ -438,8 +438,8 @@ func renderStatsTable(w io.Writer, res workspace.WorkspaceStats, useColor bool) 
 		scope = res.ProductFilter
 	}
 	fmt.Fprintf(w, "%s · 近 %d 天 · %s\n", paint("WorkDeck Stats", ansiBold, useColor), res.WindowDays, scope)
-	fmt.Fprintf(w, "存量：%d 条 (idea %d · todo %d · task %d · sched %d · notice %d)\n",
-		res.Totals.All, res.Totals.Ideas, res.Totals.Todos, res.Totals.Tasks, res.Totals.Schedules, res.Totals.Notices)
+	fmt.Fprintf(w, "存量：%d 条 (idea %d · todo %d · task %d · sched %d · notice %d · other %d)\n",
+		res.Totals.All, res.Totals.Ideas, res.Totals.Todos, res.Totals.Tasks, res.Totals.Schedules, res.Totals.Notices, res.Totals.Other)
 	fmt.Fprintf(w, "吞吐：新增 idea %d / todo %d / task %d · 完成 todo %d / task %d · 取消 %d\n",
 		res.Throughput.CreatedIdeas, res.Throughput.CreatedTodos, res.Throughput.CreatedTasks,
 		res.Throughput.CompletedTodos, res.Throughput.DoneTasks, res.Throughput.CanceledItems)
@@ -479,8 +479,8 @@ func renderStatsMD(w io.Writer, res workspace.WorkspaceStats) error {
 		scope = res.ProductFilter
 	}
 	fmt.Fprintf(w, "# WorkDeck Stats (%dd · product:%s)\n", res.WindowDays, scope)
-	fmt.Fprintf(w, "- totals: all=%d (idea=%d, todo=%d, task=%d, sched=%d, notice=%d)\n",
-		res.Totals.All, res.Totals.Ideas, res.Totals.Todos, res.Totals.Tasks, res.Totals.Schedules, res.Totals.Notices)
+	fmt.Fprintf(w, "- totals: all=%d (idea=%d, todo=%d, task=%d, sched=%d, notice=%d, other=%d)\n",
+		res.Totals.All, res.Totals.Ideas, res.Totals.Todos, res.Totals.Tasks, res.Totals.Schedules, res.Totals.Notices, res.Totals.Other)
 	fmt.Fprintf(w, "- throughput: +idea=%d +todo=%d +task=%d | done_todo=%d done_task=%d canceled=%d\n",
 		res.Throughput.CreatedIdeas, res.Throughput.CreatedTodos, res.Throughput.CreatedTasks,
 		res.Throughput.CompletedTodos, res.Throughput.DoneTasks, res.Throughput.CanceledItems)

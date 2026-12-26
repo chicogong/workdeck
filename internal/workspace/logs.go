@@ -225,30 +225,36 @@ func inspectDaemonLog(source string, tail int, includeLines bool) LogFileSummary
 	legacy := false
 	info, statErr := os.Stat(preferred)
 	if statErr != nil {
-		// Fall back to existing plist-configured path or known legacy temp path.
+		// Check the installed plist first; if it already targets a persistent path
+		// (e.g. RunAtLoad=false before first sweep), do not fall back to stale temp logs.
 		var plistPath string
 		if source == "tick" {
 			plistPath, _ = defaultLaunchdPlistPath()
 		} else {
 			plistPath, _ = workerDaemonPlistPath("")
 		}
-		candidates := []string{}
-		if p := plistConfiguredLogPath(plistPath); p != "" {
-			candidates = append(candidates, p)
-		}
-		if leg := legacyDaemonLogPath(source); leg != "" {
-			candidates = append(candidates, leg)
-		}
-		for _, c := range candidates {
-			if c == preferred {
-				continue
+		configured := plistConfiguredLogPath(plistPath)
+		if configured != "" && !isEphemeralTempPath(configured) {
+			target = configured
+		} else {
+			candidates := []string{}
+			if configured != "" {
+				candidates = append(candidates, configured)
 			}
-			if ci, cerr := os.Stat(c); cerr == nil {
-				target = c
-				info = ci
-				statErr = nil
-				legacy = isEphemeralTempPath(c)
-				break
+			if leg := legacyDaemonLogPath(source); leg != "" {
+				candidates = append(candidates, leg)
+			}
+			for _, c := range candidates {
+				if c == preferred {
+					continue
+				}
+				if ci, cerr := os.Stat(c); cerr == nil {
+					target = c
+					info = ci
+					statErr = nil
+					legacy = isEphemeralTempPath(c)
+					break
+				}
 			}
 		}
 	}

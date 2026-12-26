@@ -277,6 +277,11 @@ func workerInstallDaemon(dir, root string, in Input) (DaemonStatus, error) {
 	if err := atomicWrite(filepath.Dir(plistPath), filepath.Base(plistPath), []byte(content)); err != nil {
 		return st, err
 	}
+	// Pre-create the persistent log file so `workdeck doctor` immediately recognizes
+	// the migrated path even though RunAtLoad=false defers the first sweep.
+	if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY, 0600); ferr == nil {
+		_ = f.Close()
+	}
 	st.Installed = true
 	if runtime.GOOS == "darwin" && !customPath {
 		uid := strconv.Itoa(os.Getuid())
