@@ -44,6 +44,7 @@
 
 ## 版本发布与历史归档
 
+- [`releases/v1.6.0.md`](./releases/v1.6.0.md)：WorkDeck v1.6.0 正式发布说明。
 - [`releases/v1.5.0.md`](./releases/v1.5.0.md)：WorkDeck v1.5.0 正式发布说明。
 - [`archive/product-roadmap-v2.md`](./archive/product-roadmap-v2.md)：历史归档——早期 V2 演进规划（已全部落地）。
 - [`archive/architecture-v3.md`](./archive/architecture-v3.md)：历史归档——早期 V3 WorkDeck Bot 构想（已被新架构替代）。
