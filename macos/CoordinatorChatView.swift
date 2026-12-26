@@ -691,11 +691,18 @@ private struct ChatEntry: View {
   }
 
   private var capsuleSummary: String {
-    let firstLine = line.text
+    var firstLine = line.text
       .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true)
       .first
       .map(String.init) ?? ""
-    let clipped = firstLine.count > 44 ? String(firstLine.prefix(44)) + "…" : firstLine
+    if line.kind == .command {
+      firstLine = firstLine.replacingOccurrences(
+        of: #""[^"]*workdeck-cli"\s+(?:--dir\s+"[^"]+"\s+)?(?:--catalog-root\s+"[^"]+"\s+)?"#,
+        with: "workdeck ",
+        options: .regularExpression
+      )
+    }
+    let clipped = firstLine.count > 52 ? String(firstLine.prefix(52)) + "…" : firstLine
     let parts = [label, line.state.isEmpty ? nil : line.state, clipped.isEmpty ? nil : clipped]
       .compactMap { $0 }
     return parts.joined(separator: " · ")
@@ -766,10 +773,16 @@ private struct ChatEntry: View {
           return line.text
         }()
         if !displayText.isEmpty {
-          Text(displayText)
-            .font(.body)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+          if line.kind == .answer {
+            MarkdownView(text: displayText)
+              .equatable()
+              .frame(maxWidth: .infinity, alignment: .leading)
+          } else {
+            Text(displayText)
+              .font(.body)
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
         }
       }
       .padding(line.user ? 10 : 0)
