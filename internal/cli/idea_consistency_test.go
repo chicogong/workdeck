@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -10,6 +13,12 @@ import (
 
 func TestIdeaShowCaptureActorAndReporterFilter(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("WORKDECK_HOME", "")
+	t.Setenv("WORKDECK_CATALOG", "")
+
+	if out, err := captureIdeaRun(t, dir, "init"); err != nil {
+		t.Fatalf("init failed: %v\n%s", err, out)
+	}
 
 	// 1. idea add with --reporter only should set capture actor = reporter
 	out, err := captureIdeaRun(t, dir, "idea", "add", "--body", "CLI consistency test idea", "--reporter", "grok-bot", "--product", "workdeck", "--json")
@@ -73,8 +82,18 @@ func TestIdeaShowCaptureActorAndReporterFilter(t *testing.T) {
 
 func captureIdeaRun(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
-	var buf strings.Builder
+	oldStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	os.Stdout = w
 	full := append([]string{"--dir", dir}, args...)
-	err := Run(full, &buf)
-	return buf.String(), err
+	runErr := Run(full)
+	_ = w.Close()
+	os.Stdout = oldStdout
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	_ = r.Close()
+	return buf.String(), runErr
 }

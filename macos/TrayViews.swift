@@ -262,7 +262,6 @@ struct SourceColumn: View {
   @ViewBuilder
   private var sidebarList: some View {
     let workers = model.agents.filter { $0.id != "coordinator" }
-    let activeWorkers = workers.filter { !$0.active.isEmpty }
     let triageBadgeCount = model.pendingAttentionCount + model.triage.proposals.count
     List(
       selection: Binding<String?>(
