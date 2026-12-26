@@ -18,7 +18,172 @@ import (
 	"workdeck.local/workdeck/internal/workspace"
 )
 
-const mcpProtocolVersion = "2025-03-26"
+const (
+	mcpProtocolVersion = "2025-03-26"
+
+	// ProfileCore exposes only high-frequency everyday primitives (default) to keep context lean.
+	ProfileCore = "core"
+	// ProfileAdmin extends core with triage, scheduling, roster, worker, and notice controls.
+	ProfileAdmin = "admin"
+	// ProfileFull exposes every WorkDeck MCP tool for backward compatibility.
+	ProfileFull = "full"
+)
+
+// ParseProfile validates and normalizes an MCP tool profile name.
+func ParseProfile(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ProfileCore:
+		return ProfileCore, nil
+	case ProfileAdmin:
+		return ProfileAdmin, nil
+	case ProfileFull:
+		return ProfileFull, nil
+	default:
+		return "", fmt.Errorf("无效的 MCP profile %q，可选值：core / admin / full", raw)
+	}
+}
+
+var coreToolSet = map[string]bool{
+	"workdeck_brief":        true,
+	"workdeck_search":       true,
+	"workdeck_list_todos":   true,
+	"workdeck_list_tasks":   true,
+	"workdeck_add_idea":     true,
+	"workdeck_add_todo":     true,
+	"workdeck_add_task":     true,
+	"workdeck_set_todo":     true,
+	"workdeck_todo_claim":   true,
+	"workdeck_todo_release": true,
+	"workdeck_claim":        true,
+	"workdeck_check":        true,
+	"workdeck_report":       true,
+	"workdeck_accept":       true,
+}
+
+var coreAllowedProps = map[string]map[string]bool{
+	"workdeck_search": {
+		"query": true, "product": true, "priority": true, "state": true,
+	},
+	"workdeck_list_todos": {
+		"state": true, "product": true, "priority": true,
+	},
+	"workdeck_list_tasks": {
+		"state": true, "product": true, "priority": true,
+	},
+	"workdeck_add_idea": {
+		"body": true, "title": true, "priority": true, "product": true, "kind": true, "actor": true,
+	},
+	"workdeck_add_todo": {
+		"body": true, "title": true, "priority": true, "product": true, "actor": true,
+	},
+	"workdeck_add_task": {
+		"title": true, "body": true, "criteria": true, "priority": true, "product": true, "verify": true, "review": true, "actor": true,
+	},
+	"workdeck_set_todo": {
+		"id": true, "state": true, "note": true, "actor": true,
+	},
+	"workdeck_todo_claim": {
+		"id": true, "actor": true, "note": true,
+	},
+	"workdeck_todo_release": {
+		"id": true, "actor": true, "note": true,
+	},
+	"workdeck_claim": {
+		"id": true, "actor": true,
+	},
+	"workdeck_check": {
+		"id": true, "index": true, "actor": true,
+	},
+	"workdeck_report": {
+		"id": true, "actor": true, "note": true, "evidence": true, "steps": true, "request_verify": true,
+	},
+	"workdeck_accept": {
+		"id": true, "actor": true, "note": true,
+	},
+}
+
+func slimCoreTool(t mcpTool) mcpTool {
+	// Keep tool descriptions concise and strip verbose property prose in the core profile
+	// so shell-less hosts pay minimal standing token overhead. admin/full remain verbatim.
+	desc := t.Description
+	if i := strings.IndexAny(desc, "(.。"); i > 18 {
+		desc = strings.TrimSpace(desc[:i]) + "."
+	}
+	allowed := coreAllowedProps[t.Name]
+	props := map[string]any{}
+	if origProps, ok := t.InputSchema["properties"].(map[string]any); ok {
+		for k, v := range origProps {
+			if allowed != nil && !allowed[k] {
+				continue
+			}
+			if pm, ok := v.(map[string]any); ok {
+				cp := map[string]any{}
+				for pk, pv := range pm {
+					if pk == "description" {
+						continue
+					}
+					cp[pk] = pv
+				}
+				props[k] = cp
+			} else {
+				props[k] = v
+			}
+		}
+	}
+	schema := map[string]any{"type": "object", "properties": props}
+	if req, ok := t.InputSchema["required"]; ok {
+		schema["required"] = req
+	}
+	return mcpTool{Name: t.Name, Description: desc, InputSchema: schema}
+}
+
+var adminExtraToolSet = map[string]bool{
+	"workdeck_list_inbox":         true,
+	"workdeck_update_todo":        true,
+	"workdeck_adopt_suggestion":   true,
+	"workdeck_decline_suggestion": true,
+	"workdeck_next":               true,
+	"workdeck_plan":               true,
+	"workdeck_block":              true,
+	"workdeck_cancel":             true,
+	"workdeck_doctor":             true,
+	"workdeck_roster_list":        true,
+	"workdeck_roster_pause":       true,
+	"workdeck_roster_resume":      true,
+	"workdeck_roster_plan":        true,
+	"workdeck_worker_status":      true,
+	"workdeck_worker_sweep":       true,
+	"workdeck_worker_pause_all":   true,
+	"workdeck_worker_resume_all":  true,
+	"workdeck_list_notices":       true,
+	"workdeck_resolve_notice":     true,
+	"workdeck_list_schedules":     true,
+	"workdeck_run_schedule":       true,
+}
+
+func mcpToolsForProfile(profile string) []mcpTool {
+	p, err := ParseProfile(profile)
+	if err != nil {
+		p = ProfileCore
+	}
+	all := mcpTools()
+	if p == ProfileFull {
+		return all
+	}
+	out := make([]mcpTool, 0, len(coreToolSet)+len(adminExtraToolSet))
+	for _, t := range all {
+		if coreToolSet[t.Name] {
+			if p == ProfileCore {
+				out = append(out, slimCoreTool(t))
+			} else {
+				out = append(out, t)
+			}
+		} else if p == ProfileAdmin && adminExtraToolSet[t.Name] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 
 type mcpRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -46,8 +211,9 @@ type mcpTool struct {
 }
 
 type mcpServer struct {
-	dir  string
-	root string
+	dir     string
+	root    string
+	profile string
 }
 
 func mcpTools() []mcpTool {
@@ -255,6 +421,34 @@ func mcpTools() []mcpTool {
 			},
 		},
 		{
+			Name:        "workdeck_todo_claim",
+			Description: "Claim a TODO for an actor before working on it to prevent duplicate effort.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "actor"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "TODO ID (TODO-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Agent or human identifier."},
+					"note":     map[string]any{"type": "string", "description": "Optional scope note."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_todo_release",
+			Description: "Release a claimed TODO back to the open pool.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "TODO ID (TODO-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Source tool or agent identifier."},
+					"note":     map[string]any{"type": "string", "description": "Optional handoff note."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
 			Name:        "workdeck_update_todo",
 			Description: "Update an existing WorkDeck TODO title, body, priority, product, or doc in place instead of creating duplicates.",
 			InputSchema: map[string]any{
@@ -377,6 +571,20 @@ func mcpTools() []mcpTool {
 					"request_verify": map[string]any{"type": "boolean", "description": "Optional override to escalate this delivery into verify state for independent review."},
 					"session_ref":    map[string]any{"type": "string", "description": "Optional session reference (conversation URL or host:session_id) for one-click resume."},
 					"revision":       map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+				},
+			},
+		},
+		{
+			Name:        "workdeck_accept",
+			Description: "Independently accept a delivered task in verify state (actor must differ from reportBy).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id", "actor"},
+				"properties": map[string]any{
+					"id":       map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
+					"actor":    map[string]any{"type": "string", "description": "Independent reviewer/verifier identifier."},
+					"note":     map[string]any{"type": "string", "description": "Optional acceptance note."},
+					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -889,6 +1097,10 @@ func (m *mcpServer) handle(req mcpRequest) *mcpResponse {
 		if params.ProtocolVersion != "" {
 			ver = params.ProtocolVersion
 		}
+		activeProfile, err := ParseProfile(m.profile)
+		if err != nil {
+			activeProfile = ProfileCore
+		}
 		return &mcpResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
@@ -900,7 +1112,9 @@ func (m *mcpServer) handle(req mcpRequest) *mcpResponse {
 				"serverInfo": map[string]any{
 					"name":    "workdeck",
 					"version": strings.TrimSpace(workdeck.Version),
+					"profile": activeProfile,
 				},
+				"instructions": "Prefer the workdeck CLI + Skills when shell access is available. Default MCP profile=core exposes high-frequency primitives only; pass --profile admin or --profile full for extended management tools.",
 			},
 		}
 	case "notifications/initialized", "notifications/cancelled":
@@ -911,7 +1125,7 @@ func (m *mcpServer) handle(req mcpRequest) *mcpResponse {
 		return &mcpResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
-			Result:  map[string]any{"tools": mcpTools()},
+			Result:  map[string]any{"tools": mcpToolsForProfile(m.profile)},
 		}
 	case "tools/call":
 		var call struct {
@@ -1133,6 +1347,10 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "inbox.decline"
 	case "workdeck_set_todo":
 		in.Action = "todo.set"
+	case "workdeck_todo_claim":
+		in.Action = "todo.claim"
+	case "workdeck_todo_release":
+		in.Action = "todo.release"
 	case "workdeck_update_todo":
 		in.Action = "todo.update"
 	case "workdeck_add_task":
@@ -1147,6 +1365,8 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		in.Action = "check"
 	case "workdeck_report":
 		in.Action = "report"
+	case "workdeck_accept":
+		in.Action = "accept"
 	case "workdeck_cancel":
 		in.Action = "cancel"
 	case "workdeck_block":
@@ -1332,9 +1552,18 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// Serve runs the WorkDeck MCP server over stdio or Streamable HTTP.
+// Serve runs the WorkDeck MCP server over stdio or Streamable HTTP using the default core profile.
 func Serve(dir, root, httpAddr, token string) error {
-	m := &mcpServer{dir: dir, root: root}
+	return ServeWithProfile(dir, root, httpAddr, token, ProfileCore)
+}
+
+// ServeWithProfile runs the WorkDeck MCP server scoped to core, admin, or full tool profiles.
+func ServeWithProfile(dir, root, httpAddr, token, profile string) error {
+	prof, err := ParseProfile(profile)
+	if err != nil {
+		return err
+	}
+	m := &mcpServer{dir: dir, root: root, profile: prof}
 	if httpAddr != "" {
 		return m.serveHTTP(httpAddr, token)
 	}
