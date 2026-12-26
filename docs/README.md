@@ -1,36 +1,48 @@
 # WorkDeck 文档索引
 
-本目录用于维护 WorkDeck 的架构说明、协作工作流与演进方案（RFC）。
+本目录持续维护 WorkDeck 的使用指南、核心架构、子系统规范与版本发布记录。仅极少数已被新架构彻底取代的早期构想稿移入 [`archive/`](./archive/)。
 
 ## 顶层文档（仓库根目录）
 
-- [`../README.md`](../README.md) / [`../README.en.md`](../README.en.md)：产品介绍、安装方式与快速上手。
+- [`../README.md`](../README.md) / [`../README.en.md`](../README.en.md)：产品定位、安装方式与快速上手。
 - [`../BLUEPRINT.md`](../BLUEPRINT.md)：产品定位与核心形态蓝图。
-- [`../DESIGN.md`](../DESIGN.md)：协议状态机、文件格式与安全边界设计。
+- [`../DESIGN.md`](../DESIGN.md)：协议状态机、Markdown/YAML 文件格式与安全边界设计。
 - [`../AGENTS.md`](../AGENTS.md)：仓库分支、提交、跨端契约与本地验证门禁规范。
-- [`../INSTALL_BY_AI.md`](../INSTALL_BY_AI.md)：零门槛 AI 一键安装与配置指南（直接复制给任意 AI 执行）。
+- [`../INSTALL_BY_AI.md`](../INSTALL_BY_AI.md)：零门槛 AI 一键安装与配置指南。
 - [`../CONTRIBUTING_FOR_AI.md`](../CONTRIBUTING_FOR_AI.md)：AI 协作贡献指南与提交门禁。
 - [`../CHANGELOG.md`](../CHANGELOG.md)：版本变更记录。
 
-## 使用与工作流文档（`docs/`）
+## 快速上手与日常使用
 
-- [Codex 后台接单与验收](./codex-worker.md)说明定时扫描、授权范围、冷却恢复和漏报处理。
+- [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（IDEA/TODO/TASK 分流、v1.5 核心视图与验收闭环）。
+- [`agent-workflow.md`](./agent-workflow.md)：主 Agent 与执行 Agent 的标准协作、CLI+Skills 优先与 MCP Profile（`core`/`admin`/`full`）规范。
+- [`remote-and-agents-guide.md`](./remote-and-agents-guide.md)：用手机、iPad、电脑与云端 AI 给 WorkDeck 记待办。
+- [`catalog.md`](./catalog.md)：`catalog.json` 多仓工作区目录来源配置说明。
 
-- [用 AI 远程记待办](./remote-and-agents-guide.md)按电脑、iPhone、iPad、Android 与云环境列出各工具的连接步骤，说明本机刷新和跨机同步的区别。
-- [`agent-workflow.md`](./agent-workflow.md)：主 Agent 与执行 Agent 的标准协作与验收协议。
-- [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（远程 AI 记入、自动领取、大盘盯盘与闭环验收）。
-- [`orchestrator-integration.md`](./orchestrator-integration.md)：T3 Code、Orca 与 MCP 编排器集成方案（Pull 模式 + v1.1 Push 模式一键派工）。
-- [`extension-architecture.md`](./extension-architecture.md)：AI 原生三层声明式扩展架构蓝图（v1.1 已落地）。
-- [`catalog.md`](./catalog.md)：`catalog.json` 产品档案、仓库清单与文档指南配置说明。
+## 核心架构与协议规范
 
-## 演进方案与 RFC（`docs/`）
+- [`workspace-architecture-and-blueprint.md`](./workspace-architecture-and-blueprint.md)：引擎层 / 蓝图层 / 工作区数据层三层解耦架构与模板方案。
+- [`github-backed-workspace.md`](./github-backed-workspace.md)：本地 MCP + GitHub 模板仓库双层互补与自动同步架构。
+- [`desktop-web-parity.md`](./desktop-web-parity.md)：macOS 原生主力工作台与 Web 只读/应急面板的定位与分层边界。
+- [`ship-log-and-commit-protocol-rfc.md`](./ship-log-and-commit-protocol-rfc.md)：0-token 结构化同步提交协议、`workdeck://` 深度链接与今日交付日志规范（v1.5 已落地）。
+- [`cross-device-remote-collab-plan.md`](./cross-device-remote-collab-plan.md)：多机同步验收清单、冲突恢复与远程协作边界。
+- [`extension-architecture.md`](./extension-architecture.md)：AI 原生三层声明式扩展架构蓝图。
 
-- [`github-backed-workspace.md`](./github-backed-workspace.md)：GitHub 驱动工作区、自动同步与多端闭环方案（Phase 1–3 已合入 `develop`）。
-- [`workspace-architecture-and-blueprint.md`](./workspace-architecture-and-blueprint.md)：开源三层解耦架构（引擎层 / 蓝图层 / 工作区数据层）、蓝图分层与双形态分发、Solo/Team/Open 多场景与 `sync init` / `doctor` 完整设计方案。
-- [多机同步验收清单](./cross-device-remote-collab-plan.md)说明同步范围、冲突恢复、协作者权限与本地校验。
-- [`read-first-dashboard-design.md`](./read-first-dashboard-design.md)：只读优先「全局大盘」与新接入动态流设计方案。
-- [`desktop-web-parity.md`](./desktop-web-parity.md)：macOS 桌面端（SwiftUI）与网页端（Web UI）代码统一与混合分层架构方案。
-- [`product-roadmap-v2.md`](./product-roadmap-v2.md)：V2 演进方案——10 秒验收闭环、多 Agent MCP 底座与 UI/架构/性能深度审计（Phase A、Go 分层重构与 Phase B 已合入 `develop`）。
-- [`architecture-v3.md`](./architecture-v3.md)：V3 演进方案——`WorkDeck Bot`（可自定义）多引擎 ACP 底座、三概念边界、精简需求单与 Workflow 流水线、远程 GitHub Issue 单向协作。
-- [`notice-and-notifiers-rfc.md`](./notice-and-notifiers-rfc.md)：轻量通用信号与通知层（`Notice & Notifier`）设计方案——零 Git 心跳噪音的 `.runtime/probes.json`、去重防抖状态机、Bark / Webhook / macOS 多通道边沿推送与一键升级 TODO/TASK。
-- [`ship-log-and-commit-protocol-rfc.md`](./ship-log-and-commit-protocol-rfc.md)：零 Token 结构化自动提交协议（`.workdeck/` Git Trailers + `Co-Authored-By`）、`workdeck://` 深度链接、统一协作者品牌徽章与大盘「迭代与交付日志」。
+## 子系统设计规范（已落地 · 持续维护）
+
+- [`read-first-dashboard-design.md`](./read-first-dashboard-design.md)：只读优先「全局大盘」与新鲜度设计规范。
+- [`recurring-schedules-rfc.md`](./recurring-schedules-rfc.md)：周期性任务引擎（`SCHED-*`）与单心跳守护进程规范（v1.2+）。
+- [`notice-and-notifiers-rfc.md`](./notice-and-notifiers-rfc.md)：轻量信号与多通道通知层（`Notice & Notifier`）规范（v1.3+）。
+- [`agent-handoff-and-acp-rfc.md`](./agent-handoff-and-acp-rfc.md)：Agent 对话跳转（DeepLink）与 ACP Registry 宿主统一架构（v1.4+）。
+
+## 多 Agent 与编排集成
+
+- [`dual-session-multi-agent-architecture.md`](./dual-session-multi-agent-architecture.md)：双会话多 Agent 架构、配额治理与合规设计。
+- [`codex-worker.md`](./codex-worker.md)：Codex 后台定时接单、授权范围与冷却恢复指南。
+- [`orchestrator-integration.md`](./orchestrator-integration.md)：T3 Code、Orca 与 MCP 编排器集成指南。
+
+## 版本发布与历史归档
+
+- [`releases/v1.5.0.md`](./releases/v1.5.0.md)：WorkDeck v1.5.0 正式发布说明。
+- [`archive/product-roadmap-v2.md`](./archive/product-roadmap-v2.md)：历史归档——早期 V2 演进规划（已全部落地）。
+- [`archive/architecture-v3.md`](./archive/architecture-v3.md)：历史归档——早期 V3 WorkDeck Bot 构想（已被新架构替代）。

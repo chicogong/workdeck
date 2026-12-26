@@ -1,5 +1,8 @@
 # RFC: WorkDeck Notice & Notifier（轻量通用信号与通知层）
 
+> 状态：已落地 · 现行参考规范（v1.3+，Notice & Notifier 信号层与多通道通知已上线）
+
+
 > 状态：Implemented（v1.3 / `feat/notice-and-notifiers`）
 > 目标：为 WorkDeck 引入轻量级、零 Git 心跳噪音的信号层（`Notice`）与本机多通道通知层（`Notifier`），承接站点巡检、CI/Webhook 告警以及 WorkDeck 内部任务状态变更（`verify` / `blocked`），避免把高频巡检与瞬时告警直接塞进 `TODO` / `TASK` 污染工作区。
 

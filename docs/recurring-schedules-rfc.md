@@ -1,7 +1,10 @@
 # WorkDeck 周期性任务设计方案（RFC · v1.2.0）
 
+> 状态：已落地 · 现行参考规范（v1.2+，周期任务引擎与单心跳守护进程已投入日常使用）
+
+
 > 状态：v1.2.0 正式实现
-> 关联文档：[`architecture-v3.md`](./architecture-v3.md)、[`cross-device-remote-collab-plan.md`](./cross-device-remote-collab-plan.md)
+> 关联文档：[`architecture-v3.md`](./archive/architecture-v3.md)、[`cross-device-remote-collab-plan.md`](./cross-device-remote-collab-plan.md)
 
 ## 1. 设计目标
 
