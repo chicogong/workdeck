@@ -11,13 +11,13 @@ struct FilterTests {
   @Test("matchesProduct filters strictly by product field without body/title false positives")
   func testExactProductFilter() throws {
     let r1 = try decodeRecord(#"""
-    {"id":"TASK-1","title":"Build feature","state":"todo","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T10:00:00Z","revision":1,"product":"workdeck"}
+    {"id":"TASK-1","title":"Build feature","body":"body","state":"todo","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T10:00:00Z","revision":1,"product":"workdeck"}
     """#)
     let r2 = try decodeRecord(#"""
-    {"id":"TASK-2","title":"Mention workdeck in another product","state":"todo","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T10:00:00Z","revision":1,"product":"aimake-studio"}
+    {"id":"TASK-2","title":"Mention workdeck in another product","body":"body","state":"todo","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T10:00:00Z","revision":1,"product":"aimake-studio"}
     """#)
     let r3 = try decodeRecord(#"""
-    {"id":"TASK-3","title":"No product set","state":"todo","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T10:00:00Z","revision":1}
+    {"id":"TASK-3","title":"No product set","body":"body","state":"todo","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T10:00:00Z","revision":1}
     """#)
 
     #expect(WorkspaceModel.matchesProduct(r1, filter: "workdeck") == true)
@@ -31,10 +31,10 @@ struct FilterTests {
   @Test("filterDoneRecords filters completed tasks and todos by type, actor, and product")
   func testDoneFilters() throws {
     let t1 = try decodeRecord(#"""
-    {"id":"TASK-10","title":"Ship v1.8","state":"done","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T11:00:00Z","revision":2,"product":"workdeck","owner":"grok-bot","history":[{"at":"2026-12-26T11:00:00Z","actor":"grok-bot","action":"accept"}]}
+    {"id":"TASK-10","title":"Ship v1.8","body":"body","state":"done","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T11:00:00Z","revision":2,"product":"workdeck","owner":"grok-bot","history":[{"at":"2026-12-26T11:00:00Z","actor":"grok-bot","action":"accept"}]}
     """#)
     let td1 = try decodeRecord(#"""
-    {"id":"TODO-10","title":"Write notes","state":"completed","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T10:30:00Z","revision":2,"product":"aimake-studio","history":[{"at":"2026-12-26T10:30:00Z","actor":"human","action":"complete"}]}
+    {"id":"TODO-10","title":"Write notes","body":"body","state":"completed","created":"2026-12-26T10:00:00Z","updated":"2026-12-26T10:30:00Z","revision":2,"product":"aimake-studio","history":[{"at":"2026-12-26T10:30:00Z","actor":"human","action":"complete"}]}
     """#)
     let all = [t1, td1]
 

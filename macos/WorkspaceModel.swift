@@ -447,7 +447,7 @@ import UserNotifications
       return true
     }
   }
-  static func matchesProduct(_ r: WorkRecord, filter: String?) -> Bool {
+  nonisolated static func matchesProduct(_ r: WorkRecord, filter: String?) -> Bool {
     guard let pf = filter, !pf.isEmpty else { return true }
     let prod = r.parsedMeta.product?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     if pf == "__unassigned__" {
@@ -455,7 +455,7 @@ import UserNotifications
     }
     return prod.caseInsensitiveCompare(pf) == .orderedSame
   }
-  static func filterDoneRecords(
+  nonisolated static func filterDoneRecords(
     _ records: [WorkRecord],
     productFilter: String?,
     typeFilter: String?,
@@ -468,7 +468,7 @@ import UserNotifications
         if tf == "todo" && !r.isTodo { return false }
       }
       if let af = actorFilter, !af.isEmpty {
-        let actor = completedActor(for: r) ?? r.owner ?? r.assignee ?? r.reportBy ?? ""
+        let actor = r.completedActor ?? r.owner ?? r.assignee ?? r.reportBy ?? ""
         if actor.caseInsensitiveCompare(af) != .orderedSame { return false }
       }
       return true
