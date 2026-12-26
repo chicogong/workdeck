@@ -303,6 +303,16 @@ func renderStatusTable(w io.Writer, st workspace.WorkspaceStatus, useColor bool)
 		fmt.Fprintf(w, "\n%s (%d)\n", paint("[进行中 Doing]", ansiBold+ansiCyan, useColor), len(st.Highlights.Doing))
 		_ = renderRecordListTable(w, compactToRecords(st.Highlights.Doing), formatOptions{Format: formatTable, UseColor: useColor, Action: "list"})
 	}
+	if len(st.StaleChecked) > 0 {
+		fmt.Fprintf(w, "\n%s (%d)\n", paint("[全勾未 Report]", ansiBold+ansiYellow, useColor), len(st.StaleChecked))
+		for _, sc := range st.StaleChecked {
+			owner := sc.Owner
+			if owner == "" {
+				owner = "unassigned"
+			}
+			fmt.Fprintf(w, "  - %s  [%s · @%s · %d/%d · %dh]  %s\n", sc.ID, sc.Severity, owner, sc.ChecksDone, sc.ChecksDone, sc.AgeHours, sc.Title)
+		}
+	}
 	if len(st.Highlights.Verify) > 0 {
 		fmt.Fprintf(w, "\n%s (%d)\n", paint("[待验收 Verify]", ansiBold+ansiYellow, useColor), len(st.Highlights.Verify))
 		_ = renderRecordListTable(w, compactToRecords(st.Highlights.Verify), formatOptions{Format: formatTable, UseColor: useColor, Action: "list"})
@@ -347,6 +357,16 @@ func renderStatusMD(w io.Writer, st workspace.WorkspaceStatus) error {
 		fmt.Fprintf(w, "\n## Doing (%d)\n", len(st.Highlights.Doing))
 		for _, r := range compactToRecords(st.Highlights.Doing) {
 			fmt.Fprintln(w, formatRecordBulletMD(r))
+		}
+	}
+	if len(st.StaleChecked) > 0 {
+		fmt.Fprintf(w, "\n## Stale Checked Unreported (%d)\n", len(st.StaleChecked))
+		for _, sc := range st.StaleChecked {
+			owner := sc.Owner
+			if owner == "" {
+				owner = "unassigned"
+			}
+			fmt.Fprintf(w, "- `%s` [%s | @%s | %d/%d | %dh] %s\n", sc.ID, sc.Severity, owner, sc.ChecksDone, sc.ChecksDone, sc.AgeHours, sc.Title)
 		}
 	}
 	if len(st.Highlights.Verify) > 0 {

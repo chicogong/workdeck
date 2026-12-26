@@ -1191,6 +1191,9 @@ func (s *Store) scheduleTick(in Input) (any, error) {
 			return nil, err
 		}
 	}
+	if !in.DryRun {
+		s.reconcileStaleCheckedTasks(nowTime, actor)
+	}
 	return report, nil
 }
 

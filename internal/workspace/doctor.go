@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	workdeck "workdeck.local/workdeck"
 )
@@ -213,6 +214,18 @@ func runDoctor(dir, root string) (DoctorReport, error) {
 			} else {
 				recs = append(recs, "重跑 `workdeck worker install-daemon --interval 1800` 迁移日志至 ~/Library/Logs/WorkDeck/")
 			}
+		}
+	}
+	if staleAny, serr := readOnlyStore(dir, func(s *Store) (any, error) {
+		return findStaleCheckedTasks(s.Records, time.Now()), nil
+	}); serr == nil {
+		if stale := staleAny.([]StaleCheckedTask); len(stale) > 0 {
+			ids := make([]string, 0, min(len(stale), 5))
+			for i := 0; i < len(stale) && i < 5; i++ {
+				ids = append(ids, fmt.Sprintf("%s(%dh)", stale[i].ID, stale[i].AgeHours))
+			}
+			warnings = append(warnings, fmt.Sprintf("有 %d 个 doing 任务验收项已 100%% 勾选但超过 2h 未 report：%s", len(stale), strings.Join(ids, ", ")))
+			recs = append(recs, "确认完工并提交 `workdeck report <ID> ...`，或取消勾选继续推进")
 		}
 	}
 

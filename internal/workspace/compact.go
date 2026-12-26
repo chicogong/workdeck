@@ -75,6 +75,7 @@ type WorkspaceStatus struct {
 	Highlights   StatusHighlights     `json:"highlights"`
 	SchedulesDue []ScheduleDueSummary `json:"schedules_due"`
 	OpenNotices  []CompactRecord      `json:"open_notices"`
+	StaleChecked []StaleCheckedTask   `json:"stale_checked,omitempty"`
 	Sync         GitSyncStatus        `json:"sync"`
 }
 
@@ -258,6 +259,7 @@ func (s *Store) status() WorkspaceStatus {
 		},
 		SchedulesDue: schedulesDue,
 		OpenNotices:  openNotices,
+		StaleChecked: findStaleCheckedTasks(s.Records, nowTime),
 		Sync:         gitSyncStatus(s.Dir),
 	}
 }
