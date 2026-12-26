@@ -342,6 +342,9 @@ func (s *Store) run(in Input) (any, error) {
 			if in.Priority != "" && !strings.EqualFold(r.Priority, in.Priority) {
 				continue
 			}
+			if strings.TrimSpace(in.Reporter) != "" && !strings.EqualFold(r.Reporter, strings.TrimSpace(in.Reporter)) {
+				continue
+			}
 			if kindFilter != "" {
 				if kindFilter == "idea" && folder(r.ID) == "inbox" {
 					if r.Kind == "suggestion" {
@@ -536,7 +539,11 @@ func (s *Store) run(in Input) (any, error) {
 			}
 			r.DependsOn = deps
 		}
-		r.log(who(in.Actor), "capture", "")
+		captureActor := strings.TrimSpace(in.Actor)
+		if captureActor == "" && reporter != "" {
+			captureActor = reporter
+		}
+		r.log(who(captureActor), "capture", "")
 		return r, s.save(r)
 	case "schedule.add":
 		return s.scheduleAdd(in)
