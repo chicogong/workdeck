@@ -228,6 +228,14 @@ func runDoctor(dir, root string) (DoctorReport, error) {
 			recs = append(recs, "确认完工并提交 `workdeck report <ID> ...`，或取消勾选继续推进")
 		}
 	}
+	if gitSt.ConsecutivePushFailures >= syncPushFailureThreshold {
+		msg := fmt.Sprintf("Git 同步连续推送失败 %d 次（ahead=%d）", gitSt.ConsecutivePushFailures, gitSt.Ahead)
+		if gitSt.LastPushError != "" {
+			msg += "：" + gitSt.LastPushError
+		}
+		warnings = append(warnings, msg)
+		recs = append(recs, "检查阻断原因（例如 >1 MiB 附件或远端冲突），修复后运行 `workdeck sync auto` 清零告警")
+	}
 
 	return DoctorReport{
 		Healthy:         len(warnings) == 0,
