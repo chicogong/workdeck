@@ -636,7 +636,7 @@ struct TrayColumn: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }
-        HStack(spacing: 6) {
+        HStack(alignment: .bottom, spacing: 6) {
           Menu {
             Button("想法") {
               model.captureTodo = false

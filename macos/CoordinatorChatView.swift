@@ -14,6 +14,7 @@ struct CoordinatorChatView: View {
   @State private var renaming = false
   @State private var nameDraft = ""
   @State private var localDraft = ""
+  @FocusState private var composerFocused: Bool
 
   private var radarItems: [WorkRecord] {
     let urgent = model.records.filter {
@@ -72,7 +73,6 @@ struct CoordinatorChatView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
         }
-        Divider()
         composerBar
       }
     }
@@ -488,41 +488,111 @@ struct CoordinatorChatView: View {
     .background(Color(nsColor: .controlBackgroundColor))
   }
 
+  private var canSendComposer: Bool {
+    !chat.busy && !localDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
   private var composerBar: some View {
     VStack(alignment: .leading, spacing: 8) {
-      FlowRow(spacing: 6) {
-        quickPromptChip("总结本周关键进展", prompt: "请用 3 句话总结当前工作区近 7 天的核心进展与下一步重点。")
-        quickPromptChip("哪些 P1 还卡着？", prompt: "请列出目前所有 P0/P1 未完成的任务和待办，并标出卡点。")
-        quickPromptChip("聚类整理想法", prompt: "请扫描待整理想法（inbox），按产品聚类给出合并或归档建议。")
-      }
-      WorkDeckAutoGrowingTextField(
-        "向 \(chat.botName) 追问工作区状态…",
-        text: $localDraft,
-        minLines: 1,
-        maxLines: 8,
-        accessibilityLabel: "给 \(chat.botName) 发消息",
-        onSubmit: send
-      )
-      HStack {
-        if chat.busy {
-          ProgressView().controlSize(.small)
-          Text(chat.status).font(.caption).foregroundStyle(.secondary)
+      if localDraft.isEmpty && !chat.busy {
+        FlowRow(spacing: 6) {
+          quickPromptChip("总结本周关键进展", prompt: "请用 3 句话总结当前工作区近 7 天的核心进展与下一步重点。")
+          quickPromptChip("哪些 P1 还卡着？", prompt: "请列出目前所有 P0/P1 未完成的任务和待办，并标出卡点。")
+          quickPromptChip("聚类整理想法", prompt: "请扫描待整理想法（inbox），按产品聚类给出合并或归档建议。")
         }
-        Spacer()
-        if chat.busy {
-          Button("停止回复") { Task { await chat.interrupt() } }.disabled(chat.turnID == nil)
-        } else {
-          Text("⏎ 发送 · ⌥⏎ 换行")
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-          Button("发送", action: send)
-            .buttonStyle(WorkDeckPrimaryButtonStyle())
-            .disabled(localDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .transition(.opacity)
+      }
+
+      VStack(alignment: .leading, spacing: 0) {
+        TextField("向 \(chat.botName) 发消息…", text: $localDraft, axis: .vertical)
+          .textFieldStyle(.plain)
+          .font(.system(size: 13.5))
+          .lineLimit(1...8)
+          .fixedSize(horizontal: false, vertical: true)
+          .focused($composerFocused)
+          .onSubmit { send() }
+          .accessibilityLabel("给 \(chat.botName) 发消息")
+          .padding(.horizontal, 14)
+          .padding(.top, 11)
+          .padding(.bottom, 6)
+
+        HStack(spacing: 8) {
+          if chat.busy {
+            ProgressView().controlSize(.small)
+            Text(chat.status.isEmpty ? "正在思考…" : chat.status)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+          } else {
+            Text("⏎ 发送 · ⌥⏎ 换行")
+              .font(.system(size: 11))
+              .foregroundStyle(.tertiary)
+          }
+          Spacer()
+          if chat.busy {
+            Button {
+              Task { await chat.interrupt() }
+            } label: {
+              Image(systemName: "stop.fill")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Color.primary)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color.primary.opacity(0.10)))
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(chat.turnID == nil)
+            .help("停止回复")
+            .accessibilityLabel("停止回复")
+          } else {
+            Button(action: send) {
+              Image(systemName: "arrow.up")
+                .font(.system(size: 12.5, weight: .bold))
+                .foregroundStyle(canSendComposer ? Color.white : Color.secondary.opacity(0.5))
+                .frame(width: 28, height: 28)
+                .background(
+                  Circle().fill(canSendComposer ? adaptivePine : Color.primary.opacity(0.08))
+                )
+                .shadow(
+                  color: canSendComposer ? adaptivePine.opacity(0.28) : Color.clear,
+                  radius: 3,
+                  y: 1
+                )
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSendComposer)
             .help("发送消息给 \(chat.botName)")
+            .accessibilityLabel("发送")
+          }
         }
+        .padding(.horizontal, 10)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
       }
+      .background(
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+          .fill(Color(nsColor: .textBackgroundColor))
+          .shadow(
+            color: Color.black.opacity(composerFocused ? 0.09 : 0.045),
+            radius: composerFocused ? 10 : 6,
+            y: 2
+          )
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+          .strokeBorder(
+            composerFocused ? adaptivePine.opacity(0.65) : Color.primary.opacity(0.12),
+            lineWidth: composerFocused ? 1.5 : 1
+          )
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+      .onTapGesture { composerFocused = true }
+      .animation(.easeOut(duration: 0.14), value: localDraft)
     }
-    .padding(12)
+    .padding(.horizontal, 16)
+    .padding(.top, 8)
+    .padding(.bottom, 14)
   }
 
   private func quickPromptChip(_ label: String, prompt: String) -> some View {
@@ -530,10 +600,17 @@ struct CoordinatorChatView: View {
       sendPrompt(prompt)
     }
     .buttonStyle(.plain)
-    .font(.caption)
-    .padding(.horizontal, 8)
-    .padding(.vertical, 3)
-    .background(Capsule().fill(Color.primary.opacity(0.055)))
+    .font(.system(size: 11.5))
+    .padding(.horizontal, 10)
+    .padding(.vertical, 4)
+    .background(
+      Capsule()
+        .fill(Color(nsColor: .controlBackgroundColor))
+    )
+    .overlay(
+      Capsule()
+        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+    )
     .foregroundStyle(.secondary)
     .disabled(chat.busy)
   }
