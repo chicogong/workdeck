@@ -12,7 +12,16 @@
 4. **执行**。需要方案的任务先用 `plan` 提交并等待批准，批准后重新领取。用 `progress` 记进度，遇阻用 `block --note 原因`，需要人拍板决策时附带 `--need-decision` 触发置顶提醒。
 5. **验收**。执行者逐项 `check`，再用 `report` 提交结果、证据和体验步骤（包含真实 URL、端口、PR 或文档路径，双端自动提取为一键体验入口）。你可以亲自验收、退回修改，或委派另一个执行者独立复核。
 
-## 读哪份 Skill
+## 读哪份 Skill（CLI / Skills / MCP 三层分工）
+
+为避免工具 Schema 撑爆上下文，WorkDeck 明确三层职责边界：
+
+1. **CLI（唯一全功能事实源）**：凡有终端能力的 Coding Agent（Codex / Claude Code / Cursor / Grok Build / Antigravity / OpenCode）**优先直接调用 `workdeck` CLI**（零常驻工具 Token，支持 `--format md --compact` 与 `--json`）。
+2. **Skills（渐进式使用手册）**：教 Agent 何时分流、并发认领防撞与门禁红线，按需加载、体积轻量。
+3. **MCP（无 Shell 宿主的极简薄壳）**：仅服务 ChatGPT / Claude Desktop / 远程 Bot 等无终端宿主；`workdeck mcp` 通过 `--profile core|admin|full`（或 `WORKDECK_MCP_PROFILE`）分层暴露：
+   - **`core`（默认）**：仅暴露高频读写与完整验收闭环（含 `workdeck_accept`、`workdeck_todo_claim`、`workdeck_todo_release`），Schema 体积大幅瘦身；
+   - **`admin`**：在 `core` 基础上补充排班、Worker 管控、信号、周期与 `doctor`；
+   - **`full`**：向后兼容暴露全部历史工具。
 
 先运行 `workdeck workspace.paths` 核对根目录与数据目录。默认分别是 `~/Github` 和 `~/Github/.workdeck`。宿主定时任务应固定同一数据目录。
 

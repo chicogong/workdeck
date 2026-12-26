@@ -95,10 +95,10 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck agent.draft|agent.open --actor NAME [--state cursor|codex|claude|chatgpt|gemini|orca|t3code|linked] [--note 消息]
   workdeck agent.bind --actor NAME --path 对话链接 [--revision 修订]
   workdeck serve [--open]                        启动本机 Web 控制台（随机端口，输出带 #token 的访问链接）
-  workdeck open | mcp [--http 127.0.0.1:8787] [--token SECRET]  启动桌面端或 MCP 服务（--http 固定端口）
+  workdeck open | mcp [--profile core|admin|full] [--http 127.0.0.1:8787] [--token SECRET]  启动桌面端或 MCP 服务（默认 core 精简工具集）
 
 通用参数  --dir 数据目录  --catalog-root 多仓容器  --format auto|table|md|json  --json  --compact  --limit N  --id-only
-环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_FORMAT  WORKDECK_MCP_TOKEN
+环境变量  WORKDECK_HOME  WORKDECK_CATALOG  WORKDECK_FORMAT  WORKDECK_MCP_TOKEN  WORKDECK_MCP_PROFILE
 说明：兼容 todo.add / todo.list / todo.update / todo.set / todo.move / inbox.* / add / list / delegate 等旧写法。
 输出格式：交互终端（TTY）默认 table（可读表格/详情卡片），管道与脚本默认 json；AI/Agent 推荐 --format md（紧凑 Markdown）或 --json --compact。idea prompt 默认输出纯文本。`
 
@@ -118,6 +118,7 @@ func Run(args []string) error {
 	var pos []string
 	var file, mcpHTTP, formatFlag string
 	mcpToken := os.Getenv("WORKDECK_MCP_TOKEN")
+	mcpProfile := os.Getenv("WORKDECK_MCP_PROFILE")
 	var parent, openBrowser, explicitJSON, idOnly, showVersion bool
 	limit := -1
 	for i := 0; i < len(args); i++ {
@@ -407,6 +408,8 @@ func Run(args []string) error {
 			mcpHTTP = v
 		case "--token":
 			mcpToken = v
+		case "--profile":
+			mcpProfile = v
 		case "--index", "--revision":
 			x, e := strconv.Atoi(v)
 			if e != nil || x < 1 {
@@ -639,7 +642,7 @@ func Run(args []string) error {
 		return nil
 	}
 	if in.Action == "mcp" {
-		return mcp.Serve(dir, root, mcpHTTP, mcpToken)
+		return mcp.ServeWithProfile(dir, root, mcpHTTP, mcpToken, mcpProfile)
 	}
 	var out any
 	switch in.Action {

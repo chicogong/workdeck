@@ -18,7 +18,7 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 	if err := workspace.InitDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	m := &mcpServer{dir: dir, root: dir}
+	m := &mcpServer{dir: dir, root: dir, profile: ProfileFull}
 	input := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
@@ -42,8 +42,8 @@ func TestMCPStdioLifecycleAndTodoTools(t *testing.T) {
 			Tools []mcpTool `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 53 {
-		t.Fatalf("unexpected tools/list response (want 53 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 56 {
+		t.Fatalf("unexpected tools/list response (want 56 tools, got %d): %s", len(listResp.Result.Tools), lines[1])
 	}
 
 	var addResp struct {
@@ -87,7 +87,7 @@ func TestMCPHTTPBearerAuthAndNonLoopbackGuard(t *testing.T) {
 	if err := workspace.InitDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	m := &mcpServer{dir: dir, root: dir}
+	m := &mcpServer{dir: dir, root: dir, profile: ProfileFull}
 	if err := m.serveHTTP("0.0.0.0:8787", ""); err == nil {
 		t.Fatal("expected non-loopback HTTP server without token to be rejected")
 	}
@@ -173,7 +173,7 @@ func TestMCPFullTaskLifecycleAndDependsOn(t *testing.T) {
 	if err := workspace.InitDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	m := &mcpServer{dir: dir, root: dir}
+	m := &mcpServer{dir: dir, root: dir, profile: ProfileFull}
 	call := func(name string, args map[string]any) (any, error) {
 		raw, _ := json.Marshal(args)
 		return m.callTool(name, raw)
@@ -282,7 +282,7 @@ func TestMCPUpdateAndCancelTodo(t *testing.T) {
 	if err := workspace.InitDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	m := &mcpServer{dir: dir, root: dir}
+	m := &mcpServer{dir: dir, root: dir, profile: ProfileFull}
 	call := func(name string, args map[string]any) (any, error) {
 		raw, _ := json.Marshal(args)
 		return m.callTool(name, raw)
@@ -340,7 +340,7 @@ func TestMCPScheduleTools(t *testing.T) {
 	if err := workspace.InitDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	m := &mcpServer{dir: dir, root: dir}
+	m := &mcpServer{dir: dir, root: dir, profile: ProfileFull}
 	call := func(name string, args map[string]any) (any, error) {
 		raw, _ := json.Marshal(args)
 		return m.callTool(name, raw)
@@ -419,7 +419,7 @@ func TestMCPNoticeTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("WORKDECK_NOTIFIERS_CONFIG", dir+"/missing-notifiers.yaml")
-	m := &mcpServer{dir: dir, root: dir}
+	m := &mcpServer{dir: dir, root: dir, profile: ProfileFull}
 	call := func(name string, args map[string]any) (any, error) {
 		raw, _ := json.Marshal(args)
 		return m.callTool(name, raw)
@@ -880,4 +880,94 @@ func mustCallMCP(t *testing.T, call func(string, map[string]any) (any, error), n
 		t.Fatalf("MCP %s failed: %v", name, err)
 	}
 	return out
+}
+
+func TestMCPProfilesAndSizeReduction(t *testing.T) {
+	if _, err := ParseProfile("bogus"); err == nil {
+		t.Fatal("expected invalid profile to return an error")
+	}
+	coreTools := mcpToolsForProfile(ProfileCore)
+	adminTools := mcpToolsForProfile(ProfileAdmin)
+	fullTools := mcpToolsForProfile(ProfileFull)
+
+	coreJSON, _ := json.Marshal(coreTools)
+	adminJSON, _ := json.Marshal(adminTools)
+	fullJSON, _ := json.Marshal(fullTools)
+	reduction := 100.0 * float64(len(fullJSON)-len(coreJSON)) / float64(len(fullJSON))
+	t.Logf("tools/list bytes: core=%d (%d tools), admin=%d (%d tools), full=%d (%d tools), core reduction=%.1f%%",
+		len(coreJSON), len(coreTools), len(adminJSON), len(adminTools), len(fullJSON), len(fullTools), reduction)
+
+	if len(coreTools) != len(coreToolSet) {
+		t.Fatalf("expected %d core tools, got %d", len(coreToolSet), len(coreTools))
+	}
+	if len(fullTools) != 56 {
+		t.Fatalf("expected 56 full tools, got %d", len(fullTools))
+	}
+	if !(len(coreTools) < len(adminTools) && len(adminTools) < len(fullTools)) {
+		t.Fatalf("expected strict profile sizing core < admin < full, got %d / %d / %d", len(coreTools), len(adminTools), len(fullTools))
+	}
+	if reduction < 80.0 || len(coreJSON) > 10000 {
+		t.Fatalf("expected core schema reduction >=80%% and <=10KB, got %.1f%% (%d bytes)", reduction, len(coreJSON))
+	}
+
+	// Default server advertises core profile + initialize instructions.
+	dir := t.TempDir()
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	m := &mcpServer{dir: dir, root: dir}
+	initResp := m.handle(mcpRequest{JSONRPC: "2.0", ID: json.RawMessage("1"), Method: "initialize"})
+	resMap := initResp.Result.(map[string]any)
+	info := resMap["serverInfo"].(map[string]any)
+	if info["profile"] != ProfileCore {
+		t.Fatalf("expected default profile=core, got %v", info["profile"])
+	}
+	listResp := m.handle(mcpRequest{JSONRPC: "2.0", ID: json.RawMessage("2"), Method: "tools/list"})
+	listed := listResp.Result.(map[string]any)["tools"].([]mcpTool)
+	if len(listed) != len(coreToolSet) {
+		t.Fatalf("expected default tools/list=%d, got %d", len(coreToolSet), len(listed))
+	}
+
+	// Exercise the 3 newly added core lifecycle tools: todo_claim, todo_release, accept.
+	call := func(name string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return m.callTool(name, raw)
+	}
+	todo := mustCallMCP(t, call, "workdeck_add_todo", map[string]any{
+		"title": "MCP claim/release smoke", "body": "verify lifecycle", "actor": "chatgpt",
+	}).(workspace.Record)
+	claimedTodo := mustCallMCP(t, call, "workdeck_todo_claim", map[string]any{
+		"id": todo.ID, "actor": "agy", "note": "checking",
+	}).(workspace.Record)
+	if claimedTodo.Owner != "agy" {
+		t.Fatalf("expected todo owner agy, got %q", claimedTodo.Owner)
+	}
+	releasedTodo := mustCallMCP(t, call, "workdeck_todo_release", map[string]any{
+		"id": todo.ID, "actor": "agy",
+	}).(workspace.Record)
+	if releasedTodo.Owner != "" {
+		t.Fatalf("expected todo released, got owner %q", releasedTodo.Owner)
+	}
+
+	task := mustCallMCP(t, call, "workdeck_add_task", map[string]any{
+		"title": "MCP accept smoke", "body": "body", "product": "workdeck", "verify": true, "criteria": []string{"pass"},
+	}).(workspace.Record)
+	_, err := workspace.Dispatch(dir, dir, workspace.Input{Action: "ready", ID: task.ID, Actor: "human"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCallMCP(t, call, "workdeck_claim", map[string]any{"id": task.ID, "actor": "codex"})
+	mustCallMCP(t, call, "workdeck_check", map[string]any{"id": task.ID, "actor": "codex", "index": 1})
+	rep := mustCallMCP(t, call, "workdeck_report", map[string]any{
+		"id": task.ID, "actor": "codex", "note": "done", "evidence": "ok", "steps": "check",
+	}).(workspace.Record)
+	if rep.State != "verify" {
+		t.Fatalf("expected verify state, got %s", rep.State)
+	}
+	accepted := mustCallMCP(t, call, "workdeck_accept", map[string]any{
+		"id": task.ID, "actor": "human", "note": "verified",
+	}).(workspace.Record)
+	if accepted.State != "done" {
+		t.Fatalf("expected accepted task state=done, got %s", accepted.State)
+	}
 }
