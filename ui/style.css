@@ -350,7 +350,9 @@ main {
   padding: 2px 1px;
   border: 0;
   resize: vertical;
+  field-sizing: content;
   min-height: 40px;
+  max-height: 220px;
   background: transparent;
   font-size: 15px;
   width: 100%;
