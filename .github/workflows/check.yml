@@ -4,12 +4,53 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 concurrency:
   group: workdeck-checks-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
+  changes:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.detect.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            echo "mac-chat: forced via workflow_dispatch" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          elif [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            echo "mac-chat: default true (no comparable base commit)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          else
+            changed="$(git diff --name-only "${BEFORE_SHA}..${HEAD_SHA}")"
+          fi
+          if printf '%s\n' "$changed" | grep -Eq '^(macos/|Tests/|Package\.|scripts/build\.sh$|VERSION$|\.github/workflows/check\.yml$)'; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            echo "mac-chat: enabled (macOS/build/workflow files changed)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+            echo "mac-chat: skipped (no macOS/build/workflow files changed)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   protocol:
     timeout-minutes: 15
     runs-on: ubuntu-latest
@@ -28,8 +69,10 @@ jobs:
       - run: ./scripts/check-release-meta.sh
 
   mac-chat:
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.macos == 'true' }}
     timeout-minutes: 20
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
