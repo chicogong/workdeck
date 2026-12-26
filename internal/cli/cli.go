@@ -31,8 +31,9 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck logs [--source all|tick|workers] [--tail N]             (只读查看守护进程日志，自动兼容旧临时路径)
 
 [记录与编辑]
-  workdeck idea add --body 原话 [--kind suggestion] [--source-url 链接] [--reporter 提出人] (兼容: inbox add)
-  workdeck suggestion add --body 建议 [--reporter 提出人] [--source-url 链接] [--product 产品]
+  workdeck idea add --body 原话 [--title 标题] [--priority P2] [--product 产品] [--kind suggestion] [--source-url 链接] [--reporter 提出人] [--actor 来源] (兼容: inbox add)
+  workdeck idea show IDEA | idea list [--product 产品] [--priority P2] [--reporter 提出人] [--compact]
+  workdeck suggestion add --body 建议 [--title 标题] [--priority P2] [--product 产品] [--reporter 提出人] [--source-url 链接] [--actor 来源]
   workdeck suggestion adopt IDEA [--target todo|task] | suggestion decline IDEA --note 原因
   workdeck idea update IDEA --body 正文 [--title 标题] [--priority P1] [--product 产品] [--actor 来源]
   workdeck idea append IDEA --body 追加内容 [--note 说明] [--actor 来源] (往已有灵感正文末尾追加)
@@ -452,14 +453,23 @@ func Run(args []string) error {
 	switch in.Action {
 	case "inbox", "idea":
 		if len(pos) > 0 {
-			in.Action = "inbox." + pos[0]
+			sub := pos[0]
 			pos = pos[1:]
+			if sub == "show" {
+				in.Action = "show"
+			} else {
+				in.Action = "inbox." + sub
+			}
 		}
 	case "suggestion":
 		if len(pos) > 0 {
 			sub := pos[0]
 			pos = pos[1:]
-			in.Action = "inbox." + sub
+			if sub == "show" {
+				in.Action = "show"
+			} else {
+				in.Action = "inbox." + sub
+			}
 			if (sub == "list" || sub == "add") && in.Kind == "" {
 				in.Kind = "suggestion"
 			}
