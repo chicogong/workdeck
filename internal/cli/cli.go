@@ -26,7 +26,9 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck suggestion list [--suggestion-state pending|adopted|declined] [--pending] [--product 产品] [--compact]
   workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品] [--include-archived] [--compact]
   workdeck ready [--product 产品] [--priority P1] [--actor NAME] [--compact] (无 ID 时返回未阻塞的活跃待办与任务队列)
-  workdeck resource|activity|doc.pr.comments --path 文档或仓库路径
+  workdeck resource|activity|doc.pr.comments --path 文档或仓库路径  (activity 为单仓 GitHub 活动；看账本统计用 stats)
+  workdeck stats [--days 7|30] [--product 产品]                    (只读统计：吞吐、周期、积压年龄、按 Agent 与元数据卫生)
+  workdeck logs [--source all|tick|workers] [--tail N]             (只读查看守护进程日志，自动兼容旧临时路径)
 
 [记录与编辑]
   workdeck idea add --body 原话 [--kind suggestion] [--source-url 链接] [--reporter 提出人] (兼容: inbox add)
@@ -344,6 +346,20 @@ func Run(args []string) error {
 				return fmt.Errorf("%s 需要正整数", k)
 			}
 			in.FailureThreshold = x
+		case "--source":
+			in.LogSource = v
+		case "--tail":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 1 {
+				return fmt.Errorf("%s 需要正整数", k)
+			}
+			in.Tail = x
+		case "--days":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 1 {
+				return fmt.Errorf("%s 需要正整数", k)
+			}
+			in.Days = x
 		case "--interval":
 			x, e := strconv.Atoi(v)
 			if e != nil || x < 1 {

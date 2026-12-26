@@ -132,7 +132,9 @@ func scheduleInstallDaemon(dir string, in Input) (DaemonStatus, error) {
 		}
 	}
 	binPath := resolveWorkdeckBinary()
-	logPath := filepath.Join(os.TempDir(), LaunchdLabel+".log")
+	logDir := DefaultLogsDir()
+	_ = os.MkdirAll(logDir, 0755)
+	logPath := filepath.Join(logDir, LaunchdLabel+".log")
 	content := RenderLaunchdPlistWithSync(binPath, dir, in.HostTag, logPath, interval, in.WithSync)
 
 	st := DaemonStatus{
@@ -210,11 +212,16 @@ func scheduleDaemonStatus(in Input) (DaemonStatus, error) {
 	}
 	_, statErr := os.Stat(plistPath)
 	installed := statErr == nil
+	logPath := ""
+	if installed {
+		logPath = plistConfiguredLogPath(plistPath)
+	}
 	return DaemonStatus{
 		Platform:  runtime.GOOS,
 		Label:     LaunchdLabel,
 		PlistPath: plistPath,
 		Installed: installed,
 		Loaded:    installed && launchctlLoaded(),
+		LogPath:   logPath,
 	}, nil
 }
