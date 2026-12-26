@@ -384,7 +384,13 @@ struct SyncHistoryListView: View {
 struct SyncHistoryDetailView: View {
   @ObservedObject var model: WorkspaceModel
   let commit: SyncHistoryCommit?
+  private enum OverviewTab: String, CaseIterable, Identifiable {
+    case timeline
+    case contributors
+    var id: String { rawValue }
+  }
   @State private var showRawMessage = false
+  @State private var overviewTab: OverviewTab = .timeline
 
   var body: some View {
     if let c = commit {
@@ -396,20 +402,44 @@ struct SyncHistoryDetailView: View {
 
   private var overviewPage: some View {
     let h = model.syncHistory
+    let delivery = WorkTimelineBuilder.deliverySummary(records: model.records)
+    let proactive = WorkTimelineBuilder.proactiveStats(records: model.records)
     return DetailPage(
       label: model.L("提交历史", "Commit History"),
-      title: model.L("工作区提交与协作者统计", "Workspace Commits & Contributors"),
+      title: model.L("实时完成时间线与协作者统计", "Live Timeline & Contributors"),
       icon: "clock.arrow.circlepath"
     ) {
       if let h {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-          statBox(title: model.L("最近提交", "Recent Commits"), value: "\(h.totalCommits)", sub: model.L("分支 \(h.branch)", "Branch \(h.branch)"))
-          statBox(title: model.L("结构化里程碑", "Structured"), value: "\(h.structuredCount)", sub: model.L("零 Token 自动生成", "Zero-token protocol"))
-          statBox(title: model.L("待推送远端", "Unpushed"), value: "\(h.aheadCount)", sub: h.hookInstalled ? model.L("Hook 秒推已开启", "Hook active") : model.L("未开启 Hook", "Hook off"))
+          statBox(title: model.L("最近提交", "Recent Commits"), value: "\(h.totalCommits)", sub: model.L("分支 \(h.branch) · 待推 \(h.aheadCount)", "Branch \(h.branch) · \(h.aheadCount) ahead"))
+          statBox(title: model.L("交付与完成", "Delivered"), value: "\(delivery.completed)", sub: delivery.pendingVerify > 0 ? model.L("待验收 \(delivery.pendingVerify) 项", "\(delivery.pendingVerify) pending verify") : model.L("任务与待办闭环", "Tasks & TODOs closed"))
+          statBox(title: model.L("✦ 主动发现闭环", "✦ Proactive Closed"), value: proactive.total > 0 ? "\(proactive.closed)/\(proactive.total)" : "0", sub: model.L("Agent 主动巡检发现", "Agent proactive discoveries"))
           statBox(title: model.L("活跃协作者", "Contributors"), value: "\(h.actors.count)", sub: model.L("含真人与 AI Agent", "Human & AI Agents"))
         }
 
-        if !h.actors.isEmpty {
+        HStack(spacing: 6) {
+          ForEach(OverviewTab.allCases) { tab in
+            let active = overviewTab == tab
+            Button {
+              overviewTab = tab
+            } label: {
+              Text(tab == .timeline ? model.L("实时时间线", "Live Timeline") : model.L("协作者分布", "Contributors"))
+                .font(.caption.weight(active ? .semibold : .medium))
+                .lineLimit(1)
+                .foregroundStyle(active ? Color.white : Color.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(active ? adaptivePine : Color.secondary.opacity(0.11)))
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(.plain)
+          }
+          Spacer()
+        }
+
+        if overviewTab == .timeline {
+          LiveTimelineSectionView(model: model, commits: h.commits)
+        } else if !h.actors.isEmpty {
           VStack(alignment: .leading, spacing: 10) {
             Text(model.L("协作者提交分布", "Commits by Contributor"))
               .font(.headline)

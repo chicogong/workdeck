@@ -764,22 +764,8 @@ struct RecordDetail: View {
       }
       if r.isTask || r.isIdea || r.isTodo || r.isNotice {
         let entries = Array((r.history ?? []).reversed())
-        WorkDeckDisclosure(title: "记录", count: entries.count, isExpanded: $showHistory) {
-          VStack(alignment: .leading, spacing: 6) {
-            if entries.isEmpty {
-              Text("暂无流转记录").font(.caption).foregroundStyle(.secondary)
-            } else {
-              ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
-                Text(
-                  [e.actor, eventNames[e.action] ?? e.action, String(e.at.prefix(10))].joined(
-                    separator: " · ")
-                ).font(.caption).foregroundStyle(.secondary)
-                if let note = e.note, !note.isEmpty {
-                  Text(note).font(.callout).textSelection(.enabled)
-                }
-              }
-            }
-          }.frame(maxWidth: .infinity, alignment: .leading)
+        WorkDeckDisclosure(title: "流转时间线", count: entries.count, isExpanded: $showHistory) {
+          RecordHistoryTimelineView(entries: entries)
         }
       }
     }
