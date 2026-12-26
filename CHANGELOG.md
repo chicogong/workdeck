@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-26
+
+### Changed & Hardened
+- **CI/CD & Release Pipeline Hardening (`.github/workflows/*`)**:
+  - Pinned `actions/checkout`, `actions/setup-go`, and `actions/setup-node` to immutable commit SHAs with `persist-credentials: false`, explicit `timeout-minutes`, `concurrency` groups, and least-privilege `permissions` across all 5 workflows.
+  - Fixed `package.yml` manual `workflow_dispatch` by adding `inputs.tag` and tag checkout ref (aligned with `publish-npm.yml` and `release-macos.yml`).
+- **Automated Release Metadata Gate (`scripts/check-release-meta.sh`, `Makefile` `test-meta`, `check.yml`)**: Enforces `VERSION` ↔ `macos/Info.plist` ↔ `CHANGELOG.md` ↔ `README.md`/`README.en.md` parity, `packaging/npm/package.json` validity, and GitHub Actions YAML validation on every PR and push.
+- **Sync, Doctor & Stats Reliability (`#47`)**: Aligned 1 MiB attachment cap in `sync auto`, trusted persistent LaunchAgent plist log path in `doctor`, and added `other` bucket to `stats`.
+- **Documentation**: Updated `README.md` and `README.en.md` release badges and download links from `v1.6.0` to `v1.9.1`.
+
 ## [1.9.0] - 2026-12-26
 
 ### Added

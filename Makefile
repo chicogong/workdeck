@@ -1,4 +1,4 @@
-.PHONY: help check test test-go test-js test-flow test-ui build install install-safe dev watch clean
+.PHONY: help check test test-go test-js test-meta test-flow test-ui build install install-safe dev watch clean
 
 APP_DEST := /Applications/WorkDeck.app
 NPM_ROOT := $(shell npm root -g 2>/dev/null)
@@ -18,7 +18,7 @@ help:
 	@echo "  make install-safe 构建并通过后台分离进程安全替换应用（防止应用内 Bot 自杀）"
 	@echo "  make clean     清理本地 build/ 产物与缓存"
 
-check: test-go test-js test-flow
+check: test-go test-js test-meta test-flow
 
 test: check
 
@@ -28,6 +28,9 @@ test-go:
 
 test-js:
 	node --check ui/helpers.js && node --check ui/app.js && node --check ui/workspace.js && node --check ui/markdown.js
+
+test-meta:
+	./scripts/check-release-meta.sh
 
 test-flow:
 	mkdir -p build

@@ -11,10 +11,13 @@ permissions:
   contents: read
 jobs:
   protocol:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: go vet ./...
@@ -22,17 +25,20 @@ jobs:
       - run: go build -o build/workdeck ./cmd/workdeck
       - run: python3 scripts/test_flow.py
       - run: node --check ui/helpers.js && node --check ui/app.js && node --check ui/workspace.js && node --check ui/markdown.js
+      - run: ./scripts/check-release-meta.sh
 
   mac-chat:
     timeout-minutes: 20
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: ./scripts/build.sh
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
       - run: npm install --prefix "$RUNNER_TEMP/acp-tools" --no-audit --no-fund @opencode/cli@2.4.3

@@ -6,15 +6,20 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag (e.g. v1.4.0)
+        description: Release tag (e.g. v1.9.1)
         required: true
         type: string
+
+concurrency:
+  group: release-macos-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   build-macos-release:
+    timeout-minutes: 25
     runs-on: macos-15
     steps:
       - name: Resolve release tag
@@ -30,11 +35,12 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
 
-      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -43,6 +49,7 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
+          set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
           test "$TAG" = "v$version"
           ./scripts/build.sh

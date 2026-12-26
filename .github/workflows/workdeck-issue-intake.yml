@@ -4,25 +4,30 @@ on:
   issues:
     types: [opened, labeled]
 
+permissions:
+  contents: read
+
 jobs:
   import-to-workdeck:
+    timeout-minutes: 10
     if: contains(github.event.issue.labels.*.name, 'workdeck') && vars.WORKDECK_DATA_REPO != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout WorkDeck tooling
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           path: workdeck-tool
 
       - name: Checkout private .workdeck data repo
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ vars.WORKDECK_DATA_REPO }}
           token: ${{ secrets.WORKDECK_DATA_TOKEN }}
           path: workdeck-data
 
       - name: Setup Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: workdeck-tool/go.mod
 

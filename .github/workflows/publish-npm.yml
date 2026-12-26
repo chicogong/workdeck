@@ -22,6 +22,7 @@ jobs:
   publish:
     name: Publish workdeck to npm (OIDC Trusted Publishing)
     if: startsWith(inputs.tag || github.ref_name, 'v')
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tagged release
@@ -57,7 +58,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          version=$(cat VERSION)
+          version=$(tr -d '[:space:]' < VERSION)
           if [[ "$RELEASE_TAG" != "v$version" ]]; then
             echo "::error::The release tag ($RELEASE_TAG) must match VERSION ($version)."
             exit 1
