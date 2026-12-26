@@ -56,15 +56,25 @@ install: build
 	rm -rf "$(APP_DEST)"
 	cp -R build/WorkDeck.app "$(APP_DEST)"
 	@if [ -d "$$(dirname "$(NPM_BIN)")" ]; then \
-		cp build/workdeck "$(NPM_BIN)"; \
-		echo "Synced global CLI -> $(NPM_BIN)"; \
+		tmp="$(NPM_BIN).new.$$$$"; \
+		if cp build/workdeck "$$tmp" && { [ "$$(uname -s)" != "Darwin" ] || codesign --force --sign - "$$tmp"; } && mv -f "$$tmp" "$(NPM_BIN)"; then \
+			echo "Synced global CLI -> $(NPM_BIN)"; \
+		else \
+			rm -f "$$tmp"; \
+			exit 1; \
+		fi; \
 	fi
 	open "$(APP_DEST)"
 
 install-safe: build
 	@if [ -d "$$(dirname "$(NPM_BIN)")" ]; then \
-		cp build/workdeck "$(NPM_BIN)"; \
-		echo "Synced global CLI -> $(NPM_BIN)"; \
+		tmp="$(NPM_BIN).new.$$$$"; \
+		if cp build/workdeck "$$tmp" && { [ "$$(uname -s)" != "Darwin" ] || codesign --force --sign - "$$tmp"; } && mv -f "$$tmp" "$(NPM_BIN)"; then \
+			echo "Synced global CLI -> $(NPM_BIN)"; \
+		else \
+			rm -f "$$tmp"; \
+			exit 1; \
+		fi; \
 	fi
 	@nohup sh -c 'sleep 2; killall WorkDeck 2>/dev/null || true; sleep 1; rm -rf "$(APP_DEST)" && cp -R "$(CURDIR)/build/WorkDeck.app" "$(APP_DEST)" && open "$(APP_DEST)"' >/tmp/workdeck-swap.log 2>&1 </dev/null &
 	@echo "Detached swap scheduled (2s delay) -> /tmp/workdeck-swap.log"

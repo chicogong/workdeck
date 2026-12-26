@@ -26,9 +26,26 @@ ensure_bundle_skeleton() {
   plutil -replace CFBundleVersion -string "${version%%-*}" "$DEV_APP/Contents/Info.plist" >/dev/null
 }
 
+atomic_install_bin() {
+  src="$1"
+  dst="$2"
+  tmp="$(mktemp "$(dirname "$dst")/.tmp.XXXXXX")"
+  cp "$src" "$tmp"
+  chmod 755 "$tmp"
+  if [ "$(uname -s)" = "Darwin" ]; then
+    codesign --force --sign - "$tmp" >/dev/null 2>&1 || true
+  fi
+  mv -f "$tmp" "$dst"
+}
+
 build_go() {
   echo "[dev] Building Go CLI (incremental)..."
-  go build -o "$DEV_APP/Contents/MacOS/workdeck-cli" ./cmd/workdeck
+  tmp_go="$(mktemp "$DEV_APP/Contents/MacOS/.cli.XXXXXX")"
+  go build -o "$tmp_go" ./cmd/workdeck
+  if [ "$(uname -s)" = "Darwin" ]; then
+    codesign --force --sign - "$tmp_go" >/dev/null 2>&1 || true
+  fi
+  mv -f "$tmp_go" "$DEV_APP/Contents/MacOS/workdeck-cli"
 }
 
 build_swift() {
@@ -36,7 +53,7 @@ build_swift() {
   export MACOSX_DEPLOYMENT_TARGET=13.0
   swift build --product WorkDeck --disable-automatic-resolution
   swift_bin=$(swift build --show-bin-path)
-  cp "$swift_bin/WorkDeck" "$DEV_APP/Contents/MacOS/WorkDeck"
+  atomic_install_bin "$swift_bin/WorkDeck" "$DEV_APP/Contents/MacOS/WorkDeck"
 }
 
 hot_restart() {
