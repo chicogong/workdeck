@@ -246,10 +246,12 @@ func compactToRecords(items []workspace.CompactRecord) []workspace.Record {
 			Updated:         c.Updated,
 			Revision:        c.Revision,
 			Checks:          checks,
-			Severity:        c.Severity,
-			NoticeKey:       c.NoticeKey,
-			Occurrences:     c.Occurrences,
-			LastSeenAt:      c.LastSeenAt,
+			NoticeFields: workspace.NoticeFields{
+				Severity:    c.Severity,
+				NoticeKey:   c.NoticeKey,
+				Occurrences: c.Occurrences,
+				LastSeenAt:  c.LastSeenAt,
+			},
 		})
 	}
 	return out

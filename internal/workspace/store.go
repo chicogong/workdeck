@@ -41,8 +41,58 @@ type Comment struct {
 	Body  string `json:"body" yaml:"body"`
 }
 
+// ScheduleFields groups recurring-schedule and generated-instance metadata embedded into Record.
+type ScheduleFields struct {
+	ScheduleMode     string `json:"schedule_mode,omitempty" yaml:"schedule_mode,omitempty"`
+	ScheduleSpec     string `json:"schedule_spec,omitempty" yaml:"schedule_spec,omitempty"`
+	Timezone         string `json:"timezone,omitempty" yaml:"timezone,omitempty"`
+	MissPolicy       string `json:"miss_policy,omitempty" yaml:"miss_policy,omitempty"`
+	ScheduleTarget   string `json:"schedule_target,omitempty" yaml:"schedule_target,omitempty"`
+	DispatchMode     string `json:"dispatch_mode,omitempty" yaml:"dispatch_mode,omitempty"`
+	HostTag          string `json:"host_tag,omitempty" yaml:"host_tag,omitempty"`
+	AutoReady        bool   `json:"auto_ready,omitempty" yaml:"auto_ready,omitempty"`
+	ActiveInstanceID string `json:"active_instance_id,omitempty" yaml:"active_instance_id,omitempty"`
+	LastRunAt        string `json:"last_run_at,omitempty" yaml:"last_run_at,omitempty"`
+	LastPeriodKey    string `json:"last_period_key,omitempty" yaml:"last_period_key,omitempty"`
+	NextRunAt        string `json:"next_run_at,omitempty" yaml:"next_run_at,omitempty"`
+	ScheduleID       string `json:"schedule_id,omitempty" yaml:"schedule_id,omitempty"`
+	PeriodKey        string `json:"period_key,omitempty" yaml:"period_key,omitempty"`
+}
+
+// NoticeFields groups monitoring-signal metadata embedded into Record.
+type NoticeFields struct {
+	NoticeKey        string `json:"notice_key,omitempty" yaml:"notice_key,omitempty"`
+	Severity         string `json:"severity,omitempty" yaml:"severity,omitempty"`
+	SourceKind       string `json:"source_kind,omitempty" yaml:"source_kind,omitempty"`
+	Occurrences      int    `json:"occurrences,omitempty" yaml:"occurrences,omitempty"`
+	FailureThreshold int    `json:"failure_threshold,omitempty" yaml:"failure_threshold,omitempty"`
+	FirstSeenAt      string `json:"first_seen_at,omitempty" yaml:"first_seen_at,omitempty"`
+	LastSeenAt       string `json:"last_seen_at,omitempty" yaml:"last_seen_at,omitempty"`
+	ResolvedAt       string `json:"resolved_at,omitempty" yaml:"resolved_at,omitempty"`
+	SnoozedUntil     string `json:"snoozed_until,omitempty" yaml:"snoozed_until,omitempty"`
+	NotifiedAt       string `json:"notified_at,omitempty" yaml:"notified_at,omitempty"`
+}
+
+// AgentFields groups roster/worker configuration metadata embedded into Record.
+type AgentFields struct {
+	AgentHarness     string   `json:"agent_harness,omitempty" yaml:"agent_harness,omitempty"`
+	AgentSessionMode string   `json:"agent_session_mode,omitempty" yaml:"agent_session_mode,omitempty"`
+	AgentModel       string   `json:"agent_model,omitempty" yaml:"agent_model,omitempty"`
+	AgentEffort      string   `json:"agent_effort,omitempty" yaml:"agent_effort,omitempty"`
+	AgentRoles       []string `json:"agent_roles,omitempty" yaml:"agent_roles,omitempty"`
+	AgentProducts    []string `json:"agent_products,omitempty" yaml:"agent_products,omitempty"`
+	AgentPriorities  []string `json:"agent_priorities,omitempty" yaml:"agent_priorities,omitempty"`
+	AgentReadOnly    bool     `json:"agent_read_only,omitempty" yaml:"agent_read_only,omitempty"`
+	AgentStatus      string   `json:"agent_status,omitempty" yaml:"agent_status,omitempty"`
+	AgentResumeAt    string   `json:"agent_resume_at,omitempty" yaml:"agent_resume_at,omitempty"`
+	AgentMaxDaily    int      `json:"agent_max_daily,omitempty" yaml:"agent_max_daily,omitempty"`
+	AgentTimeoutSec  int      `json:"agent_timeout_sec,omitempty" yaml:"agent_timeout_sec,omitempty"`
+	AgentCommand     []string `json:"agent_command,omitempty" yaml:"agent_command,omitempty"`
+}
+
 // Record stores all WorkDeck record types as flat YAML frontmatter + Markdown sections.
 // Naming rule: legacy camelCase tags are frozen for compatibility; v1.6+ fields use snake_case.
+// Anonymous embedded structs carry yaml:",inline" and no json tag so disk & wire formats stay flat.
 type Record struct {
 	// --- Agent Roster (legacy read-only field kept for backward compatibility) ---
 	LastPoll string `json:"lastPoll,omitempty" yaml:"lastPoll,omitempty"`
@@ -105,43 +155,9 @@ type Record struct {
 	Evidence         string            `json:"evidence,omitempty" yaml:"-"`
 	Steps            string            `json:"steps,omitempty" yaml:"-"`
 	Issues           string            `json:"issues,omitempty" yaml:"-"`
-	ScheduleMode     string            `json:"schedule_mode,omitempty" yaml:"schedule_mode,omitempty"`
-	ScheduleSpec     string            `json:"schedule_spec,omitempty" yaml:"schedule_spec,omitempty"`
-	Timezone         string            `json:"timezone,omitempty" yaml:"timezone,omitempty"`
-	MissPolicy       string            `json:"miss_policy,omitempty" yaml:"miss_policy,omitempty"`
-	ScheduleTarget   string            `json:"schedule_target,omitempty" yaml:"schedule_target,omitempty"`
-	DispatchMode     string            `json:"dispatch_mode,omitempty" yaml:"dispatch_mode,omitempty"`
-	HostTag          string            `json:"host_tag,omitempty" yaml:"host_tag,omitempty"`
-	AutoReady        bool              `json:"auto_ready,omitempty" yaml:"auto_ready,omitempty"`
-	ActiveInstanceID string            `json:"active_instance_id,omitempty" yaml:"active_instance_id,omitempty"`
-	LastRunAt        string            `json:"last_run_at,omitempty" yaml:"last_run_at,omitempty"`
-	LastPeriodKey    string            `json:"last_period_key,omitempty" yaml:"last_period_key,omitempty"`
-	NextRunAt        string            `json:"next_run_at,omitempty" yaml:"next_run_at,omitempty"`
-	ScheduleID       string            `json:"schedule_id,omitempty" yaml:"schedule_id,omitempty"`
-	PeriodKey        string            `json:"period_key,omitempty" yaml:"period_key,omitempty"`
-	NoticeKey        string            `json:"notice_key,omitempty" yaml:"notice_key,omitempty"`
-	Severity         string            `json:"severity,omitempty" yaml:"severity,omitempty"`
-	SourceKind       string            `json:"source_kind,omitempty" yaml:"source_kind,omitempty"`
-	Occurrences      int               `json:"occurrences,omitempty" yaml:"occurrences,omitempty"`
-	FailureThreshold int               `json:"failure_threshold,omitempty" yaml:"failure_threshold,omitempty"`
-	FirstSeenAt      string            `json:"first_seen_at,omitempty" yaml:"first_seen_at,omitempty"`
-	LastSeenAt       string            `json:"last_seen_at,omitempty" yaml:"last_seen_at,omitempty"`
-	ResolvedAt       string            `json:"resolved_at,omitempty" yaml:"resolved_at,omitempty"`
-	SnoozedUntil     string            `json:"snoozed_until,omitempty" yaml:"snoozed_until,omitempty"`
-	NotifiedAt       string            `json:"notified_at,omitempty" yaml:"notified_at,omitempty"`
-	AgentHarness     string            `json:"agent_harness,omitempty" yaml:"agent_harness,omitempty"`
-	AgentSessionMode string            `json:"agent_session_mode,omitempty" yaml:"agent_session_mode,omitempty"`
-	AgentModel       string            `json:"agent_model,omitempty" yaml:"agent_model,omitempty"`
-	AgentEffort      string            `json:"agent_effort,omitempty" yaml:"agent_effort,omitempty"`
-	AgentRoles       []string          `json:"agent_roles,omitempty" yaml:"agent_roles,omitempty"`
-	AgentProducts    []string          `json:"agent_products,omitempty" yaml:"agent_products,omitempty"`
-	AgentPriorities  []string          `json:"agent_priorities,omitempty" yaml:"agent_priorities,omitempty"`
-	AgentReadOnly    bool              `json:"agent_read_only,omitempty" yaml:"agent_read_only,omitempty"`
-	AgentStatus      string            `json:"agent_status,omitempty" yaml:"agent_status,omitempty"`
-	AgentResumeAt    string            `json:"agent_resume_at,omitempty" yaml:"agent_resume_at,omitempty"`
-	AgentMaxDaily    int               `json:"agent_max_daily,omitempty" yaml:"agent_max_daily,omitempty"`
-	AgentTimeoutSec  int               `json:"agent_timeout_sec,omitempty" yaml:"agent_timeout_sec,omitempty"`
-	AgentCommand     []string          `json:"agent_command,omitempty" yaml:"agent_command,omitempty"`
+	ScheduleFields   `yaml:",inline"`
+	NoticeFields     `yaml:",inline"`
+	AgentFields      `yaml:",inline"`
 
 	// --- v1.6 Core & Inbox Extensions (snake_case, omitempty, v1.5-compatible YAML) ---
 	Tags     []string  `json:"tags,omitempty" yaml:"tags,omitempty"`
