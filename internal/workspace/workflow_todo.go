@@ -99,6 +99,12 @@ func (s *Store) runTodoAction(in Input, r Record) (any, error) {
 			r.Product = strings.TrimSpace(in.Product)
 			changed = true
 		}
+		if newTags, tagChanged, err := applyTagMutation(r.Tags, in.Tags, in.TagsSet, in.AddTags, in.RemoveTags); err != nil {
+			return nil, err
+		} else if tagChanged {
+			r.Tags = newTags
+			changed = true
+		}
 		if in.Kind != "" {
 			kind, err := cleanKind(in.Kind)
 			if err != nil {

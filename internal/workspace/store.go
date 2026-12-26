@@ -32,13 +32,29 @@ type Event struct {
 	Action string `json:"action" yaml:"action"`
 	Note   string `json:"note,omitempty" yaml:"note,omitempty"`
 }
+type Comment struct {
+	ID    string `json:"id" yaml:"id"`
+	At    string `json:"at" yaml:"at"`
+	Actor string `json:"actor" yaml:"actor"`
+	State string `json:"state,omitempty" yaml:"state,omitempty"`
+	Kind  string `json:"kind,omitempty" yaml:"kind,omitempty"`
+	Body  string `json:"body" yaml:"body"`
+}
+
+// Record stores all WorkDeck record types as flat YAML frontmatter + Markdown sections.
+// Naming rule: legacy camelCase tags are frozen for compatibility; v1.6+ fields use snake_case.
 type Record struct {
-	LastPoll         string            `json:"lastPoll,omitempty" yaml:"lastPoll,omitempty"`
-	Order            int               `json:"order,omitempty" yaml:"order,omitempty"`
-	Shape            string            `json:"shape,omitempty" yaml:"shape,omitempty"`
-	Blueprint        string            `json:"blueprint,omitempty" yaml:"blueprint,omitempty"`
-	NextStep         string            `json:"nextStep,omitempty" yaml:"nextStep,omitempty"`
-	Repos            []string          `json:"repos,omitempty" yaml:"repos,omitempty"`
+	// --- Agent Roster (legacy read-only field kept for backward compatibility) ---
+	LastPoll string `json:"lastPoll,omitempty" yaml:"lastPoll,omitempty"`
+
+	// --- Catalog / Product ---
+	Order     int      `json:"order,omitempty" yaml:"order,omitempty"`
+	Shape     string   `json:"shape,omitempty" yaml:"shape,omitempty"`
+	Blueprint string   `json:"blueprint,omitempty" yaml:"blueprint,omitempty"`
+	NextStep  string   `json:"nextStep,omitempty" yaml:"nextStep,omitempty"`
+	Repos     []string `json:"repos,omitempty" yaml:"repos,omitempty"`
+
+	// --- Core ---
 	URL              string            `json:"url,omitempty" yaml:"url,omitempty"`
 	ID               string            `json:"id" yaml:"id"`
 	Title            string            `json:"title" yaml:"title"`
@@ -125,6 +141,12 @@ type Record struct {
 	AgentMaxDaily    int               `json:"agent_max_daily,omitempty" yaml:"agent_max_daily,omitempty"`
 	AgentTimeoutSec  int               `json:"agent_timeout_sec,omitempty" yaml:"agent_timeout_sec,omitempty"`
 	AgentCommand     []string          `json:"agent_command,omitempty" yaml:"agent_command,omitempty"`
+
+	// --- v1.6 Core & Inbox Extensions (snake_case, omitempty, v1.5-compatible YAML) ---
+	Tags     []string  `json:"tags,omitempty" yaml:"tags,omitempty"`
+	Category string    `json:"category,omitempty" yaml:"category,omitempty"`
+	Score    int       `json:"score,omitempty" yaml:"score,omitempty"`
+	Comments []Comment `json:"comments,omitempty" yaml:"comments,omitempty"`
 }
 
 type UpstreamSummary struct {

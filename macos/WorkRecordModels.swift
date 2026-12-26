@@ -56,6 +56,14 @@ struct WorkCheck: Decodable, Equatable {
   let text: String
   let done: Bool
 }
+struct WorkComment: Decodable, Identifiable, Equatable {
+  let id: String
+  let at: String
+  let actor: String
+  let state: String?
+  let kind: String?
+  let body: String
+}
 struct WorkRecord: Decodable, Identifiable, Equatable {
   let id, title, state, body, created, updated: String
   let revision: Int
@@ -77,11 +85,16 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let repos, source, dependsOn, convertedTo: [String]?
   let checks: [WorkCheck]?
   let history: [WorkEvent]?
+  let tags: [String]?
+  let category: String?
+  let score: Int?
+  let comments: [WorkComment]?
   enum CodingKeys: String, CodingKey {
     case id, title, state, body, created, updated, revision, order
     case product, priority, kind, doc, reporter, reviewer, verifier, owner, assignee, plan, report,
       evidence, steps, issues, planBy, reportBy
-    case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history
+    case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history, tags,
+      category, score, comments
     case timezone, severity, occurrences, verify
     case sourceChannel = "source_channel"
     case issueURL = "issue_url"

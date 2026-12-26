@@ -35,7 +35,9 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck idea show IDEA | idea list [--product 产品] [--priority P2] [--reporter 提出人] [--compact]
   workdeck suggestion add --body 建议 [--title 标题] [--priority P2] [--product 产品] [--reporter 提出人] [--source-url 链接] [--actor 来源]
   workdeck suggestion adopt IDEA [--target todo|task] | suggestion decline IDEA --note 原因
-  workdeck idea update IDEA --body 正文 [--title 标题] [--priority P1] [--product 产品] [--actor 来源]
+  workdeck idea update IDEA [--body 正文] [--title 标题] [--priority P1] [--product 产品] [--category 分类] [--score 1-5] [--tags a,b | --add-tag x | --remove-tag y] [--actor 来源]
+  workdeck idea archive [--older-than 30d] [--state organized|inbox|all] [--quarter YYYY-QN] [--dry-run]
+  workdeck comment ID --body 评论内容 [--kind note|review|decision] [--actor 来源] (跨状态评论)
   workdeck idea append IDEA --body 追加内容 [--note 说明] [--actor 来源] (往已有灵感正文末尾追加)
   workdeck idea todo IDEA | idea prompt IDEA | idea preview|apply IDEA --file pack.json
   workdeck todo add --body 待办 [--title 标题] [--priority P2] [--product 产品] [--depends-on ID] [--doc 文档路径] [--actor 来源]
@@ -263,7 +265,30 @@ func Run(args []string) error {
 		case "--tag":
 			in.Tag = v
 		case "--tags":
+			in.TagsSet = true
 			in.Tags = append(in.Tags, v)
+		case "--add-tag":
+			in.AddTags = append(in.AddTags, v)
+		case "--remove-tag":
+			in.RemoveTags = append(in.RemoveTags, v)
+		case "--category":
+			in.Category = v
+			in.CategorySet = true
+		case "--score":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 0 || x > 5 {
+				return fmt.Errorf("%s 需要 0–5 整数", k)
+			}
+			in.Score = x
+			in.ScoreSet = true
+		case "--min-score":
+			x, e := strconv.Atoi(v)
+			if e != nil || x < 1 || x > 5 {
+				return fmt.Errorf("%s 需要 1–5 整数", k)
+			}
+			in.MinScore = x
+		case "--comment-kind":
+			in.CommentKind = v
 		case "--q", "--query":
 			in.Query = v
 		case "--by":
@@ -451,6 +476,11 @@ func Run(args []string) error {
 	in.Action = pos[0]
 	pos = pos[1:]
 	switch in.Action {
+	case "comment":
+		if in.CommentKind == "" && in.Kind != "" {
+			in.CommentKind = in.Kind
+			in.Kind = ""
+		}
 	case "inbox", "idea":
 		if len(pos) > 0 {
 			sub := pos[0]
