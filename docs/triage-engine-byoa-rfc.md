@@ -18,7 +18,7 @@
 1. **100% 纯 BYOA（默认 OpenCode）**：复用本机已登录的 `opencode`（或 `claude` / `codex` / 直连 OpenAI-Compatible API），无需 WorkDeck 托管密钥。
 2. **建议与写入彻底分离**：Tier 1 模型只输出结构化 JSON，禁止调用工具或写入文件；用户点选操作后由 Swift 调用 `workdeck-cli` 确定性落库。
 3. **紧凑快照一次喂饱**：从内存 `WorkspaceModel` 按优先级裁剪 ≤ 35 条活跃任务与待办快照，单轮直出，不阻塞主 UI。
-4. **0ms 本地缓存 + 零会话污染**：提案持久化在 `.workdeck/triage-cache.json`，打开「助手」秒开；调用 OpenCode 时强制 `--archived`，不污染日常会话列表。
+4. **0ms 本地缓存 + 零会话污染**：提案持久化在 `.workdeck/.runtime/triage-cache.json`，打开「助手」秒开；调用 OpenCode 时强制 `--archived`，不污染日常会话列表。
 
 ## 3. 三层架构与 OpenCode 主通道
 
@@ -32,7 +32,7 @@
 
 ## 4. 配置文件与数据结构
 
-### 4.1 可选配置文件（`.workdeck/triage-config.json`）
+### 4.1 可选配置文件（`~/.config/workdeck/triage-config.json（兼容回退 `.workdeck/.runtime/triage-config.json`）`）
 
 ```json
 {
@@ -55,4 +55,4 @@
 - **严格白名单校验**：丢弃任何不在本次快照中的幻觉 `target_ids`；`suggested_product` 与 `suggested_reviewer` 均做白名单校验；产品名大小写重复使用 `uniquingKeysWith:` 防崩溃。
 - **跨 Agent 防自审校验**：执行 `delegate_review` 时代码层二次校验 `reviewer != author`，若撞车自动回退到候选列表中的其他 Agent。
 - **轻量化视觉层级**：在 `CoordinatorChatView.swift` 引入 `SubtleActionButtonStyle`（`.tinted(Color)` 柔色描边胶囊、`.neutral` 中性浅底胶囊、`.ghost` 右侧静默「忽略」），取代笨重的深色实心按钮。
-- **诊断日志**：每次运行的原始输出截断保存至 `.workdeck/triage-last-raw.txt`（≤ 24KB），CLI 报错经 `stripANSICodes` 清洗后展示。
+- **诊断日志**：每次运行的原始输出截断保存至 `.workdeck/.runtime/triage-last-raw.txt`（≤ 24KB），CLI 报错经 `stripANSICodes` 清洗后展示。

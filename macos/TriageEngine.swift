@@ -95,9 +95,25 @@ struct TriageConfig: Codable {
     return ""
   }
 
-  static func load(from directory: URL) -> TriageConfig {
-    let url = directory.appendingPathComponent("triage-config.json")
-    guard let data = try? Data(contentsOf: url),
+  static var userConfigURL: URL {
+    FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".config", isDirectory: true)
+      .appendingPathComponent("workdeck", isDirectory: true)
+      .appendingPathComponent("triage-config.json")
+  }
+
+  static func runtimeDirectory(for directory: URL) -> URL {
+    directory.appendingPathComponent(".runtime", isDirectory: true)
+  }
+
+  static func load(from directory: URL, configURL: URL? = nil) -> TriageConfig {
+    let candidates: [URL] = [
+      configURL ?? userConfigURL,
+      runtimeDirectory(for: directory).appendingPathComponent("triage-config.json"),
+      directory.appendingPathComponent("triage-config.json"),
+    ]
+    guard
+      let data = candidates.compactMap({ try? Data(contentsOf: $0) }).first,
       let decoded = try? JSONDecoder().decode(TriageConfig.self, from: data)
     else {
       return TriageConfig()
@@ -224,7 +240,9 @@ private final class LockedDataBuffer: @unchecked Sendable {
   private var activeProcess: Process?
   private var runTask: Task<Void, Never>?
 
-  private var cacheURL: URL { directory.appendingPathComponent("triage-cache.json") }
+  var runtimeDirectoryURL: URL { TriageConfig.runtimeDirectory(for: directory) }
+  var cacheURL: URL { runtimeDirectoryURL.appendingPathComponent("triage-cache.json") }
+  var debugRawURL: URL { runtimeDirectoryURL.appendingPathComponent("triage-last-raw.txt") }
 
   init(directory: URL, root: URL) {
     self.directory = directory.resolvingSymlinksInPath().standardizedFileURL
@@ -764,10 +782,10 @@ private final class LockedDataBuffer: @unchecked Sendable {
     productDisplayByLower: [String: String],
     dismissedSignatures: Set<String>
   ) throws -> [TriageProposal] {
-    // Save last raw output (capped at 24KB) for quick diagnostics
-    let debugURL = directory.appendingPathComponent("triage-last-raw.txt")
+    // Save last raw output (capped at 24KB) into gitignored .runtime/ for quick diagnostics
+    try? FileManager.default.createDirectory(at: runtimeDirectoryURL, withIntermediateDirectories: true)
     if let rawData = String(rawOutput.prefix(24_000)).data(using: .utf8) {
-      try? rawData.write(to: debugURL, options: .atomic)
+      try? rawData.write(to: debugRawURL, options: .atomic)
     }
 
     if let cliError = extractNDJSONError(from: rawOutput) {
@@ -995,6 +1013,7 @@ private final class LockedDataBuffer: @unchecked Sendable {
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     encoder.dateEncodingStrategy = .iso8601
     guard let data = try? encoder.encode(value) else { return }
+    try? FileManager.default.createDirectory(at: runtimeDirectoryURL, withIntermediateDirectories: true)
     try? data.write(to: cacheURL, options: .atomic)
   }
 

@@ -62,4 +62,27 @@ final class TriageEngineTests: XCTestCase {
     XCTAssertEqual(cfg.timeoutSec, 45)
     XCTAssertFalse(cfg.isDirectHTTP)
   }
+
+  @MainActor
+  func testRuntimeFilesNeverPolluteWorkspaceRoot() throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("wd-triage-hygiene-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    let engine = TriageEngine(directory: tmp, root: tmp)
+    let raw = #"{"proposals":[]}"#
+    _ = try engine.parseAndValidate(
+      rawOutput: raw,
+      allowedIDs: [],
+      allowedProducts: [],
+      productDisplayByLower: [:],
+      dismissedSignatures: []
+    )
+
+    let rootItems = try FileManager.default.contentsOfDirectory(atPath: tmp.path)
+    let polluted = rootItems.filter { $0.hasPrefix("triage-") }
+    XCTAssertTrue(polluted.isEmpty, "Workspace root should not contain triage-* files, found: \(polluted)")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: engine.debugRawURL.path))
+    XCTAssertEqual(engine.cacheURL.deletingLastPathComponent().lastPathComponent, ".runtime")
+  }
 }
