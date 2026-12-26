@@ -61,6 +61,8 @@ final class ShipLogAndDeepLinkTests: XCTestCase {
 
   func testShipLogWindowAndActorCommonalityStats() throws {
     let now = ISO8601DateFormatter().date(from: "2026-12-25T16:00:00Z")!
+    var utcCalendar = Calendar(identifier: .gregorian)
+    utcCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
     let rVerify = try decodeRecord([
       "id": "TASK-aaaa111122223333",
       "title": "修复侧边栏徽章",
@@ -108,7 +110,7 @@ final class ShipLogAndDeepLinkTests: XCTestCase {
       ],
     ])
 
-    let todayEntries = ShipLogEngine.buildEntries(records: [rVerify, rShipped, rOld], window: .today, now: now)
+    let todayEntries = ShipLogEngine.buildEntries(records: [rVerify, rShipped, rOld], window: .today, now: now, calendar: utcCalendar)
     XCTAssertEqual(todayEntries.count, 2)
     XCTAssertEqual(todayEntries[0].id, rVerify.id) // verify sorts before shipped
     XCTAssertEqual(todayEntries[0].kind, .pendingVerify)
@@ -116,10 +118,10 @@ final class ShipLogAndDeepLinkTests: XCTestCase {
     XCTAssertEqual(todayEntries[1].kind, .shipped)
     XCTAssertTrue(todayEntries[1].hasEvidence)
 
-    let monthEntries = ShipLogEngine.buildEntries(records: [rVerify, rShipped, rOld], window: .month, now: now)
+    let monthEntries = ShipLogEngine.buildEntries(records: [rVerify, rShipped, rOld], window: .month, now: now, calendar: utcCalendar)
     XCTAssertEqual(monthEntries.count, 3)
 
-    let stats = ShipLogEngine.buildActorStats(records: [rVerify, rShipped, rOld], window: .today, now: now)
+    let stats = ShipLogEngine.buildActorStats(records: [rVerify, rShipped, rOld], window: .today, now: now, calendar: utcCalendar)
     let geminiStat = stats.first(where: { $0.actor == "gemini" })
     XCTAssertNotNil(geminiStat)
     XCTAssertEqual(geminiStat?.deliveredCount, 1)

@@ -15,8 +15,8 @@ enum ShipLogWindow: String, CaseIterable, Identifiable {
     }
   }
 
-  func cutoffDate(from now: Date = Date()) -> Date {
-    let cal = Calendar.current
+  func cutoffDate(from now: Date = Date(), calendar: Calendar = .current) -> Date {
+    let cal = calendar
     let startOfToday = cal.startOfDay(for: now)
     switch self {
     case .today: return startOfToday
@@ -137,9 +137,10 @@ enum ShipLogEngine {
   static func buildEntries(
     records: [WorkRecord],
     window: ShipLogWindow,
-    now: Date = Date()
+    now: Date = Date(),
+    calendar: Calendar = .current
   ) -> [ShipLogEntry] {
-    let cutoff = window.cutoffDate(from: now)
+    let cutoff = window.cutoffDate(from: now, calendar: calendar)
     var out: [ShipLogEntry] = []
 
     for r in records where r.isTask || r.isTodo {
@@ -196,9 +197,10 @@ enum ShipLogEngine {
   static func buildActorStats(
     records: [WorkRecord],
     window: ShipLogWindow,
-    now: Date = Date()
+    now: Date = Date(),
+    calendar: Calendar = .current
   ) -> [ActorCommonalityStat] {
-    let cutoff = window.cutoffDate(from: now)
+    let cutoff = window.cutoffDate(from: now, calendar: calendar)
     struct Acc {
       var delivered = 0
       var verify = 0
