@@ -739,7 +739,127 @@ struct TrayColumn: View {
           }
         }
         .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        .padding(.bottom, model.workflowStage == .inbox && model.search.isEmpty ? 4 : 8)
+        if model.workflowStage == .inbox && model.search.isEmpty {
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+              Button {
+                model.inboxProactiveOnly.toggle()
+                model.chooseFirst()
+              } label: {
+                HStack(spacing: 4) {
+                  Text(model.L("✦ 仅看主动发现", "✦ Proactive Only"))
+                    .font(.caption2.weight(model.inboxProactiveOnly ? .semibold : .medium))
+                    .lineLimit(1)
+                  if model.inboxProactiveCount > 0 {
+                    Text("\(model.inboxProactiveCount)")
+                      .font(.caption2.monospacedDigit())
+                      .lineLimit(1)
+                  }
+                }
+                .foregroundStyle(model.inboxProactiveOnly ? Color.white : adaptivePine)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(model.inboxProactiveOnly ? adaptivePine : adaptivePine.opacity(0.12)))
+                .fixedSize(horizontal: true, vertical: false)
+              }
+              .buttonStyle(.plain)
+
+              Menu {
+                Button(model.L("全部处理人", "All Agents")) {
+                  model.inboxAgentFilter = nil
+                  model.chooseFirst()
+                }
+                if !model.inboxSuggestedAgents.isEmpty {
+                  Divider()
+                  ForEach(model.inboxSuggestedAgents, id: \.self) { agent in
+                    Button(agent) {
+                      model.inboxAgentFilter = agent
+                      model.chooseFirst()
+                    }
+                  }
+                }
+              } label: {
+                Text(model.inboxAgentFilter.map { model.L("建议: ", "Agent: ") + $0 } ?? model.L("建议处理人", "Agent"))
+                  .font(.caption2.weight(model.inboxAgentFilter != nil ? .semibold : .regular))
+                  .lineLimit(1)
+                  .fixedSize(horizontal: true, vertical: false)
+              }
+              .menuStyle(.borderlessButton)
+              .padding(.horizontal, 7)
+              .padding(.vertical, 3)
+              .background(Capsule().fill(model.inboxAgentFilter != nil ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.1)))
+              .fixedSize(horizontal: true, vertical: false)
+
+              Menu {
+                Button(model.L("全部产品", "All Products")) {
+                  model.inboxProductFilter = nil
+                  model.chooseFirst()
+                }
+                if !model.inboxProducts.isEmpty {
+                  Divider()
+                  ForEach(model.inboxProducts, id: \.self) { prod in
+                    Button(prod) {
+                      model.inboxProductFilter = prod
+                      model.chooseFirst()
+                    }
+                  }
+                }
+              } label: {
+                Text(model.inboxProductFilter ?? model.L("产品", "Product"))
+                  .font(.caption2.weight(model.inboxProductFilter != nil ? .semibold : .regular))
+                  .lineLimit(1)
+                  .fixedSize(horizontal: true, vertical: false)
+              }
+              .menuStyle(.borderlessButton)
+              .padding(.horizontal, 7)
+              .padding(.vertical, 3)
+              .background(Capsule().fill(model.inboxProductFilter != nil ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.1)))
+              .fixedSize(horizontal: true, vertical: false)
+
+              Menu {
+                Button(model.L("全部优先级", "All Priorities")) {
+                  model.inboxPriorityFilter = nil
+                  model.chooseFirst()
+                }
+                if !model.inboxPriorities.isEmpty {
+                  Divider()
+                  ForEach(model.inboxPriorities, id: \.self) { prio in
+                    Button(prio) {
+                      model.inboxPriorityFilter = prio
+                      model.chooseFirst()
+                    }
+                  }
+                }
+              } label: {
+                Text(model.inboxPriorityFilter ?? model.L("优先级", "Priority"))
+                  .font(.caption2.weight(model.inboxPriorityFilter != nil ? .semibold : .regular))
+                  .lineLimit(1)
+                  .fixedSize(horizontal: true, vertical: false)
+              }
+              .menuStyle(.borderlessButton)
+              .padding(.horizontal, 7)
+              .padding(.vertical, 3)
+              .background(Capsule().fill(model.inboxPriorityFilter != nil ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.1)))
+              .fixedSize(horizontal: true, vertical: false)
+
+              if model.hasActiveInboxFilters {
+                Button(model.L("重置", "Reset")) {
+                  model.resetInboxFilters()
+                  model.chooseFirst()
+                }
+                .font(.caption2.weight(.medium))
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+              }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 2)
+          }
+          .padding(.bottom, 6)
+        }
       }
       Divider()
       if model.area == .history {

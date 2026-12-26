@@ -138,17 +138,23 @@ struct SyncHistoryListView: View {
           .frame(width: 8, height: 8)
         Text(history?.branch.isEmpty == false ? (history?.branch ?? "main") : "main")
           .font(.caption.weight(.semibold).monospaced())
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
         if let ahead = history?.aheadCount, ahead > 0 {
           Text(model.L("\(ahead) 条待推", "\(ahead) ahead"))
             .font(.caption2.weight(.semibold))
             .foregroundStyle(Color.orange)
+            .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Capsule().fill(Color.orange.opacity(0.14)))
+            .fixedSize(horizontal: true, vertical: false)
         } else {
           Text(model.L("已与远端对齐", "In sync"))
             .font(.caption2)
             .foregroundStyle(Color.secondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
         }
         Spacer()
         if model.selected != nil {
@@ -157,9 +163,12 @@ struct SyncHistoryListView: View {
           } label: {
             Label(model.L("统计总览", "Overview"), systemImage: "chart.bar.xaxis")
               .font(.caption2.weight(.medium))
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
           }
           .buttonStyle(.bordered)
           .controlSize(.mini)
+          .fixedSize(horizontal: true, vertical: false)
           .help(model.L("返回协作者统计总览", "Back to contributor overview"))
         }
         Button {
@@ -176,9 +185,12 @@ struct SyncHistoryListView: View {
         } label: {
           Text(model.syncing ? model.L("同步中…", "Syncing…") : model.L("立即同步", "Sync"))
             .font(.caption2.weight(.medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.bordered)
         .controlSize(.mini)
+        .fixedSize(horizontal: true, vertical: false)
         .disabled(model.syncing)
       }
 

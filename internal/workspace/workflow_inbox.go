@@ -55,6 +55,10 @@ func (s *Store) runInboxAction(in Input, r Record) (any, error) {
 		if in.SuggestReasonSet || in.SuggestReason != "" {
 			sugReason = in.SuggestReason
 		}
+		discoveryMode := r.DiscoveryMode
+		if in.DiscoveryModeSet || in.DiscoveryMode != "" || in.ProactiveOnly {
+			discoveryMode = resolveDiscoveryModeInput(in.DiscoveryMode, in.ProactiveOnly)
+		}
 		p, err := normalize(Proposal{
 			Title:            r.Title,
 			Body:             r.Body,
@@ -75,6 +79,7 @@ func (s *Store) runInboxAction(in Input, r Record) (any, error) {
 			SuggestedModel:   sugModel,
 			SuggestedBot:     sugBot,
 			SuggestReason:    sugReason,
+			DiscoveryMode:    discoveryMode,
 		})
 		if err != nil {
 			return nil, err
@@ -251,6 +256,14 @@ func (s *Store) runInboxAction(in Input, r Record) (any, error) {
 				return nil, err
 			}
 			r.SuggestReason = v
+			changed = true
+		}
+		if in.DiscoveryModeSet || in.DiscoveryMode != "" || in.ProactiveOnly {
+			v, err := cleanDiscoveryMode(resolveDiscoveryModeInput(in.DiscoveryMode, in.ProactiveOnly))
+			if err != nil {
+				return nil, err
+			}
+			r.DiscoveryMode = v
 			changed = true
 		}
 		if !changed && in.Note == "" {

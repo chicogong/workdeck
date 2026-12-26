@@ -288,6 +288,8 @@ func mcpTools() []mcpTool {
 					"suggested_harness": map[string]any{"type": "string", "description": "Filter by suggested harness."},
 					"suggested_model":   map[string]any{"type": "string", "description": "Filter by suggested model."},
 					"suggested_bot":     map[string]any{"type": "string", "description": "Filter by suggested bot."},
+					"discovery_mode":    map[string]any{"type": "string", "enum": []string{"user", "reactive", "proactive"}, "description": "Filter by discovery mode."},
+					"proactive":         map[string]any{"type": "boolean", "description": "Filter to proactively discovered items only."},
 				},
 			},
 		},
@@ -303,6 +305,8 @@ func mcpTools() []mcpTool {
 					"suggested_harness": map[string]any{"type": "string", "description": "Filter by suggested harness."},
 					"suggested_model":   map[string]any{"type": "string", "description": "Filter by suggested model."},
 					"suggested_bot":     map[string]any{"type": "string", "description": "Filter by suggested bot."},
+					"discovery_mode":    map[string]any{"type": "string", "enum": []string{"user", "reactive", "proactive"}, "description": "Filter by discovery mode."},
+					"proactive":         map[string]any{"type": "boolean", "description": "Filter to proactively discovered items only."},
 				},
 			},
 		},
@@ -321,6 +325,8 @@ func mcpTools() []mcpTool {
 					"suggested_harness": map[string]any{"type": "string", "description": "Optional suggested harness filter."},
 					"suggested_model":   map[string]any{"type": "string", "description": "Optional suggested model filter."},
 					"suggested_bot":     map[string]any{"type": "string", "description": "Optional suggested bot filter."},
+					"discovery_mode":    map[string]any{"type": "string", "enum": []string{"user", "reactive", "proactive"}, "description": "Optional discovery mode filter."},
+					"proactive":         map[string]any{"type": "boolean", "description": "Optional proactive-only filter."},
 				},
 			},
 		},
@@ -339,6 +345,9 @@ func mcpTools() []mcpTool {
 					"reporter":       map[string]any{"type": "string", "description": "Optional reporter identifier."},
 					"source_channel": map[string]any{"type": "string", "description": "Optional capture channel (e.g. voice, desktop, github-issue, mcp)."},
 					"issue_url":      map[string]any{"type": "string", "description": "Optional remote GitHub Issue HTTPS URL."},
+					"suggested_bot":  map[string]any{"type": "string", "description": "Optional suggested bot/agent (advisory only)."},
+					"discovery_mode": map[string]any{"type": "string", "enum": []string{"user", "reactive", "proactive"}, "description": "How this item was discovered (user, reactive, or proactive)."},
+					"proactive":      map[string]any{"type": "boolean", "description": "Shorthand for discovery_mode=proactive."},
 					"actor":          map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
 				},
 			},
@@ -363,6 +372,8 @@ func mcpTools() []mcpTool {
 					"suggested_model":   map[string]any{"type": "string", "description": "Optional suggested model (advisory only)."},
 					"suggested_bot":     map[string]any{"type": "string", "description": "Optional suggested bot/agent (advisory only)."},
 					"suggest_reason":    map[string]any{"type": "string", "description": "Optional rationale for suggested assignment."},
+					"discovery_mode":    map[string]any{"type": "string", "enum": []string{"user", "reactive", "proactive"}, "description": "How this item was discovered (user, reactive, or proactive)."},
+					"proactive":         map[string]any{"type": "boolean", "description": "Shorthand for discovery_mode=proactive."},
 					"actor":             map[string]any{"type": "string", "description": "Source tool or agent identifier (e.g. chatgpt, cursor, agy, gemini, qingzhou)."},
 				},
 			},
@@ -1192,7 +1203,10 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		SuggestedHarness string   `json:"suggested_harness"`
 		SuggestedModel   string   `json:"suggested_model"`
 		SuggestedBot     string   `json:"suggested_bot"`
+		SuggestedAgent   string   `json:"suggested_agent"`
 		SuggestReason    string   `json:"suggest_reason"`
+		DiscoveryMode    string   `json:"discovery_mode"`
+		Proactive        bool     `json:"proactive"`
 		DependsOn        []string `json:"depends_on"`
 		Actor            string   `json:"actor"`
 		State            string   `json:"state"`
@@ -1316,11 +1330,13 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 			Assignee:         args.Assignee,
 			SuggestedHarness: args.SuggestedHarness,
 			SuggestedModel:   args.SuggestedModel,
-			SuggestedBot:     args.SuggestedBot,
+			SuggestedBot:     firstNonEmpty(args.SuggestedBot, args.SuggestedAgent),
 			SuggestReason:    args.SuggestReason,
+			DiscoveryMode:    args.DiscoveryMode,
 			DependsOn:        args.DependsOn,
 		},
 		RequestVerify: args.RequestVerify,
+		ProactiveOnly: args.Proactive,
 	}
 	if args.Verify != nil {
 		in.Verify = *args.Verify

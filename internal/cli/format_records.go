@@ -371,6 +371,9 @@ func renderRecordDetailTable(w io.Writer, r workspace.Record, useColor bool) err
 		}
 		extras = append(extras, "建议路由: "+strings.Join(sug, " "))
 	}
+	if r.DiscoveryMode != "" {
+		extras = append(extras, "发现方式: "+r.DiscoveryMode)
+	}
 	if len(extras) > 0 {
 		fmt.Fprintln(w, strings.Join(extras, "  |  "))
 	}

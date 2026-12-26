@@ -174,6 +174,9 @@ func normalize(p Proposal) (Proposal, error) {
 	if p.SuggestReason, err = cleanSuggestField(p.SuggestReason, 240, "建议理由"); err != nil {
 		return p, err
 	}
+	if p.DiscoveryMode, err = cleanDiscoveryMode(p.DiscoveryMode); err != nil {
+		return p, err
+	}
 	if p.Title == "" || utf8.RuneCountInString(p.Title) > 200 || strings.ContainsAny(p.Title, "\r\n") {
 		return p, errors.New("任务标题须为 1–200 个字符的单行文字")
 	}
@@ -333,6 +336,7 @@ func task(p Proposal, actor string) Record {
 		SuggestedModel:   p.SuggestedModel,
 		SuggestedBot:     p.SuggestedBot,
 		SuggestReason:    p.SuggestReason,
+		DiscoveryMode:    p.DiscoveryMode,
 	}
 	for _, v := range p.Criteria {
 		r.Checks = append(r.Checks, Check{Text: v})

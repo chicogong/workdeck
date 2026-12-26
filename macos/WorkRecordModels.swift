@@ -83,7 +83,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let product, priority, kind, doc, reporter, sourceChannel, reviewer, verifier, issueURL, owner,
     sessionRef, assignee, plan, report, evidence, steps, issues, planBy, reportBy: String?
   let suggestionState, decisionReason, supersededBy, suggestedHarness, suggestedModel, suggestedBot,
-    suggestReason: String?
+    suggestReason, discoveryMode: String?
   let scheduleMode, scheduleSpec, timezone, missPolicy, scheduleTarget, dispatchMode, hostTag,
     nextRunAt, lastRunAt, lastPeriodKey, activeInstanceID, scheduleID, periodKey: String?
   let noticeKey, severity, sourceKind, firstSeenAt, lastSeenAt, resolvedAt, snoozedUntil,
@@ -121,6 +121,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
     case suggestedModel = "suggested_model"
     case suggestedBot = "suggested_bot"
     case suggestReason = "suggest_reason"
+    case discoveryMode = "discovery_mode"
     case scheduleMode = "schedule_mode"
     case scheduleSpec = "schedule_spec"
     case missPolicy = "miss_policy"
@@ -148,6 +149,18 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   var isTask: Bool { id.hasPrefix("TASK-") }
   var isSchedule: Bool { id.hasPrefix("SCHED-") }
   var isNotice: Bool { id.hasPrefix("NOTICE-") }
+  var normalizedDiscoveryMode: String {
+    (discoveryMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  }
+  var isProactive: Bool { normalizedDiscoveryMode == "proactive" }
+  var discoveryModeLabel: String? {
+    switch normalizedDiscoveryMode {
+    case "proactive": return "✦ 主动发现"
+    case "reactive": return "被动触发"
+    case "user": return "用户提出"
+    default: return nil
+    }
+  }
   var normalizedSeverity: String {
     switch (severity ?? "info").lowercased() {
     case "critical": return "critical"

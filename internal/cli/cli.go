@@ -191,6 +191,9 @@ func Run(args []string) error {
 		case "--pending":
 			in.Pending = true
 			continue
+		case "--proactive":
+			in.ProactiveOnly = true
+			continue
 		case "--broken":
 			in.BrokenOnly = true
 			continue
@@ -299,12 +302,15 @@ func Run(args []string) error {
 		case "--suggested-model":
 			in.SuggestedModel = v
 			in.SuggestedModelSet = true
-		case "--suggested-bot":
+		case "--suggested-bot", "--suggested-agent":
 			in.SuggestedBot = v
 			in.SuggestedBotSet = true
 		case "--suggest-reason":
 			in.SuggestReason = v
 			in.SuggestReasonSet = true
+		case "--discovery-mode":
+			in.DiscoveryMode = v
+			in.DiscoveryModeSet = true
 		case "--criterion":
 			in.Criteria = append(in.Criteria, v)
 		case "--depends-on":

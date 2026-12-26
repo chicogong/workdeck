@@ -17,6 +17,10 @@ import UserNotifications
     let search: String
     let includeRepos: Bool
     let workflowStage: WorkflowStage
+    let inboxProactiveOnly: Bool
+    let inboxAgentFilter: String?
+    let inboxProductFilter: String?
+    let inboxPriorityFilter: String?
   }
   private(set) var recordsVersion = 0
   private var catalogVersion = 0
@@ -50,6 +54,10 @@ import UserNotifications
   @Published var captureTodo = false
   @Published var includeRepos = false
   @Published var workflowStage: WorkflowStage = .todo
+  @Published var inboxProactiveOnly = false
+  @Published var inboxAgentFilter: String? = nil
+  @Published var inboxProductFilter: String? = nil
+  @Published var inboxPriorityFilter: String? = nil
   @Published var message = ""
   @Published var busy = false
   @Published private(set) var inFlightIDs: Set<String> = []
@@ -383,6 +391,56 @@ import UserNotifications
       return a.id < b.id
     }
   }
+  var inboxRecords: [WorkRecord] {
+    records.filter { $0.state == "inbox" }
+  }
+  var inboxProactiveCount: Int {
+    inboxRecords.filter { $0.isProactive }.count
+  }
+  var inboxSuggestedAgents: [String] {
+    Array(Set(inboxRecords.compactMap { $0.suggestedBot?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+      .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+  }
+  var inboxProducts: [String] {
+    Array(Set(inboxRecords.compactMap { $0.parsedMeta.product?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+      .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+  }
+  var inboxPriorities: [String] {
+    Array(Set(inboxRecords.compactMap { $0.parsedMeta.priority?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+      .sorted { priorityRank($0) < priorityRank($1) }
+  }
+  var knownSuggestedAgents: [String] {
+    var set = Set(["claude", "codex", "gemini", "grok-bot"])
+    for a in agents where !a.name.isEmpty && a.name != "coordinator" { set.insert(a.name) }
+    for r in records {
+      if let b = r.suggestedBot?.trimmingCharacters(in: .whitespacesAndNewlines), !b.isEmpty { set.insert(b) }
+    }
+    return Array(set).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+  }
+  var hasActiveInboxFilters: Bool {
+    inboxProactiveOnly || inboxAgentFilter != nil || inboxProductFilter != nil || inboxPriorityFilter != nil
+  }
+  func resetInboxFilters() {
+    inboxProactiveOnly = false
+    inboxAgentFilter = nil
+    inboxProductFilter = nil
+    inboxPriorityFilter = nil
+  }
+  var filteredInboxRecords: [WorkRecord] {
+    inboxRecords.filter { r in
+      if inboxProactiveOnly && !r.isProactive { return false }
+      if let agent = inboxAgentFilter, !agent.isEmpty {
+        guard let bot = r.suggestedBot, bot.caseInsensitiveCompare(agent) == .orderedSame else { return false }
+      }
+      if let prod = inboxProductFilter, !prod.isEmpty {
+        guard let p = r.parsedMeta.product, p.caseInsensitiveCompare(prod) == .orderedSame else { return false }
+      }
+      if let prio = inboxPriorityFilter, !prio.isEmpty {
+        guard let pr = r.parsedMeta.priority, pr.caseInsensitiveCompare(prio) == .orderedSame else { return false }
+      }
+      return true
+    }
+  }
   func matches(_ text: String) -> Bool {
     search.isEmpty || text.localizedCaseInsensitiveContains(search)
   }
@@ -421,6 +479,7 @@ import UserNotifications
     let fresh = ["done", "completed", "canceled"].contains(currentState) ? 0 : workFreshLevel(r.created)
     let ownerStr: String? = doneBy ?? ((r.owner ?? r.assignee).map { "Agent: " + $0 } ?? r.reportBy)
     let info = [
+      r.isProactive ? L("✦ 主动发现", "✦ Proactive") : nil,
       r.needDecision == true ? L("需拍板", "Decision") : nil,
       r.scheduleID != nil ? L("↻ 周期", "↻ Recurring") : nil,
       r.kindLabel,
@@ -441,7 +500,9 @@ import UserNotifications
     let key = RowsCacheKey(
       recordsVersion: recordsVersion, catalogVersion: catalogVersion, area: area,
       agentName: agentName, search: search,
-      includeRepos: includeRepos, workflowStage: workflowStage)
+      includeRepos: includeRepos, workflowStage: workflowStage,
+      inboxProactiveOnly: inboxProactiveOnly, inboxAgentFilter: inboxAgentFilter,
+      inboxProductFilter: inboxProductFilter, inboxPriorityFilter: inboxPriorityFilter)
     if rowsCacheKey == key { return cachedRows }
     let computed = computeRows()
     rowsCacheKey = key
@@ -551,7 +612,7 @@ import UserNotifications
         case .todo:
           group("todos", "待办", openTodos.map(workRow), always: true)
         case .inbox:
-          let items = records.filter { $0.state == "inbox" }.sorted { $0.updated > $1.updated }
+          let items = filteredInboxRecords.sorted { $0.updated > $1.updated }
           group("ideas", "收集", items.map(workRow), always: true)
         case .confirm:
           let items = records.filter { workflowStage.matches($0) }.sorted { a, b in

@@ -386,4 +386,44 @@ final class WorkspaceModelTests: XCTestCase {
     XCTAssertFalse(formatted.contains("T"))
     XCTAssertEqual(workFormatDateTime("invalid-date"), "invalid-date")
   }
+
+  func testDiscoveryModeDecodingAndProactiveHelpers() throws {
+    let payload = """
+      [
+        {
+          "id": "IDEA-0000000000000001",
+          "title": "巡检发现未清理分支",
+          "body": "建议定期清理旧分支",
+          "state": "inbox",
+          "product": "workdeck",
+          "priority": "P1",
+          "suggested_bot": "grok-bot",
+          "discovery_mode": "proactive",
+          "created": "2026-12-26T08:00:00Z",
+          "updated": "2026-12-26T08:00:00Z",
+          "revision": 1
+        },
+        {
+          "id": "IDEA-0000000000000002",
+          "title": "常规用户想法",
+          "body": "普通记录",
+          "state": "inbox",
+          "product": "aimake-studio",
+          "priority": "P2",
+          "suggested_bot": "claude",
+          "discovery_mode": "user",
+          "created": "2026-12-26T07:00:00Z",
+          "updated": "2026-12-26T07:00:00Z",
+          "revision": 1
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let records = try JSONDecoder().decode([WorkRecord].self, from: payload)
+    XCTAssertTrue(records[0].isProactive)
+    XCTAssertEqual(records[0].discoveryModeLabel, "✦ 主动发现")
+    XCTAssertEqual(records[0].suggestedBot, "grok-bot")
+    XCTAssertFalse(records[1].isProactive)
+    XCTAssertEqual(records[1].discoveryModeLabel, "用户提出")
+  }
 }

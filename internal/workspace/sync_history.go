@@ -350,7 +350,6 @@ func parseCommitEntry(
 	return c
 }
 
-
 func summarizeBulkLegacyCommit(recordIDs []string) string {
 	counts := map[string]int{}
 	for _, id := range recordIDs {

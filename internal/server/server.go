@@ -248,7 +248,7 @@ func Serve(dir, root string, parent, openBrowser bool) error {
 			http.Error(w, "请求格式无效", 400)
 			return
 		}
-		if in.Action == "add" || in.Action == "update" || in.Action == "block" || in.Action == "inbox.update" || in.Action == "inbox.adopt" || in.Action == "inbox.apply" || in.Action == "inbox.preview" || in.Action == "notice.promote" || in.Action == "schedule.add" || in.Action == "schedule.update" {
+		if in.Action == "add" || in.Action == "update" || in.Action == "block" || in.Action == "inbox.update" || in.Action == "inbox.adopt" || in.Action == "inbox.apply" || in.Action == "inbox.preview" || in.Action == "todo.update" || in.Action == "notice.promote" || in.Action == "schedule.add" || in.Action == "schedule.update" {
 			var fields map[string]json.RawMessage
 			_ = json.Unmarshal(b, &fields)
 			_, in.AssignSet = fields["assignee"]
@@ -259,7 +259,15 @@ func Serve(dir, root string, parent, openBrowser bool) error {
 			_, in.SuggestedHarnessSet = fields["suggested_harness"]
 			_, in.SuggestedModelSet = fields["suggested_model"]
 			_, in.SuggestedBotSet = fields["suggested_bot"]
+			if rawAgent, ok := fields["suggested_agent"]; ok && !in.SuggestedBotSet {
+				var alias string
+				if err := json.Unmarshal(rawAgent, &alias); err == nil {
+					in.SuggestedBot = alias
+					in.SuggestedBotSet = true
+				}
+			}
 			_, in.SuggestReasonSet = fields["suggest_reason"]
+			_, in.DiscoveryModeSet = fields["discovery_mode"]
 			_, in.SourceURLSet = fields["source_url"]
 			_, in.AutoReadySet = fields["auto_ready"]
 		}

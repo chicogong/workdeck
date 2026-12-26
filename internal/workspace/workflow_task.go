@@ -62,6 +62,7 @@ func (s *Store) runTaskAction(in Input, r Record) (any, error) {
 			SuggestedModel:   r.SuggestedModel,
 			SuggestedBot:     r.SuggestedBot,
 			SuggestReason:    r.SuggestReason,
+			DiscoveryMode:    r.DiscoveryMode,
 		}
 		if in.Title != "" {
 			p.Title = in.Title
@@ -128,6 +129,9 @@ func (s *Store) runTaskAction(in Input, r Record) (any, error) {
 		if in.SuggestReasonSet || in.SuggestReason != "" {
 			p.SuggestReason = in.SuggestReason
 		}
+		if in.DiscoveryModeSet || in.DiscoveryMode != "" || in.ProactiveOnly {
+			p.DiscoveryMode = resolveDiscoveryModeInput(in.DiscoveryMode, in.ProactiveOnly)
+		}
 		p, e = normalize(p)
 		if e != nil {
 			return nil, e
@@ -162,6 +166,7 @@ func (s *Store) runTaskAction(in Input, r Record) (any, error) {
 		r.SuggestedModel = p.SuggestedModel
 		r.SuggestedBot = p.SuggestedBot
 		r.SuggestReason = p.SuggestReason
+		r.DiscoveryMode = p.DiscoveryMode
 		if ts, changed, err := resolveDeferredTime(in.After, in.StartAfter, refTimeOrNow(in.Now)); err != nil {
 			return nil, err
 		} else if changed {

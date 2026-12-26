@@ -83,6 +83,7 @@ type Record struct {
 	SuggestedModel   string            `json:"suggested_model,omitempty" yaml:"suggested_model,omitempty"`
 	SuggestedBot     string            `json:"suggested_bot,omitempty" yaml:"suggested_bot,omitempty"`
 	SuggestReason    string            `json:"suggest_reason,omitempty" yaml:"suggest_reason,omitempty"`
+	DiscoveryMode    string            `json:"discovery_mode,omitempty" yaml:"discovery_mode,omitempty"`
 	Owner            string            `json:"owner,omitempty" yaml:"owner,omitempty"`
 	SessionRef       string            `json:"session_ref,omitempty" yaml:"session_ref,omitempty"`
 	NeedsPlan        bool              `json:"review,omitempty" yaml:"review,omitempty"`

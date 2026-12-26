@@ -29,6 +29,7 @@ func (s *Store) ideaTodo(idea Record, actor string) (Record, error) {
 		SuggestedModel:   idea.SuggestedModel,
 		SuggestedBot:     idea.SuggestedBot,
 		SuggestReason:    idea.SuggestReason,
+		DiscoveryMode:    idea.DiscoveryMode,
 		Source:           []string{idea.ID},
 	}
 	todo.log(who(actor), "capture", idea.ID)

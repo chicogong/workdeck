@@ -250,7 +250,7 @@ struct RecordDetail: View {
     let currentState = model.effectiveState(r)
     let doneBy = model.completedActor(for: r).map { "✓ " + $0 }
     DetailPage(
-      label: [meta.priority, r.kindLabel, r.suggestionStateLabel, stateNames[currentState] ?? currentState, meta.product, doneBy ?? (r.owner ?? r.reportBy)]
+      label: [meta.priority, r.discoveryModeLabel, r.kindLabel, r.suggestionStateLabel, stateNames[currentState] ?? currentState, meta.product, doneBy ?? (r.owner ?? r.reportBy)]
         .compactMap { $0 }.joined(separator: "  ·  "),
       title: meta.title,
       icon: r.isNotice ? "bell.badge" : r.isSchedule ? "repeat.circle" : r.isSuggestion ? "sparkles" : r.isIdea ? "lightbulb" : r.isTodo ? "checklist" : "tray.full"
@@ -270,11 +270,67 @@ struct RecordDetail: View {
         .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 7).fill(Color.secondary.opacity(0.08)))
       }
-      if r.suggestedSummary != nil || (r.suggestReason != nil && !r.suggestReason!.isEmpty) {
-        VStack(alignment: .leading, spacing: 5) {
-          HStack {
-            Text("建议分工").font(.caption.weight(.semibold))
-            Text("仅供参考，不限制领取").font(.caption2).foregroundStyle(.secondary)
+      let canEditRouting = (r.isIdea || r.isTodo || r.isTask) && !["done", "completed", "canceled", "organized"].contains(currentState)
+      let routingAction = r.isIdea ? "inbox.update" : (r.isTodo ? "todo.update" : "update")
+      if r.suggestedSummary != nil || (r.suggestReason != nil && !r.suggestReason!.isEmpty) || r.discoveryModeLabel != nil || canEditRouting {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(spacing: 8) {
+            Text("路由与来源").font(.caption.weight(.semibold))
+            if let modeLabel = r.discoveryModeLabel {
+              Text(modeLabel)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(r.isProactive ? adaptivePine : .secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill((r.isProactive ? adaptivePine : Color.secondary).opacity(0.14)))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            Text("建议分工仅供参考，不限制领取").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 4)
+            if canEditRouting {
+              Menu {
+                ForEach(model.knownSuggestedAgents, id: \.self) { agent in
+                  Button(agent) { model.act(routingAction, r, ["suggested_bot": agent]) }
+                }
+                if r.suggestedBot != nil && !r.suggestedBot!.isEmpty {
+                  Divider()
+                  Button("清除建议处理人") { model.act(routingAction, r, ["suggested_bot": ""]) }
+                }
+              } label: {
+                Text(r.suggestedBot?.isEmpty == false ? "建议: \(r.suggestedBot!)" : "指定建议处理人")
+                  .font(.caption2.weight(.medium))
+                  .lineLimit(1)
+                  .fixedSize(horizontal: true, vertical: false)
+              }
+              .menuStyle(.borderlessButton)
+              .padding(.horizontal, 7)
+              .padding(.vertical, 3)
+              .background(Capsule().fill(Color.secondary.opacity(0.12)))
+              .fixedSize(horizontal: true, vertical: false)
+              .disabled(model.isInFlight(r.id))
+
+              Menu {
+                Button("✦ 主动发现 (proactive)") { model.act(routingAction, r, ["discovery_mode": "proactive"]) }
+                Button("被动触发 (reactive)") { model.act(routingAction, r, ["discovery_mode": "reactive"]) }
+                Button("用户提出 (user)") { model.act(routingAction, r, ["discovery_mode": "user"]) }
+                if r.discoveryMode != nil && !r.discoveryMode!.isEmpty {
+                  Divider()
+                  Button("清除标记") { model.act(routingAction, r, ["discovery_mode": ""]) }
+                }
+              } label: {
+                Text(r.discoveryModeLabel ?? "标记发现方式")
+                  .font(.caption2.weight(.medium))
+                  .lineLimit(1)
+                  .fixedSize(horizontal: true, vertical: false)
+              }
+              .menuStyle(.borderlessButton)
+              .padding(.horizontal, 7)
+              .padding(.vertical, 3)
+              .background(Capsule().fill(Color.secondary.opacity(0.12)))
+              .fixedSize(horizontal: true, vertical: false)
+              .disabled(model.isInFlight(r.id))
+            }
           }
           if let summary = r.suggestedSummary {
             Text(summary).font(.callout)
@@ -404,6 +460,7 @@ struct RecordDetail: View {
                 .buttonStyle(WorkDeckPrimaryButtonStyle())
                 .help("转为待办并移入工作台「待办」列表")
               Menu("交给 Agent") {
+                Button("直接转为任务") { model.act("inbox.adopt", r, ["target": "task"], selectResult: true) }
                 Button("与 \(model.coordinator.botName) 对话") { model.openChat("coordinator", record: r) }
                 Button("整理为任务…") { model.panel("triage", r.id) }
               }

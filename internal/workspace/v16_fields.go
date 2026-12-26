@@ -269,3 +269,24 @@ func (s *Store) archiveInbox(in Input) (any, error) {
 		"moves":    moves,
 	}, nil
 }
+
+func cleanDiscoveryMode(raw string) (string, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" {
+		return "", nil
+	}
+	if !slices.Contains([]string{"user", "reactive", "proactive"}, v) {
+		return "", fmt.Errorf("发现方式须为 user / reactive / proactive，收到：%s", raw)
+	}
+	return v, nil
+}
+
+func resolveDiscoveryModeInput(mode string, proactive bool) string {
+	if strings.TrimSpace(mode) != "" {
+		return mode
+	}
+	if proactive {
+		return "proactive"
+	}
+	return ""
+}

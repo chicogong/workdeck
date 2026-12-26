@@ -32,6 +32,7 @@ type Proposal struct {
 	SuggestedModel   string `json:"suggested_model,omitempty"`
 	SuggestedBot     string `json:"suggested_bot,omitempty"`
 	SuggestReason    string `json:"suggest_reason,omitempty"`
+	DiscoveryMode    string `json:"discovery_mode,omitempty"`
 }
 type Pack struct {
 	Idea  string     `json:"idea"`
@@ -82,6 +83,8 @@ type Input struct {
 	SuggestedModelSet   bool     `json:"-"`
 	SuggestedBotSet     bool     `json:"-"`
 	SuggestReasonSet    bool     `json:"-"`
+	DiscoveryModeSet    bool     `json:"-"`
+	ProactiveOnly       bool     `json:"proactive,omitempty"`
 	SourceURLSet        bool     `json:"-"`
 	Action              string   `json:"action"`
 	ID                  string   `json:"id,omitempty"`
@@ -325,6 +328,10 @@ func (s *Store) run(in Input) (any, error) {
 		harnessFilter := strings.TrimSpace(in.SuggestedHarness)
 		modelFilter := strings.TrimSpace(in.SuggestedModel)
 		botFilter := strings.TrimSpace(in.SuggestedBot)
+		discoveryFilter := strings.TrimSpace(in.DiscoveryMode)
+		if discoveryFilter == "" && in.ProactiveOnly {
+			discoveryFilter = "proactive"
+		}
 		pool := s.list()
 		if in.IncludeArchived && (in.Action == "todo.list" || in.Action == "search") {
 			archived, err := loadArchivedTodos(s.Dir)
@@ -384,6 +391,9 @@ func (s *Store) run(in Input) (any, error) {
 				continue
 			}
 			if botFilter != "" && !strings.EqualFold(r.SuggestedBot, botFilter) {
+				continue
+			}
+			if discoveryFilter != "" && !strings.EqualFold(r.DiscoveryMode, discoveryFilter) {
 				continue
 			}
 			if in.Action == "search" {
@@ -522,6 +532,10 @@ func (s *Store) run(in Input) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		discoveryMode, err := cleanDiscoveryMode(resolveDiscoveryModeInput(in.DiscoveryMode, in.ProactiveOnly))
+		if err != nil {
+			return nil, err
+		}
 		reporter := singleLine(in.Reporter)
 		if reporter == "" {
 			reporter = who(in.Actor)
@@ -560,6 +574,7 @@ func (s *Store) run(in Input) (any, error) {
 			SuggestedModel:   sugModel,
 			SuggestedBot:     sugBot,
 			SuggestReason:    sugReason,
+			DiscoveryMode:    discoveryMode,
 		}
 		if in.Action == "todo.add" {
 			r.ID = id("TODO")
@@ -591,6 +606,7 @@ func (s *Store) run(in Input) (any, error) {
 	case "notice.list":
 		return s.noticeList(in)
 	case "add":
+		in.Proposal.DiscoveryMode = resolveDiscoveryModeInput(in.Proposal.DiscoveryMode, in.ProactiveOnly)
 		p, e := normalize(in.Proposal)
 		if e != nil {
 			return nil, e

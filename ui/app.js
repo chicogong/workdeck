@@ -168,6 +168,11 @@ const suggestionStateBadge = (r) =>
   r?.kind === "suggestion" && r.suggestion_state && suggestionStateLabels[r.suggestion_state]
     ? `<span class="pill sug-${esc(r.suggestion_state)}">${esc(suggestionStateLabels[r.suggestion_state])}</span>`
     : "";
+const discoveryModeLabels = { proactive: "✦ 主动发现", reactive: "被动触发", user: "用户提出" };
+const discoveryModeBadge = (r) =>
+  r?.discovery_mode && discoveryModeLabels[r.discovery_mode]
+    ? `<span class="pill ${r.discovery_mode === "proactive" ? "sug-adopted" : ""}">${esc(discoveryModeLabels[r.discovery_mode])}</span>`
+    : "";
 const suggestedSummary = (r) =>
   [r?.suggested_harness, r?.suggested_model, r?.suggested_bot].filter(Boolean).join(" / ");
 const suggestedSection = (r) => {
@@ -176,8 +181,9 @@ const suggestedSection = (r) => {
     r?.suggested_model ? `模型: ${r.suggested_model}` : "",
     r?.suggested_bot ? `Bot: ${r.suggested_bot}` : "",
   ].filter(Boolean);
-  if (!parts.length && !r?.suggest_reason) return "";
-  return `<div class="suggested-box"><div class="suggested-head"><strong>建议分工</strong><small>仅供参考，不限制领取</small></div>${parts.length ? `<div class="suggested-tags">${parts.map((p) => `<span class="pill">${esc(p)}</span>`).join("")}</div>` : ""}${r?.suggest_reason ? `<p class="sub">${esc(r.suggest_reason)}</p>` : ""}</div>`;
+  const modeBadge = discoveryModeBadge(r);
+  if (!parts.length && !r?.suggest_reason && !modeBadge) return "";
+  return `<div class="suggested-box"><div class="suggested-head"><strong>路由与来源</strong>${modeBadge}<small>建议分工仅供参考，不限制领取</small></div>${parts.length ? `<div class="suggested-tags">${parts.map((p) => `<span class="pill">${esc(p)}</span>`).join("")}</div>` : ""}${r?.suggest_reason ? `<p class="sub">${esc(r.suggest_reason)}</p>` : ""}</div>`;
 };
 const decisionBadge = (r) =>
   r?.need_decision

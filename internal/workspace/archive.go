@@ -195,6 +195,16 @@ func (s *Store) readyQueue(in Input) []Record {
 		if in.Priority != "" && !strings.EqualFold(r.Priority, in.Priority) {
 			continue
 		}
+		if strings.TrimSpace(in.SuggestedBot) != "" && !strings.EqualFold(r.SuggestedBot, strings.TrimSpace(in.SuggestedBot)) {
+			continue
+		}
+		discoveryFilter := strings.TrimSpace(in.DiscoveryMode)
+		if discoveryFilter == "" && in.ProactiveOnly {
+			discoveryFilter = "proactive"
+		}
+		if discoveryFilter != "" && !strings.EqualFold(r.DiscoveryMode, discoveryFilter) {
+			continue
+		}
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool {

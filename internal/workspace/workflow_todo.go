@@ -129,6 +129,46 @@ func (s *Store) runTodoAction(in Input, r Record) (any, error) {
 			r.IssueURL = issueURL
 			changed = true
 		}
+		if in.SuggestedHarnessSet || in.SuggestedHarness != "" {
+			v, err := cleanSuggestField(in.SuggestedHarness, 80, "建议工具")
+			if err != nil {
+				return nil, err
+			}
+			r.SuggestedHarness = v
+			changed = true
+		}
+		if in.SuggestedModelSet || in.SuggestedModel != "" {
+			v, err := cleanSuggestField(in.SuggestedModel, 80, "建议模型")
+			if err != nil {
+				return nil, err
+			}
+			r.SuggestedModel = v
+			changed = true
+		}
+		if in.SuggestedBotSet || in.SuggestedBot != "" {
+			v, err := cleanSuggestField(in.SuggestedBot, 80, "建议执行人")
+			if err != nil {
+				return nil, err
+			}
+			r.SuggestedBot = v
+			changed = true
+		}
+		if in.SuggestReasonSet || in.SuggestReason != "" {
+			v, err := cleanSuggestField(in.SuggestReason, 240, "建议理由")
+			if err != nil {
+				return nil, err
+			}
+			r.SuggestReason = v
+			changed = true
+		}
+		if in.DiscoveryModeSet || in.DiscoveryMode != "" || in.ProactiveOnly {
+			v, err := cleanDiscoveryMode(resolveDiscoveryModeInput(in.DiscoveryMode, in.ProactiveOnly))
+			if err != nil {
+				return nil, err
+			}
+			r.DiscoveryMode = v
+			changed = true
+		}
 		if !changed && in.Note == "" {
 			return nil, errors.New("请至少提供一项要更新的内容")
 		}

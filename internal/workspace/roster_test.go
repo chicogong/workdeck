@@ -168,13 +168,13 @@ func TestRosterLifecycleAndGenericMultiAgentPlan(t *testing.T) {
 
 	// 5. Ad-hoc arbitrary agents (--agents alpha,beta) work without pre-registration & load-balance evenly!
 	DispatchOrFatal(t, dir, dir, Input{
-		Action: "add",
-		Actor:  "human",
+		Action:   "add",
+		Actor:    "human",
 		Proposal: Proposal{Title: "任务 A", Body: "实现功能 A", Priority: "P2", Criteria: []string{"ok"}},
 	})
 	DispatchOrFatal(t, dir, dir, Input{
-		Action: "add",
-		Actor:  "human",
+		Action:   "add",
+		Actor:    "human",
 		Proposal: Proposal{Title: "任务 B", Body: "实现功能 B", Priority: "P2", Criteria: []string{"ok"}},
 	})
 	adhoc := DispatchOrFatal(t, dir, dir, Input{

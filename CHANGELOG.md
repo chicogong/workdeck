@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-26
+
+### Added
+
+- **主动发现（`discovery_mode`）与建议处理人路由全链路支持**：为 `IDEA`、`TODO`、`TASK` 统一新增 `discovery_mode`（`user` / `reactive` / `proactive`）与 `--proactive` 快捷标记，并打通 CLI（含 `--suggested-agent` 别名）、HTTP API（含 `suggested_agent` 别名）、MCP、`todo.update` 建议路由字段更新、`ideaTodo` / `inbox.adopt` 流转继承，以及 `inbox.list` / `todo.list` / `list` / `ready.queue` / `search` 过滤。
+- **工作台「收集」多维筛选条（macOS + Web）**：在 macOS 工作台「收集」视图与 Web 收集箱新增单行防折行筛选条，支持一键切换「✦ 仅看主动发现」（带计数）、按「建议处理人 / 产品 / 优先级」筛选与一键重置。
+- **详情页快速路由与一键转任务**：在 macOS 记录详情页新增「路由与来源」快速操作栏，可直接切换建议处理人与发现方式；普通想法的「交给 Agent」菜单新增「直接转为任务」快捷入口。
+
+### Fixed
+
+- **提交历史顶部待推徽章防折行**：为 `SyncHistoryView` 顶部 `statusBanner` 中的分支名、`N 条待推` 胶囊、`统计总览` 与 `立即同步` 按钮加上单行与防压缩约束，避免详情栏展开时待推数字折成两行。
+
 ## [1.6.2] - 2026-12-26
 
 ### Fixed

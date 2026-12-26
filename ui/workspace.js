@@ -18,6 +18,8 @@ let selectedAgent = "",
   workflowStage = "todo",
   inboxKindFilter = "all",
   suggestionStateFilter = "all",
+  inboxProactiveOnly = false,
+  inboxAgentFilter = "all",
   scheduleStateFilter = "active",
   scheduleModeFilter = "all",
   scheduleRunFilter = "all",
@@ -757,7 +759,16 @@ function dashboard() {
             )
             .join("")
         : "";
-    inboxSubbar = `<div class="subfilter-bar">${kindTabs}${stateTabs ? `<span class="subfilter-sep">|</span>${stateTabs}` : ""}</div>`;
+    const proactiveCount = filtered.filter((r) => r.discovery_mode === "proactive").length;
+    const proactiveBtn = `<button type="button" class="subfilter-chip ${inboxProactiveOnly ? "active" : ""}" data-act="inboxproactive">✦ 仅看主动发现${proactiveCount ? ` (${proactiveCount})` : ""}</button>`;
+    const agentList = [...new Set(filtered.map((r) => (r.suggested_bot || "").trim()).filter(Boolean))].sort();
+    const agentTabs = agentList.length
+      ? `<span class="subfilter-sep">|</span>` +
+        [["all", "全部处理人"], ...agentList.map((a) => [a, `建议: ${a}`])]
+          .map(([v, label]) => `<button type="button" class="subfilter-chip ${inboxAgentFilter === v ? "active" : ""}" data-act="inboxagent" data-arg="${esc(v)}">${esc(label)}</button>`)
+          .join("")
+      : "";
+    inboxSubbar = `<div class="subfilter-bar">${kindTabs}${stateTabs ? `<span class="subfilter-sep">|</span>${stateTabs}` : ""}<span class="subfilter-sep">|</span>${proactiveBtn}${agentTabs}</div>`;
     if (inboxKindFilter === "idea") {
       filtered = filtered.filter((r) => r.kind !== "suggestion");
     } else if (inboxKindFilter === "suggestion") {
@@ -765,6 +776,12 @@ function dashboard() {
       if (suggestionStateFilter !== "all") {
         filtered = filtered.filter((r) => (r.suggestion_state || "pending") === suggestionStateFilter);
       }
+    }
+    if (inboxProactiveOnly) {
+      filtered = filtered.filter((r) => r.discovery_mode === "proactive");
+    }
+    if (inboxAgentFilter !== "all") {
+      filtered = filtered.filter((r) => (r.suggested_bot || "").toLowerCase() === inboxAgentFilter.toLowerCase());
     }
   }
   if (activeStage.id === "todo") {
@@ -1283,6 +1300,14 @@ async function deskAction(a, arg) {
       return true;
     case "sugstate":
       suggestionStateFilter = arg || "all";
+      render();
+      return true;
+    case "inboxproactive":
+      inboxProactiveOnly = !inboxProactiveOnly;
+      render();
+      return true;
+    case "inboxagent":
+      inboxAgentFilter = arg || "all";
       render();
       return true;
     case "schedrunfilter":
