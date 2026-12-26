@@ -149,6 +149,28 @@ func (s *Store) runInboxAction(in Input, r Record) (any, error) {
 			r.Product = strings.TrimSpace(in.Product)
 			changed = true
 		}
+		if in.CategorySet {
+			cat, err := cleanCategory(in.Category)
+			if err != nil {
+				return nil, err
+			}
+			r.Category = cat
+			changed = true
+		}
+		if in.ScoreSet {
+			sc, err := cleanScore(in.Score)
+			if err != nil {
+				return nil, err
+			}
+			r.Score = sc
+			changed = true
+		}
+		if newTags, tagChanged, err := applyTagMutation(r.Tags, in.Tags, in.TagsSet, in.AddTags, in.RemoveTags); err != nil {
+			return nil, err
+		} else if tagChanged {
+			r.Tags = newTags
+			changed = true
+		}
 		if in.Kind != "" {
 			kind, err := cleanInboxKind(in.Kind)
 			if err != nil {

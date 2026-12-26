@@ -322,6 +322,15 @@ func renderRecordDetailTable(w io.Writer, r workspace.Record, useColor bool) err
 	if r.NeedDecision {
 		extras = append(extras, paint("需要决策", ansiBold+ansiRed, useColor))
 	}
+	if len(r.Tags) > 0 {
+		extras = append(extras, "标签: "+strings.Join(r.Tags, ", "))
+	}
+	if r.Category != "" {
+		extras = append(extras, "分类: "+r.Category)
+	}
+	if r.Score > 0 {
+		extras = append(extras, fmt.Sprintf("评分: %d/5", r.Score))
+	}
 	if r.Doc != "" {
 		extras = append(extras, "文档: "+r.Doc)
 	}
@@ -401,6 +410,20 @@ func renderRecordDetailTable(w io.Writer, r workspace.Record, useColor bool) err
 			if u.Report != "" {
 				fmt.Fprintf(w, "    结果: %s\n", oneLine(u.Report))
 			}
+		}
+	}
+	if len(r.Comments) > 0 {
+		fmt.Fprintf(w, "\n%s\n", paint(fmt.Sprintf("评论 (%d)", len(r.Comments)), ansiBold, useColor))
+		for _, c := range r.Comments {
+			kindBadge := ""
+			if c.Kind != "" && c.Kind != "note" {
+				kindBadge = " [" + c.Kind + "]"
+			}
+			stateBadge := ""
+			if c.State != "" {
+				stateBadge = " @" + c.State
+			}
+			fmt.Fprintf(w, "  %s %s%s%s: %s\n", shortTime(c.At), c.Actor, kindBadge, stateBadge, c.Body)
 		}
 	}
 	if len(r.History) > 0 {

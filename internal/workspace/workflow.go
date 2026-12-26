@@ -119,6 +119,15 @@ type Input struct {
 	IncludeArchived    bool     `json:"include_archived,omitempty"`
 	SupersededBy       string   `json:"superseded_by,omitempty"`
 	NoticeKey          string   `json:"notice_key,omitempty"`
+	TagsSet            bool     `json:"-"`
+	AddTags            []string `json:"add_tags,omitempty"`
+	RemoveTags         []string `json:"remove_tags,omitempty"`
+	Category           string   `json:"category,omitempty"`
+	CategorySet        bool     `json:"-"`
+	Score              int      `json:"score,omitempty"`
+	ScoreSet           bool     `json:"-"`
+	MinScore           int      `json:"min_score,omitempty"`
+	CommentKind        string   `json:"comment_kind,omitempty"`
 	Status             string   `json:"status,omitempty"`
 	Severity           string   `json:"severity,omitempty"`
 	SourceKind         string   `json:"source_kind,omitempty"`
@@ -274,6 +283,8 @@ func (s *Store) run(in Input) (any, error) {
 		}
 	case "todo.archive":
 		return s.archiveTodos(in)
+	case "inbox.archive":
+		return s.archiveInbox(in)
 	case "status":
 		return s.status(), nil
 	case "brief":
@@ -340,6 +351,15 @@ func (s *Store) run(in Input) (any, error) {
 				continue
 			}
 			if in.Priority != "" && !strings.EqualFold(r.Priority, in.Priority) {
+				continue
+			}
+			if strings.TrimSpace(in.Tag) != "" && !hasTag(r.Tags, in.Tag) {
+				continue
+			}
+			if in.Action == "inbox.list" && strings.TrimSpace(in.Category) != "" && !strings.EqualFold(r.Category, strings.TrimSpace(in.Category)) {
+				continue
+			}
+			if in.Action == "inbox.list" && in.MinScore > 0 && r.Score < in.MinScore {
 				continue
 			}
 			if kindFilter != "" {
@@ -503,8 +523,23 @@ func (s *Store) run(in Input) (any, error) {
 		if reporter == "" {
 			reporter = who(in.Actor)
 		}
+		tags, err := normalizeTags(in.Tags)
+		if err != nil {
+			return nil, err
+		}
+		category, err := cleanCategory(in.Category)
+		if err != nil {
+			return nil, err
+		}
+		score, err := cleanScore(in.Score)
+		if err != nil {
+			return nil, err
+		}
 		r := Record{
 			ID:               id("IDEA"),
+			Tags:             tags,
+			Category:         category,
+			Score:            score,
 			Title:            title,
 			Body:             body,
 			State:            "inbox",
@@ -609,6 +644,9 @@ func (s *Store) run(in Input) (any, error) {
 	}
 	if folder(r.ID) == "catalog" {
 		return nil, errors.New("此操作需要任务编号")
+	}
+	if in.Action == "comment" {
+		return s.addComment(in, r)
 	}
 	if folder(r.ID) == "inbox" {
 		return s.runInboxAction(in, r)
