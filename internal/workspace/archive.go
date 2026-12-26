@@ -59,6 +59,48 @@ func MetadataWarnings(action, title, explicitPriority, effectivePriority, effect
 	return warnings
 }
 
+// ProductCaseWarning returns a non-blocking warning when product differs only in
+// letter case from the dominant product spelling already present in the workspace.
+func ProductCaseWarning(dir, product, excludeID string) string {
+	target := strings.TrimSpace(product)
+	if dir == "" || target == "" {
+		return ""
+	}
+	resAny, err := readOnlyStore(dir, func(s *Store) (any, error) {
+		counts := map[string]int{}
+		for _, r := range s.Records {
+			if excludeID != "" && r.ID == excludeID {
+				continue
+			}
+			p := strings.TrimSpace(r.Product)
+			if p != "" && strings.EqualFold(p, target) {
+				counts[p]++
+			}
+		}
+		// Pick the most frequent pre-existing spelling (tie-break lexicographically).
+		bestName := ""
+		bestCount := 0
+		for name, cnt := range counts {
+			if cnt > bestCount || (cnt == bestCount && (bestName == "" || name < bestName)) {
+				bestName = name
+				bestCount = cnt
+			}
+		}
+		if bestName == "" || bestName == target {
+			return "", nil
+		}
+		return bestName, nil
+	})
+	if err != nil {
+		return ""
+	}
+	existing := resAny.(string)
+	if existing == "" {
+		return ""
+	}
+	return fmt.Sprintf("⚠ 警告：产品名 %q 与已有产品名 %q 仅大小写不同，建议统一为 %q", target, existing, existing)
+}
+
 func priorityRank(p string) int {
 	switch strings.ToUpper(strings.TrimSpace(p)) {
 	case "P0":

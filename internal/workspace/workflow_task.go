@@ -167,6 +167,11 @@ func (s *Store) runTaskAction(in Input, r Record) (any, error) {
 		r.SuggestedBot = p.SuggestedBot
 		r.SuggestReason = p.SuggestReason
 		r.DiscoveryMode = p.DiscoveryMode
+		if newTags, tagChanged, err := applyTagMutation(r.Tags, in.Tags, in.TagsSet, in.AddTags, in.RemoveTags); err != nil {
+			return nil, err
+		} else if tagChanged {
+			r.Tags = newTags
+		}
 		if ts, changed, err := resolveDeferredTime(in.After, in.StartAfter, refTimeOrNow(in.Now)); err != nil {
 			return nil, err
 		} else if changed {
