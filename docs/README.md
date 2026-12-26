@@ -34,6 +34,7 @@
 - [`recurring-schedules-rfc.md`](./recurring-schedules-rfc.md)：周期性任务引擎（`SCHED-*`）与单心跳守护进程规范（v1.2+）。
 - [`notice-and-notifiers-rfc.md`](./notice-and-notifiers-rfc.md)：轻量信号与多通道通知层（`Notice & Notifier`）规范（v1.3+）。
 - [`agent-handoff-and-acp-rfc.md`](./agent-handoff-and-acp-rfc.md)：Agent 对话跳转（DeepLink）与 ACP Registry 宿主统一架构（v1.4+）。
+- [`triage-engine-byoa-rfc.md`](./triage-engine-byoa-rfc.md)：macOS「助手 · 巡检与 AI 参谋简报」（`TriageEngine`）纯 BYOA 架构设计（v1.5+）。
 
 ## 多 Agent 与编排集成
 
@@ -46,3 +47,4 @@
 - [`releases/v1.5.0.md`](./releases/v1.5.0.md)：WorkDeck v1.5.0 正式发布说明。
 - [`archive/product-roadmap-v2.md`](./archive/product-roadmap-v2.md)：历史归档——早期 V2 演进规划（已全部落地）。
 - [`archive/architecture-v3.md`](./archive/architecture-v3.md)：历史归档——早期 V3 WorkDeck Bot 构想（已被新架构替代）。
+

@@ -23,78 +23,6 @@ private struct SidebarLabel: View {
   }
 }
 
-private struct CoordinatorHeroCard: View {
-  @ObservedObject var chat: CoordinatorChat
-  let active: Bool
-  let action: () -> Void
-  @State private var hovering = false
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: 7) {
-        ZStack(alignment: .bottomTrailing) {
-          RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(active ? adaptivePine : adaptivePine.opacity(0.14))
-            .frame(width: 26, height: 26)
-            .overlay {
-              Image(systemName: "sparkles")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(active ? Color.white : adaptivePine)
-            }
-          Circle()
-            .fill(chat.busy ? Color.orange : Color.green)
-            .frame(width: 7, height: 7)
-            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
-            .offset(x: 2, y: 2)
-        }
-        VStack(alignment: .leading, spacing: 1) {
-          Text(chat.botName)
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(Color.primary)
-            .lineLimit(1)
-          Text(chat.busy ? "思考中…" : chat.provider.rawValue)
-            .font(.system(size: 10.5))
-            .foregroundStyle(chat.busy ? Color.orange : Color.secondary)
-            .lineLimit(1)
-        }
-        .layoutPriority(1)
-        Spacer(minLength: 2)
-        Text("⌘J")
-          .font(.system(size: 9.5, weight: .medium, design: .rounded))
-          .foregroundStyle(Color.secondary)
-          .padding(.horizontal, 4)
-          .padding(.vertical, 2)
-          .background(
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-              .fill(Color.primary.opacity(0.06))
-          )
-          .fixedSize()
-      }
-      .padding(.horizontal, 8)
-      .padding(.vertical, 7)
-      .background(
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-          .fill(
-            active
-              ? adaptivePine.opacity(0.14)
-              : hovering ? Color.primary.opacity(0.06) : Color.primary.opacity(0.035)
-          )
-      )
-      .overlay(
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-          .strokeBorder(
-            active ? adaptivePine.opacity(0.45) : Color.primary.opacity(0.08),
-            lineWidth: 1
-          )
-      )
-      .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-    }
-    .buttonStyle(.plain)
-    .onHover { hovering = $0 }
-    .help("与 \(chat.botName) 对话 (⌘J)")
-    .accessibilityLabel("与 \(chat.botName) 对话")
-  }
-}
-
 private struct WorkerSidebarRow: View {
   let agent: AgentInfo
   var body: some View {
@@ -311,6 +239,7 @@ private struct FooterSyncButton: View {
 struct SourceColumn: View {
   @ObservedObject var model: WorkspaceModel
   @State private var showAllWorkers = false
+
   private func areaSymbol(_ area: DeskArea) -> String {
     switch area {
     case .board: return "gauge.with.dots.needle.67percent"
@@ -333,6 +262,11 @@ struct SourceColumn: View {
   @ViewBuilder
   private var sidebarList: some View {
     let workers = model.agents.filter { $0.id != "coordinator" }
+    let activeWorkers = workers.filter { !$0.active.isEmpty }
+    let primaryLimit = max(activeWorkers.count, 3)
+    let visibleWorkers = showAllAgents ? workers : Array(workers.prefix(primaryLimit))
+    let hiddenCount = max(0, workers.count - primaryLimit)
+    let triageBadgeCount = model.pendingAttentionCount + model.triage.proposals.count
     List(
       selection: Binding<String?>(
         get: {
@@ -344,7 +278,9 @@ struct SourceColumn: View {
           if let area = DeskArea(rawValue: value) {
             model.navigate(area)
           } else if value.hasPrefix("agent:") {
-            model.showAgent(String(value.dropFirst(6)))
+            let name = String(value.dropFirst(6))
+            model.showAgent(name)
+            if name == "coordinator" { model.select(nil) }
           }
         })
     ) {
@@ -354,6 +290,15 @@ struct SourceColumn: View {
             .badge(area == .tray ? model.pendingAttentionCount : (area == .schedules ? model.runningScheduleCount : 0))
             .help(areaHelp(area))
             .tag(area.rawValue)
+          if area == .tray {
+            SidebarLabel(
+              title: model.L("助手", "Assistant"),
+              symbol: "sparkles"
+            )
+            .badge(triageBadgeCount)
+            .help(model.L("\(model.coordinator.botName)：卡点巡检、AI 提案与对话 (⌘J)", "\(model.coordinator.botName): radar, AI proposals & chat (⌘J)"))
+            .tag("agent:coordinator")
+          }
         }
       }
       Section {
@@ -403,6 +348,7 @@ struct SourceColumn: View {
               }
               .foregroundStyle(Color.secondary)
               .padding(.vertical, 2)
+
             }
             .buttonStyle(.plain)
           }
@@ -544,16 +490,6 @@ struct SourceColumn: View {
       .padding(.horizontal, 12)
       .padding(.top, 12)
       .padding(.bottom, 10)
-
-      CoordinatorHeroCard(
-        chat: model.coordinator,
-        active: model.area == .agent && model.agentName == "coordinator"
-      ) {
-        model.showAgent("coordinator")
-        model.select(nil)
-      }
-      .padding(.horizontal, 10)
-      .padding(.bottom, 8)
 
       sidebarList
       Divider()

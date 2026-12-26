@@ -110,7 +110,6 @@ import SwiftUI
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [
       .init("workdeck.sidebar"), .sidebarTrackingSeparator, .flexibleSpace,
-      .init("workdeck.bot"),
       searchItem.itemIdentifier,
     ]
   }
@@ -124,20 +123,6 @@ import SwiftUI
     if id == searchItem.itemIdentifier {
       searchItem.searchField.toolTip = "搜索当前列表中的待办、想法或任务 (⌘F)"
       return searchItem
-    }
-    if id == .init("workdeck.bot") {
-      let item = NSToolbarItem(itemIdentifier: id)
-      item.label = model.coordinator.botName
-      item.toolTip = "打开或切回 \(model.coordinator.botName) 对话 (⌘J)"
-      let button = NSButton(title: model.coordinator.botName, target: self, action: #selector(toggleBot))
-      button.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "主助手对话")
-      button.imagePosition = .imageLeading
-      button.bezelStyle = .texturedRounded
-      button.font = .systemFont(ofSize: 12.5, weight: .medium)
-      button.toolTip = "打开或切回 \(model.coordinator.botName) 对话 (⌘J)"
-      button.setAccessibilityLabel("打开或切回 \(model.coordinator.botName) 对话")
-      item.view = button
-      return item
     }
     if id == .init("workdeck.sidebar") {
       let item = NSToolbarItem(itemIdentifier: id)

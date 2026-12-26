@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -6,6 +7,7 @@ import UserNotifications
   let api: WorkspaceAPI
   let root, directory: URL
   let coordinator: CoordinatorChat
+  let triage: TriageEngine
   let chooseRoot: () -> Void
   private struct RowsCacheKey: Equatable {
     let recordsVersion: Int
@@ -16,7 +18,7 @@ import UserNotifications
     let includeRepos: Bool
     let workflowStage: WorkflowStage
   }
-  private var recordsVersion = 0
+  private(set) var recordsVersion = 0
   private var catalogVersion = 0
   private var rowsCacheKey: RowsCacheKey?
   private var cachedRows: [TrayRow] = []
@@ -199,12 +201,17 @@ import UserNotifications
   private var lastCatalogStamp: String?
   private var fetchSerial = 0
   private var messageSerial = 0
+  private var triageCancellable: AnyCancellable?
   init(endpoint: URL, location: WorkspaceLocation, chooseRoot: @escaping () -> Void) {
     api = WorkspaceAPI(endpoint: endpoint)
     directory = URL(fileURLWithPath: location.data)
     root = URL(fileURLWithPath: location.root)
     coordinator = CoordinatorChat(directory: directory, root: root)
+    triage = TriageEngine(directory: directory, root: root)
     self.chooseRoot = chooseRoot
+    triageCancellable = triage.$proposals.sink { [weak self] _ in
+      self?.objectWillChange.send()
+    }
   }
 
   private func computeRecentDeliveryCount() -> Int {

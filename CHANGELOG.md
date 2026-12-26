@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **macOS 助手「巡检 / AI 参谋简报」（纯 BYOA）**：侧栏主 Agent 升级为「助手」（巡检 | 对话双标签），上层保留 0ms 本地「卡点雷达」，下层新增异步 `TriageEngine`（默认 `opencode run --archived --format default`，配置优先读取 `~/.config/workdeck/triage-config.json`，缓存与诊断日志写入 `.workdeck/.runtime/` 不污染根目录），输出 **重点关注**、**风险预警** 与 **交 Agent 交叉代审**（代码层强制防同人自审）。
+- **Record v1.6 结构化扩展与跨状态评论**：`Record` 92 字段按 7 个领域区块清晰分区（零破坏）；新增 `tags`、`category`、`score`、`comments`（YAML Frontmatter 100% 兼容 v1.5）、`workdeck comment` 跨状态评论与 `workdeck idea archive` 收集箱归档，并同步 Swift `WorkRecordModels`。
+- **文档体系建设与定位收敛**：重构 `docs/README.md` 五栏总导航，更新 `docs/desktop-web-parity.md` 与 `docs/guide.md`，归档 2 份旧构想稿至 `docs/archive/`。
+
+### Changed
+
+- **按钮视觉与大盘层级优化**：卡点雷达与参谋简报卡片采用柔和着色描边胶囊按钮（`SubtleActionButtonStyle`）；大盘将「待我最后一步验收 / 拍板」提至 KPI 卡正下方并与左栏计数对齐。
+
+### Fixed
+
+- 修复 CLI 一致性：`workdeck idea/inbox/suggestion show` 别名、`idea add --reporter` 默认回落 capture `actor` 与 `idea list --reporter` 过滤生效。
+- 修复工作区存在大小写重复产品名（如 `WorkDeck` / `workdeck`）时字典构造崩溃及 CLI 报错未清洗 ANSI 颜色转义符的问题。
+
 ## [1.5.0] - 2026-12-25
 
 ### Added
@@ -17,7 +32,6 @@
 
 - 修复 `FooterSyncSplitPill.swift` 缺失 `SwiftUI` 导入与 `ActorAvatarRegistry` 并发读写安全（加 `NSLock`）。
 - 修复旧版大批量同步提交误取首条记录标题的问题，以及详情页 `Co-Authored-By` 与主执行者大小写重复渲染的问题。
-
 
 ## [1.4.1] - 2026-12-22
 
