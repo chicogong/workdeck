@@ -731,6 +731,7 @@ struct RecordDetail: View {
 struct ProductDetail: View {
   @ObservedObject var model: WorkspaceModel
   let p: ProductInfo
+  @State private var showClosedLinked = false
   var body: some View {
     DetailPage(label: p.shape ?? "产品", title: p.name, icon: "square.stack.3d.up") {
       DetailText(title: "产品定位", value: p.summary)
@@ -777,16 +778,18 @@ struct ProductDetail: View {
             }
           }
           if !closedLinked.isEmpty {
-            DisclosureGroup("已完成 / 已取消 (\(closedLinked.count))") {
+            WorkDeckDisclosure(
+              title: "已完成 / 已取消",
+              count: closedLinked.count,
+              isExpanded: $showClosedLinked
+            ) {
               VStack(alignment: .leading, spacing: 4) {
                 ForEach(closedLinked) { r in
                   Button(r.parsedMeta.title) { model.reveal(r) }.buttonStyle(.link)
                 }
               }
-              .padding(.top, 4)
+              .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
           }
         }
       }
@@ -995,7 +998,10 @@ struct AgentDetail: View {
       Divider()
 
       // 6. Optional legacy external-host launch (collapsed by default)
-      DisclosureGroup(model.L("高级：外部宿主窗口跳转（可选）", "Advanced: External Host Launch (Optional)"), isExpanded: $showLegacyLaunch) {
+      WorkDeckDisclosure(
+        title: model.L("高级：外部宿主窗口跳转（可选）", "Advanced: External Host Launch (Optional)"),
+        isExpanded: $showLegacyLaunch
+      ) {
         VStack(alignment: .leading, spacing: 8) {
           WorkDeckAutoGrowingTextField(
             "讨论什么？",
@@ -1036,10 +1042,8 @@ struct AgentDetail: View {
               .font(.caption)
           }
         }
-        .padding(.top, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .font(.caption.weight(.medium))
-      .foregroundStyle(Color.secondary)
     }.onAppear {
       host = inferredAgentHost(for: name, linked: linked)
     }

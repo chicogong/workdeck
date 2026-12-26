@@ -289,9 +289,53 @@ private struct FooterSyncButton: View {
   }
 }
 
+private struct SidebarSectionHeader<Trailing: View>: View {
+  let title: String
+  @Binding var isExpanded: Bool
+  @ViewBuilder var trailing: () -> Trailing
+  @State private var hovering = false
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Button {
+        withAnimation(.easeInOut(duration: 0.16)) {
+          isExpanded.toggle()
+        }
+      } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "chevron.right")
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(Color.secondary.opacity(0.85))
+            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            .frame(width: 11)
+          Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.secondary)
+          Spacer(minLength: 4)
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityValue(isExpanded ? "已展开" : "已收起")
+      trailing()
+    }
+    .background(
+      RoundedRectangle(cornerRadius: 6, style: .continuous)
+        .fill(hovering ? Color.primary.opacity(0.055) : Color.clear)
+    )
+    .onHover { hovering = $0 }
+  }
+}
+
 struct SourceColumn: View {
   @ObservedObject var model: WorkspaceModel
   @State private var showAllWorkers = false
+  @State private var workspaceExpanded = true
+  @State private var agentsExpanded = true
 
   private func areaSymbol(_ area: DeskArea) -> String {
     switch area {
@@ -333,79 +377,30 @@ struct SourceColumn: View {
           }
         })
     ) {
-      Section(model.L("工作区", "Workspace")) {
-        ForEach(DeskArea.workspaceAreas, id: \.rawValue) { area in
-          SidebarLabel(title: model.areaTitle(area), symbol: areaSymbol(area))
-            .badge(area == .tray ? model.pendingAttentionCount : (area == .schedules ? model.runningScheduleCount : 0))
-            .help(areaHelp(area))
-            .tag(area.rawValue)
-          if area == .tray {
-            SidebarLabel(
-              title: model.L("助手", "Assistant"),
-              symbol: "sparkles"
-            )
-            .badge(triageBadgeCount)
-            .help(model.L("\(model.coordinator.botName)：卡点巡检、AI 提案与对话 (⌘J)", "\(model.coordinator.botName): radar, AI proposals & chat (⌘J)"))
-            .tag("agent:coordinator")
+      Section {
+        SidebarSectionHeader(title: model.L("工作区", "Workspace"), isExpanded: $workspaceExpanded) {
+          EmptyView()
+        }
+        if workspaceExpanded {
+          ForEach(DeskArea.workspaceAreas, id: \.rawValue) { area in
+            SidebarLabel(title: model.areaTitle(area), symbol: areaSymbol(area))
+              .badge(area == .tray ? model.pendingAttentionCount : (area == .schedules ? model.runningScheduleCount : 0))
+              .help(areaHelp(area))
+              .tag(area.rawValue)
+            if area == .tray {
+              SidebarLabel(
+                title: model.L("助手", "Assistant"),
+                symbol: "sparkles"
+              )
+              .badge(triageBadgeCount)
+              .help(model.L("\(model.coordinator.botName)：卡点巡检、AI 提案与对话 (⌘J)", "\(model.coordinator.botName): radar, AI proposals & chat (⌘J)"))
+              .tag("agent:coordinator")
+            }
           }
         }
       }
       Section {
-        if workers.isEmpty {
-          Text(model.L("暂无执行者", "No agents yet"))
-            .font(.caption)
-            .foregroundStyle(Color.secondary)
-            .padding(.vertical, 2)
-        } else {
-          let activeWorkers = workers.filter { $0.hasFreshActive || $0.isStaleOnly }
-          let idleWorkers = workers.filter { !$0.hasFreshActive && !$0.isStaleOnly }
-          let visibleIdleLimit = max(0, 5 - activeWorkers.count)
-          let primaryIdle = Array(idleWorkers.prefix(visibleIdleLimit))
-          let overflowIdle = Array(idleWorkers.dropFirst(visibleIdleLimit))
-          let visibleWorkers: [AgentInfo] = {
-            if showAllWorkers || overflowIdle.isEmpty {
-              return workers
-            }
-            var base = activeWorkers + primaryIdle
-            if model.area == .agent,
-              let sel = overflowIdle.first(where: { $0.id == model.agentName })
-            {
-              base.append(sel)
-            }
-            return base
-          }()
-
-          ForEach(visibleWorkers) { agent in
-            WorkerSidebarRow(agent: agent).tag("agent:" + agent.id)
-          }
-
-          if !overflowIdle.isEmpty {
-            Button {
-              withAnimation(.easeInOut(duration: 0.16)) {
-                showAllWorkers.toggle()
-              }
-            } label: {
-              HStack(spacing: 6) {
-                Image(systemName: showAllWorkers ? "chevron.up" : "chevron.down")
-                  .font(.system(size: 10, weight: .semibold))
-                Text(
-                  showAllWorkers
-                    ? model.L("收起空闲协作者", "Hide idle agents")
-                    : model.L("其余 \(overflowIdle.count) 位空闲协作者", "\(overflowIdle.count) more idle")
-                )
-                .font(.caption)
-              }
-              .foregroundStyle(Color.secondary)
-              .padding(.vertical, 2)
-
-            }
-            .buttonStyle(.plain)
-          }
-        }
-      } header: {
-        HStack {
-          Text(model.L("执行团队", "Agents"))
-          Spacer()
+        SidebarSectionHeader(title: model.L("执行团队", "Agents"), isExpanded: $agentsExpanded) {
           Button {
             model.panel("registeragent")
           } label: {
@@ -418,6 +413,60 @@ struct SourceColumn: View {
           .buttonStyle(.plain)
           .help("添加执行者")
           .accessibilityLabel("添加执行者")
+        }
+        if agentsExpanded {
+          if workers.isEmpty {
+            Text(model.L("暂无执行者", "No agents yet"))
+              .font(.caption)
+              .foregroundStyle(Color.secondary)
+              .padding(.vertical, 2)
+          } else {
+            let activeWorkers = workers.filter { $0.hasFreshActive || $0.isStaleOnly }
+            let idleWorkers = workers.filter { !$0.hasFreshActive && !$0.isStaleOnly }
+            let visibleIdleLimit = max(0, 5 - activeWorkers.count)
+            let primaryIdle = Array(idleWorkers.prefix(visibleIdleLimit))
+            let overflowIdle = Array(idleWorkers.dropFirst(visibleIdleLimit))
+            let visibleWorkers: [AgentInfo] = {
+              if showAllWorkers || overflowIdle.isEmpty {
+                return workers
+              }
+              var base = activeWorkers + primaryIdle
+              if model.area == .agent,
+                let sel = overflowIdle.first(where: { $0.id == model.agentName })
+              {
+                base.append(sel)
+              }
+              return base
+            }()
+
+            ForEach(visibleWorkers) { agent in
+              WorkerSidebarRow(agent: agent).tag("agent:" + agent.id)
+            }
+
+            if !overflowIdle.isEmpty {
+              Button {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                  showAllWorkers.toggle()
+                }
+              } label: {
+                HStack(spacing: 6) {
+                  Image(systemName: showAllWorkers ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                  Text(
+                    showAllWorkers
+                      ? model.L("收起空闲协作者", "Hide idle agents")
+                      : model.L("其余 \(overflowIdle.count) 位空闲协作者", "\(overflowIdle.count) more idle")
+                  )
+                  .font(.caption)
+                }
+                .foregroundStyle(Color.secondary)
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+            }
+          }
         }
       }
     }

@@ -604,7 +604,10 @@ struct SyncHistoryDetailView: View {
       }
 
       // Raw commit message toggle
-      DisclosureGroup(model.L("查看原始 Commit 信息与 Trailers", "Raw Commit Message & Trailers"), isExpanded: $showRawMessage) {
+      WorkDeckDisclosure(
+        title: model.L("查看原始 Commit 信息与 Trailers", "Raw Commit Message & Trailers"),
+        isExpanded: $showRawMessage
+      ) {
         Text([c.subject, c.body ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"))
           .font(.caption.monospaced())
           .foregroundStyle(Color.secondary)
@@ -613,8 +616,6 @@ struct SyncHistoryDetailView: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.03)))
       }
-      .font(.caption.weight(.medium))
-      .foregroundStyle(Color.secondary)
     }
   }
 
