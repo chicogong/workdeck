@@ -14,7 +14,7 @@
 
 ## 快速上手与日常使用
 
-- [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（IDEA/TODO/TASK 分流、v1.5 核心视图与验收闭环）。
+- [`guide.md`](./guide.md)：面向日常用户的 1 页纸使用指南（IDEA/TODO/TASK 分流、v1.9 核心视图、实时时间线与验收闭环）。
 - [`agent-workflow.md`](./agent-workflow.md)：主 Agent 与执行 Agent 的标准协作、CLI+Skills 优先与 MCP Profile（`core`/`admin`/`full`）规范。
 - [`remote-and-agents-guide.md`](./remote-and-agents-guide.md)：用手机、iPad、电脑与云端 AI 给 WorkDeck 记待办。
 - [`catalog.md`](./catalog.md)：`catalog.json` 多仓工作区目录来源配置说明。
@@ -44,6 +44,7 @@
 
 ## 版本发布与历史归档
 
+- [`releases/v1.9.2.md`](./releases/v1.9.2.md)：WorkDeck v1.9.2 正式发布说明（汇总 v1.7.0–v1.9.2）。
 - [`releases/v1.6.0.md`](./releases/v1.6.0.md)：WorkDeck v1.6.0 正式发布说明。
 - [`releases/v1.5.0.md`](./releases/v1.5.0.md)：WorkDeck v1.5.0 正式发布说明。
 - [`archive/product-roadmap-v2.md`](./archive/product-roadmap-v2.md)：历史归档——早期 V2 演进规划（已全部落地）。

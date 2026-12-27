@@ -40,7 +40,9 @@ Capture → triage → open for work → claim → review a plan when required �
 
 People decide what is worth doing and whether the result works. The Mac coordinator streams a conversation from the selected local Codex or OpenCode CLI. Workers use their existing execution environments and schedulers. Two skills describe the coordinator and worker roles. The Go CLI enforces task transitions for both the Mac app and local browser interface. Git or ZIP supports handoff between machines with one active machine at a time.
 
-![WorkDeck delivery review pane showing summary, acceptance checklist, and verification steps side by side](docs/images/review-v1.png)
+![WorkDeck live completion timeline with Git commits, colored Bot attribution, and proactive discovery stats](docs/images/timeline-v1.9.png)
+
+![WorkDeck delivery review pane showing summary, acceptance checklist, verification steps, and visual activity timeline](docs/images/review-v1.png)
 
 ![WorkDeck built-in user guide with one-click AI setup copy and demo data controls](docs/images/guide-v1.png)
 

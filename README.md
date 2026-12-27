@@ -41,7 +41,9 @@
 
 设计上，人做取舍和验收，工具负责执行。Mac 右栏通过本机的 Codex 或 OpenCode 提供内嵌对话，执行工具使用各自的定时任务，两个 Skill 描述角色，Go CLI 负责领取与状态校验。Mac 界面和浏览器界面都读取同一份记录。跨机器使用 Git 或 ZIP 交接，同一时间由一台机器执行。
 
-![WorkDeck 交付验收视图：结果摘要、验收清单与体验步骤同屏展示](docs/images/review-v1.png)
+![WorkDeck 提交历史与实时完成时间线：融合 Git 提交、Bot 头像归属与主动发现闭环统计](docs/images/timeline-v1.9.png)
+
+![WorkDeck 交付验收视图：结果摘要、验收清单、体验步骤与可视化流转时间线同屏展示](docs/images/review-v1.png)
 
 ![WorkDeck 内置使用指南：一键复制 AI 接入指令与一键载入或清空演示数据](docs/images/guide-v1.png)
 
