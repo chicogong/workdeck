@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-27
+
+### Added & Changed
+- **Sync Push-Failure & Unreported-Task Self-Healing Alerts (`#49`, `#53`)**: Tracks consecutive `sync:push` failures in gitignored `.runtime/sync-state.json` with 6h cooldown and detects 100%-checked unreported `doing` tasks in `doctor`, `brief`, and `schedules`.
+- **Store `Record` Modularization (`#52`)**: Extracted `ScheduleFields`, `NoticeFields`, and `AgentFields` embedded structs into `Record` with 100% flat YAML/JSON backward compatibility and regression tests.
+- **CI Path Gate & Code/Script Hygiene Gates (`#51`, `scripts/check-release-meta.sh`)**: Switched `check.yml` `mac-chat` runner to `macos-15` with changed-path gating and `workflow_dispatch`; extended `scripts/check-release-meta.sh` to enforce `gofmt` formatting, `bash -n scripts/*.sh`, `python3 -m py_compile scripts/*.py`, and `node --check scripts/test_ui.cjs`.
+
+### Fixed
+- **Apple Silicon Atomic CLI Install (`#50`)**: Updated `Makefile` (`install` / `install-safe`) and `scripts/dev.sh` to stage, ad-hoc codesign, and atomically `mv -f` the global CLI binary, preventing macOS `CS_KILL` (exit 137) on repeated installs.
+- **Go Formatting Drift**: Formatted `internal/workspace/examples.go` with `gofmt`.
+
 ## [1.9.1] - 2026-12-26
 
 ### Changed & Hardened

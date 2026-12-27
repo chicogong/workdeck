@@ -74,4 +74,23 @@ else
   exit 1
 fi
 
+# 6. Go formatting gate
+if command -v gofmt >/dev/null 2>&1; then
+  unformatted="$(gofmt -l cmd internal)"
+  if [[ -n "$unformatted" ]]; then
+    echo "FAIL: unformatted Go files (run gofmt -w):" >&2
+    printf '%s\n' "$unformatted" >&2
+    exit 1
+  fi
+fi
+
+# 7. Script syntax gates (shell, python, UI smoke test)
+for sh_file in scripts/*.sh; do
+  bash -n "$sh_file"
+done
+python3 -B -c "import ast, glob; [ast.parse(open(f, encoding='utf-8').read(), f) for f in sorted(glob.glob('scripts/*.py'))]"
+if command -v node >/dev/null 2>&1 && [[ -f scripts/test_ui.cjs ]]; then
+  node --check scripts/test_ui.cjs
+fi
+
 echo "OK: release metadata consistent for v$version"
