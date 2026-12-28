@@ -30,7 +30,8 @@ import UserNotifications
   private var rowsCacheKey: RowsCacheKey?
   private var cachedRows: [TrayRow] = []
   private(set) var rowsVersion = 0
-  private var boardSnapshotCache: (Int, Int, BoardSnapshot)?
+  // The fourth field is the next moment a counted record passes the 24h freshness boundary.
+  private var boardSnapshotCache: (Int, Int, Date?, BoardSnapshot)?
   private var experienceCache: [String: (Int, [ExperienceAction])] = [:]
   private var previousStates: [String: String]?
   @Published private(set) var agentName = "coordinator"
@@ -275,8 +276,10 @@ import UserNotifications
     recordsByID[id]
   }
   func cachedBoardSnapshot() -> BoardSnapshot {
-    if let hit = boardSnapshotCache, hit.0 == recordsVersion, hit.1 == catalogVersion {
-      return hit.2
+    if let hit = boardSnapshotCache, hit.0 == recordsVersion, hit.1 == catalogVersion,
+      hit.2.map({ Date() <= $0 }) ?? true
+    {
+      return hit.3
     }
     let priorityTokens: Set<String> = ["P0", "P1", "P2", "P3", "P4"]
     let canonicalNames = Dictionary(
@@ -287,6 +290,7 @@ import UserNotifications
     var waiting: [WorkRecord] = []
     var pendingSuggestions = 0
     var fresh24 = 0
+    var nextFreshnessBoundary: Date?
     var prodMap: [String: (display: String, total: Int, done: Int, fresh: Int)] = [:]
 
     for r in records {
@@ -296,6 +300,13 @@ import UserNotifications
         let isClosed = ["done", "completed", "canceled"].contains(r.state)
         let isFresh = !isClosed && workFreshLevel(r.created) > 0
         if isFresh { fresh24 += 1 }
+        if isFresh, let created = workDate(r.created) {
+          // workFreshLevel stays > 0 while age <= 24h, so the record stops counting right after this moment.
+          let boundary = created.addingTimeInterval(24 * 3600)
+          if nextFreshnessBoundary == nil || boundary < nextFreshnessBoundary! {
+            nextFreshnessBoundary = boundary
+          }
+        }
         if r.state != "canceled" {
           let raw = (r.parsedMeta.product ?? r.product ?? "").trimmingCharacters(in: .whitespaces)
           let normalized = (raw.isEmpty || priorityTokens.contains(raw.uppercased())) ? "未归类" : raw
@@ -342,7 +353,7 @@ import UserNotifications
       activeAgentCount: activeAgents,
       productStats: prodStats
     )
-    boardSnapshotCache = (recordsVersion, catalogVersion, snap)
+    boardSnapshotCache = (recordsVersion, catalogVersion, nextFreshnessBoundary, snap)
     return snap
   }
   func replaceRecordsForTesting(_ items: [WorkRecord]) {

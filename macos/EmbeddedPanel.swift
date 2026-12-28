@@ -58,15 +58,27 @@ struct EmbeddedPanel: NSViewRepresentable {
         return
       }
       guard body["event"] == "saved" else { return }
+      // The coordinator can be reused for another panel while refresh() is pending,
+      // so judge the result against the route that sent this event.
+      let originatingRoute = route
       Task {
         await model.refresh()
-        guard active, model.route == route else { return }
+        guard Self.shouldApplySavedPanelResult(
+          active: active, originatingRoute: originatingRoute, coordinatorRoute: route,
+          modelRoute: model.route)
+        else { return }
         if let id = body["id"], let r = model.record(for: id) {
           if r.state == "agent" { model.showAgent(r.title) } else { model.reveal(r) }
         } else {
           model.route = nil
         }
       }
+    }
+    static func shouldApplySavedPanelResult(
+      active: Bool, originatingRoute: PanelRoute, coordinatorRoute: PanelRoute,
+      modelRoute: PanelRoute?
+    ) -> Bool {
+      active && coordinatorRoute == originatingRoute && modelRoute == originatingRoute
     }
     func webView(
       _ web: WKWebView, decidePolicyFor action: WKNavigationAction,
