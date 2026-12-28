@@ -55,7 +55,7 @@ import SwiftUI
         self?.searchItem.searchField.stringValue = text
       }
     }
-    searchItem.searchField.placeholderString = "搜索当前列表"
+    searchItem.searchField.placeholderString = "搜索标题、ID 或内容"
     searchItem.searchField.delegate = self
     searchItem.label = "搜索"
     searchItem.searchField.setAccessibilityLabel("搜索当前列表")
@@ -124,7 +124,7 @@ import SwiftUI
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
     if id == searchItem.itemIdentifier {
-      searchItem.searchField.toolTip = "搜索当前列表中的待办、想法或任务 (⌘F)"
+      searchItem.searchField.toolTip = "搜索标题、ID、负责人或正文 (⌘F)"
       return searchItem
     }
     if id == .init("workdeck.sidebar") {
