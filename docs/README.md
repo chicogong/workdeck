@@ -44,6 +44,7 @@
 
 ## 版本发布与历史归档
 
+- [`releases/v1.9.3.md`](./releases/v1.9.3.md)：WorkDeck v1.9.3 正式发布说明（性能优化、ID/正文搜索修复与原生截图刷新）。
 - [`releases/v1.9.2.md`](./releases/v1.9.2.md)：WorkDeck v1.9.2 正式发布说明（汇总 v1.7.0–v1.9.2）。
 - [`releases/v1.6.0.md`](./releases/v1.6.0.md)：WorkDeck v1.6.0 正式发布说明。
 - [`releases/v1.5.0.md`](./releases/v1.5.0.md)：WorkDeck v1.5.0 正式发布说明。

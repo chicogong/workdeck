@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-12-28
+
+### Performance
+- **macOS & Web 视图缓存与搜索防抖（`#54`）**：为工作区列表、大盘快照与记录查询引入缓存与搜索输入防抖，并修复 `schedule.edit` 与多处 UI 细节。
+- **消除 8 条高频热路径点击卡顿（`#55`）**：针对侧栏切换、任务卡片点选、面板复用回调与 24h 新鲜度边界缓存完成 10 轮点击延迟专项优化，显著降低主线程阻塞。
+
+### Fixed
+- **macOS 搜索支持记录 ID、正文、元数据与全局兜底（`#56`）**：在搜索框输入 `TASK-*` / `TODO-*` / `IDEA-*` 编号、正文关键词或元数据时可跨区域准确命中，并新增 `testSearchMatchesRecordIDAndBodyAcrossAreas` 单测覆盖。
+
+### Documentation
+- **原生 macOS v1.9.2 洁净截图与文档体系刷新（`a62ec6e`）**：将中英文 `README` 与 `docs/images/` 全部替换为 `1920×1050` 原生 macOS 演示截图（新增实时时间线 `timeline-v1.9.png`），更新 `docs/guide.md`、`docs/desktop-web-parity.md` 与 `docs/README.md`。
+
 ## [1.9.2] - 2026-12-27
 
 ### Added & Changed
