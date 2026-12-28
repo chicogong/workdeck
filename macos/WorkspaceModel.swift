@@ -32,9 +32,14 @@ import UserNotifications
   private var experienceCache: [String: (Int, [ExperienceAction])] = [:]
   private var previousStates: [String: String]?
   @Published private(set) var agentName = "coordinator"
+  private var recordsByID: [String: WorkRecord] = [:]
+  private var cachedStageCounts: [WorkflowStage: Int] = [:]
+  private var shipLogEntriesCache: [ShipLogWindow: (Int, [ShipLogEntry])] = [:]
+  private var shipLogActorsCache: [ShipLogWindow: (Int, [ActorCommonalityStat])] = [:]
   @Published private(set) var records: [WorkRecord] = [] {
     didSet {
       recordsVersion += 1
+      rebuildDerivedCaches()
       agents = agentActivity()
       recentDeliveryCount = computeRecentDeliveryCount()
       updateDockBadge()
@@ -43,6 +48,12 @@ import UserNotifications
   }
   private(set) var agents: [AgentInfo] = []
   private(set) var recentDeliveryCount = 0
+  private(set) var openTodos: [WorkRecord] = []
+  private(set) var inboxRecords: [WorkRecord] = []
+  private(set) var inboxProactiveCount = 0
+  private(set) var pendingAttentionCount = 0
+  private(set) var runningScheduleCount = 0
+  private(set) var activeRunningCount = 0
   @Published private(set) var openNotices: [WorkRecord] = []
   @Published private(set) var memoriesStamp = ""
   @Published var catalog = DirectoryInfo() {
@@ -163,7 +174,7 @@ import UserNotifications
     }
   }
   func scheduleRuntime(for r: WorkRecord) -> ScheduleRuntime {
-    let inst = r.activeInstanceID.flatMap { aid in records.first(where: { $0.id == aid }) }
+    let inst = r.activeInstanceID.flatMap { recordsByID[$0] }
     let isOpen = inst != nil && !["completed", "canceled", "done"].contains(inst!.state)
     let agent: String? = isOpen ? ([inst?.owner, inst?.assignee].compactMap { $0 }.first { !$0.isEmpty }) : nil
     let executing = isOpen && (["doing", "review", "verify"].contains(inst!.state) || (inst!.isTodo && agent != nil))
@@ -181,8 +192,17 @@ import UserNotifications
     }
     return ScheduleRuntime(open: isOpen, isExecuting: executing, agent: agent, instance: isOpen ? inst : nil, badge: badge)
   }
-  var runningScheduleCount: Int {
-    records.filter { $0.isSchedule && $0.state == "active" && scheduleRuntime(for: $0).open }.count
+  func cachedShipLogEntries(window: ShipLogWindow) -> [ShipLogEntry] {
+    if let hit = shipLogEntriesCache[window], hit.0 == recordsVersion { return hit.1 }
+    let built = ShipLogEngine.buildEntries(records: records, window: window)
+    shipLogEntriesCache[window] = (recordsVersion, built)
+    return built
+  }
+  func cachedShipLogActorStats(window: ShipLogWindow) -> [ActorCommonalityStat] {
+    if let hit = shipLogActorsCache[window], hit.0 == recordsVersion { return hit.1 }
+    let built = ShipLogEngine.buildActorStats(records: records, window: window)
+    shipLogActorsCache[window] = (recordsVersion, built)
+    return built
   }
   func runSchedule(_ r: WorkRecord) {
     act("schedule.run", r)
@@ -246,11 +266,64 @@ import UserNotifications
       return false
     }.count
   }
-  var pendingAttentionCount: Int {
-    records.filter { $0.isTask && (["verify", "review", "blocked"].contains($0.state) || $0.needDecision == true) }.count
-  }
   func stageCount(_ stage: WorkflowStage) -> Int {
-    records.filter { stage.matches($0) }.count
+    cachedStageCounts[stage] ?? 0
+  }
+  func replaceRecordsForTesting(_ items: [WorkRecord]) {
+    records = items
+  }
+  private func rebuildDerivedCaches() {
+    var byID: [String: WorkRecord] = [:]
+    byID.reserveCapacity(records.count)
+    var counts: [WorkflowStage: Int] = [:]
+    var todos: [WorkRecord] = []
+    var inbox: [WorkRecord] = []
+    var proactive = 0
+    var attention = 0
+    var running = 0
+    for r in records {
+      byID[r.id] = r
+      for stage in WorkflowStage.allCases where stage.matches(r) {
+        counts[stage, default: 0] += 1
+      }
+      if r.state == "todo" {
+        todos.append(r)
+        if r.isTodo && !(r.owner ?? "").isEmpty { running += 1 }
+      } else if r.state == "inbox" {
+        inbox.append(r)
+        if r.isProactive { proactive += 1 }
+      }
+      if r.isTask {
+        if ["verify", "review", "blocked"].contains(r.state) || r.needDecision == true {
+          attention += 1
+        }
+        if r.state == "doing" {
+          running += 1
+        }
+      }
+    }
+    recordsByID = byID
+    cachedStageCounts = counts
+    inboxRecords = inbox
+    inboxProactiveCount = proactive
+    pendingAttentionCount = attention
+    activeRunningCount = running
+    openTodos = todos.sorted { a, b in
+      let x = a.order ?? Int.max
+      let y = b.order ?? Int.max
+      if x != y { return x < y }
+      let pa = priorityRank(a.parsedMeta.priority)
+      let pb = priorityRank(b.parsedMeta.priority)
+      if pa != pb { return pa < pb }
+      if a.updated != b.updated { return a.updated > b.updated }
+      if a.created != b.created { return a.created > b.created }
+      return a.id < b.id
+    }
+    var runningScheds = 0
+    for r in records where r.isSchedule && r.state == "active" {
+      if scheduleRuntime(for: r).open { runningScheds += 1 }
+    }
+    runningScheduleCount = runningScheds
   }
   func experienceActions(for r: WorkRecord) -> [ExperienceAction] {
     if let cached = experienceCache[r.id], cached.0 == r.revision { return cached.1 }
@@ -346,20 +419,25 @@ import UserNotifications
     }
     return result
   }
+  private static let systemActors: Set<String> = ["human", "workdeck", "scheduler", "launchd", ""]
   private func agentActivity() -> [AgentInfo] {
     var entries: [String: AgentInfo] = [:]
-    for r in records where r.state == "agent" { entries[r.title] = AgentInfo(id: r.title) }
+    for r in records where r.state == "agent" && !Self.systemActors.contains(r.title.lowercased()) {
+      entries[r.title] = AgentInfo(id: r.title)
+    }
     for r in records where r.isTask || (r.isTodo && r.state == "todo" && !(r.owner ?? "").isEmpty) {
-      for name in [r.owner, r.assignee].compactMap({ $0 }) where !name.isEmpty {
+      for name in [r.owner, r.assignee].compactMap({ $0 })
+        where !Self.systemActors.contains(name.lowercased())
+      {
         if entries[name] == nil { entries[name] = AgentInfo(id: name) }
       }
-      if let owner = r.owner, !owner.isEmpty,
+      if let owner = r.owner, !Self.systemActors.contains(owner.lowercased()),
         (r.isTask && r.state == "doing") || (r.isTodo && r.state == "todo")
       {
         entries[owner, default: AgentInfo(id: owner)].active.append(r)
       }
       if r.isTask {
-        for e in r.history ?? [] where !["human", "workdeck", "scheduler", ""].contains(e.actor) {
+        for e in r.history ?? [] where !Self.systemActors.contains(e.actor.lowercased()) {
           entries[e.actor, default: AgentInfo(id: e.actor)].recent.append((r, e))
         }
       }
@@ -384,25 +462,7 @@ import UserNotifications
     default: return 2
     }
   }
-  var openTodos: [WorkRecord] {
-    records.filter { $0.state == "todo" }.sorted { a, b in
-      let x = a.order ?? Int.max
-      let y = b.order ?? Int.max
-      if x != y { return x < y }
-      let pa = priorityRank(a.parsedMeta.priority)
-      let pb = priorityRank(b.parsedMeta.priority)
-      if pa != pb { return pa < pb }
-      if a.updated != b.updated { return a.updated > b.updated }
-      if a.created != b.created { return a.created > b.created }
-      return a.id < b.id
-    }
-  }
-  var inboxRecords: [WorkRecord] {
-    records.filter { $0.state == "inbox" }
-  }
-  var inboxProactiveCount: Int {
-    inboxRecords.filter { $0.isProactive }.count
-  }
+
   var inboxSuggestedAgents: [String] {
     Array(Set(inboxRecords.compactMap { $0.suggestedBot?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
       .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }

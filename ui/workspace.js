@@ -2013,7 +2013,7 @@ async function boot() {
       records = brief.records;
     } else if (action === "bindagent" || action === "registeragent") {
       records = (await api("brief")).records;
-    } else if (["reopen", "delegate", "edit", "reclaim"].includes(action)) {
+    } else if (["reopen", "delegate", "edit", "reclaim", "schedule.edit"].includes(action)) {
       records = [await api("show", {id})];
     }
     current = id;

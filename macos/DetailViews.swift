@@ -100,7 +100,7 @@ struct DetailText: View {
     if let value, !value.isEmpty {
       VStack(alignment: .leading, spacing: 6) {
         if !title.isEmpty { Text(title).font(.headline) }
-        MarkdownView(text: value, attachmentsDir: attachmentsDir).equatable()
+        MarkdownView(text: normalizeEscapedNewlines(value), attachmentsDir: attachmentsDir).equatable()
       }
     }
   }
@@ -605,11 +605,14 @@ struct RecordDetail: View {
             )
           }
           HStack {
-            if ["backlog", "blocked"].contains(r.state) {
+            if ["backlog", "blocked"].contains(r.state), !r.isUrgentDecision {
               Button("开放领取") { model.act("ready", r) }.buttonStyle(.borderedProminent)
             }
-            Button("与 Agent 对话") {
-              model.openChat(r.owner ?? r.assignee ?? r.reportBy ?? "coordinator", record: r)
+            let chatTarget = r.owner ?? r.assignee ?? r.reportBy ?? "coordinator"
+            if !r.isUrgentDecision || chatTarget != "coordinator" {
+              Button(r.isUrgentDecision ? "与 \(chatTarget) 对话" : "与 Agent 对话") {
+                model.openChat(chatTarget, record: r)
+              }
             }
             Menu("派发编排") {
               Button("派发到 Orca Worktree") {

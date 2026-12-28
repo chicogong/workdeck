@@ -289,38 +289,49 @@ struct ShipLogSection: View {
 
   private var isEN: Bool { model.language == .en }
 
-  private var entries: [ShipLogEntry] {
-    ShipLogEngine.buildEntries(records: model.records, window: window)
+  private struct ShipLogSummary {
+    var shippedCount = 0
+    var verifyCount = 0
+    var doingCount = 0
+    var productCounts: [String: Int] = [:]
+    var contributorActors: [String] = []
   }
 
-  private var filteredEntries: [ShipLogEntry] {
-    guard let selectedProduct else { return entries }
-    return entries.filter { $0.product == selectedProduct }
-  }
-
-  private var distinctProducts: [String] {
-    var counts: [String: Int] = [:]
-    for e in entries where e.product != "未归类" {
-      counts[e.product, default: 0] += 1
+  private func summarize(_ entries: [ShipLogEntry]) -> ShipLogSummary {
+    var summary = ShipLogSummary()
+    var seenActors = Set<String>()
+    for e in entries {
+      switch e.kind {
+      case .shipped: summary.shippedCount += 1
+      case .pendingVerify: summary.verifyCount += 1
+      case .progressed: summary.doingCount += 1
+      }
+      if e.product != "未归类" {
+        summary.productCounts[e.product, default: 0] += 1
+      }
+      if seenActors.insert(e.actor).inserted {
+        summary.contributorActors.append(e.actor)
+      }
     }
-    return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+    return summary
   }
 
-  private var contributorActors: [String] {
-    var seen = Set<String>()
-    return entries.compactMap { e in
-      seen.insert(e.actor).inserted ? e.actor : nil
-    }
-  }
-
-  private var actorStats: [ActorCommonalityStat] {
-    ShipLogEngine.buildActorStats(records: model.records, window: window)
-  }
 
   var body: some View {
-    let shippedCount = entries.filter { $0.kind == .shipped }.count
-    let verifyCount = entries.filter { $0.kind == .pendingVerify }.count
-    let doingCount = entries.filter { $0.kind == .progressed }.count
+    let entries = model.cachedShipLogEntries(window: window)
+    let actorStats = model.cachedShipLogActorStats(window: window)
+    let summary = summarize(entries)
+    let shippedCount = summary.shippedCount
+    let verifyCount = summary.verifyCount
+    let doingCount = summary.doingCount
+    let productCounts = summary.productCounts
+    let contributorActors = summary.contributorActors
+    let distinctProducts = productCounts
+      .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+      .map(\.key)
+    let filteredEntries = selectedProduct.map { prod in
+      entries.filter { $0.product == prod }
+    } ?? entries
 
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .center, spacing: 10) {
@@ -363,7 +374,7 @@ struct ShipLogSection: View {
               selectedProduct = nil
             }
             ForEach(distinctProducts, id: \.self) { prod in
-              let count = entries.filter { $0.product == prod }.count
+              let count = productCounts[prod] ?? 0
               productFilterChip(title: "\(prod) (\(count))", active: selectedProduct == prod) {
                 selectedProduct = selectedProduct == prod ? nil : prod
               }
@@ -393,7 +404,7 @@ struct ShipLogSection: View {
         )
       } else {
         let visible = showAllEntries ? filteredEntries : Array(filteredEntries.prefix(6))
-        VStack(spacing: 7) {
+        LazyVStack(spacing: 7) {
           ForEach(visible) { entry in
             shipEntryRow(entry)
           }
@@ -408,7 +419,7 @@ struct ShipLogSection: View {
       }
 
       if !actorStats.isEmpty {
-        actorCommonalitySection
+        actorCommonalitySection(actorStats)
       }
     }
   }
@@ -589,7 +600,7 @@ struct ShipLogSection: View {
     sendBackNote = ""
   }
 
-  private var actorCommonalitySection: some View {
+  private func actorCommonalitySection(_ actorStats: [ActorCommonalityStat]) -> some View {
     let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
     return VStack(alignment: .leading, spacing: 8) {
       HStack {

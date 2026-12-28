@@ -423,11 +423,11 @@ struct BoardOverview: View {
           ForEach(workers) { a in
             let busy = !a.active.isEmpty
             let desc: String = {
-              if let first = a.active.first { return model.L("正在执行 · ", "Running · ") + first.title }
+              if let first = a.active.first { return model.L("正在执行 · ", "Running · ") + first.parsedMeta.title }
               if let last = a.recent.first {
                 let act = eventNames[last.1.action] ?? last.1.action
                 let rel = workRelativeTime(last.1.at)
-                return [act, last.0.title, rel].filter { !$0.isEmpty }.joined(separator: " · ")
+                return [act, last.0.parsedMeta.title, rel].filter { !$0.isEmpty }.joined(separator: " · ")
               }
               return model.L("待命中", "Idle")
             }()
@@ -557,7 +557,7 @@ struct BoardOverview: View {
                   .padding(.vertical, 2)
                   .background(Capsule().fill(rt.open ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.12)))
                   .foregroundStyle(rt.open ? adaptivePine : Color.secondary)
-                Text(r.title)
+                Text(r.parsedMeta.title)
                   .font(.subheadline.weight(.medium))
                   .foregroundStyle(Color.primary)
                   .lineLimit(1)
