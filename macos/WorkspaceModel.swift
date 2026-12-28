@@ -504,24 +504,6 @@ import UserNotifications
       p.url = card.url ?? p.url
       if let i { result[i] = p } else { result.append(p) }
     }
-    if isSearching && result.isEmpty {
-      let fallback = records
-        .filter { matchesRecord($0, query: q) }
-        .sorted {
-          let aExact = $0.id.caseInsensitiveCompare(q) == .orderedSame
-          let bExact = $1.id.caseInsensitiveCompare(q) == .orderedSame
-          if aExact != bExact { return aExact }
-          return $0.updated > $1.updated
-        }
-        .map(workRow)
-      if !fallback.isEmpty {
-        result.append(
-          TrayRow(
-            id: "section:global-search", title: L("全局匹配", "All Matches"), subtitle: "",
-            symbol: "", section: true))
-        result.append(contentsOf: fallback)
-      }
-    }
     return result
   }
   private static let systemActors: Set<String> = ["human", "workdeck", "scheduler", "launchd", ""]
@@ -950,6 +932,24 @@ import UserNotifications
               id: "legacy:" + String($0.offset), title: $0.element.title,
               subtitle: $0.element.state, symbol: "list.bullet.rectangle")
           })
+      }
+    }
+    if isSearching && result.isEmpty {
+      let fallback = records
+        .filter { matchesRecord($0, query: q) }
+        .sorted {
+          let aExact = $0.id.caseInsensitiveCompare(q) == .orderedSame
+          let bExact = $1.id.caseInsensitiveCompare(q) == .orderedSame
+          if aExact != bExact { return aExact }
+          return $0.updated > $1.updated
+        }
+        .map(workRow)
+      if !fallback.isEmpty {
+        result.append(
+          TrayRow(
+            id: "section:global-search", title: L("全局匹配", "All Matches"), subtitle: "",
+            symbol: "", section: true))
+        result.append(contentsOf: fallback)
       }
     }
     return result
