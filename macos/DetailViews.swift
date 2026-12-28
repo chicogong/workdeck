@@ -15,7 +15,7 @@ struct DetailColumn: View {
           Spacer()
         }.padding(.horizontal, 17).padding(.vertical, 8)
         Divider()
-        EmbeddedPanel(model: model, route: route).id(route)
+        EmbeddedPanel(model: model, route: route)
       } else if let key = model.selected {
         if model.area == .settings {
           if key == "guide" {
@@ -31,16 +31,16 @@ struct DetailColumn: View {
           let sha = String(key.dropFirst(7))
           let commit = model.syncHistory?.commits.first(where: { $0.sha == sha })
           SyncHistoryDetailView(model: model, commit: commit).id(key)
-        } else if let r = model.records.first(where: { $0.id == key })
+        } else if let r = model.record(for: key)
           ?? model.openNotices.first(where: { $0.id == key })
         {
           RecordDetail(model: model, r: r).id(key)
         } else if let p = model.products.first(where: { "product:" + $0.name == key }) {
           ProductDetail(model: model, p: p).id(key)
         } else if key.hasPrefix("guide:") {
-          EmbeddedPanel(model: model, route: PanelRoute("guide", String(key.dropFirst(6)))).id(key)
+          EmbeddedPanel(model: model, route: PanelRoute("guide", String(key.dropFirst(6))))
         } else if key.hasPrefix("repo:") {
-          EmbeddedPanel(model: model, route: PanelRoute("repo", String(key.dropFirst(5)))).id(key)
+          EmbeddedPanel(model: model, route: PanelRoute("repo", String(key.dropFirst(5))))
         } else if key.hasPrefix("legacy:"), let idx = Int(key.dropFirst(7)),
           model.catalog.legacy.indices.contains(idx)
         {
@@ -473,7 +473,7 @@ struct RecordDetail: View {
             VStack(alignment: .leading, spacing: 6) {
               Text("已转化记录").font(.headline)
               ForEach(conv, id: \.self) { cid in
-                if let target = model.records.first(where: { $0.id == cid }) {
+                if let target = model.record(for: cid) {
                   Button(target.title) { model.reveal(target) }.buttonStyle(.link)
                 } else {
                   Text(cid).font(.caption).foregroundStyle(.secondary)
@@ -482,7 +482,7 @@ struct RecordDetail: View {
             }
           }
         } else if r.isTodo {
-          if let sid = r.scheduleID, let sched = model.records.first(where: { $0.id == sid }) {
+          if let sid = r.scheduleID, let sched = model.record(for: sid) {
             Button {
               model.reveal(sched)
             } label: {
@@ -570,7 +570,7 @@ struct RecordDetail: View {
             }
           }
         } else if r.isTask {
-          if let sid = r.scheduleID, let sched = model.records.first(where: { $0.id == sid }) {
+          if let sid = r.scheduleID, let sched = model.record(for: sid) {
             Button {
               model.reveal(sched)
             } label: {
@@ -704,7 +704,7 @@ struct RecordDetail: View {
             VStack(alignment: .leading, spacing: 6) {
               Text(model.L("已升级记录", "Promoted Records")).font(.headline)
               ForEach(conv, id: \.self) { cid in
-                if let target = model.records.first(where: { $0.id == cid }) {
+                if let target = model.record(for: cid) {
                   Button(target.title) { model.reveal(target) }.buttonStyle(.link)
                 } else {
                   Text(cid).font(.caption).foregroundStyle(.secondary)
@@ -728,7 +728,7 @@ struct RecordDetail: View {
         VStack(alignment: .leading, spacing: 6) {
           Text("前置依赖").font(.headline)
           ForEach(deps, id: \.self) { depID in
-            if let pre = model.records.first(where: { $0.id == depID }) {
+            if let pre = model.record(for: depID) {
               Button {
                 model.reveal(pre)
               } label: {

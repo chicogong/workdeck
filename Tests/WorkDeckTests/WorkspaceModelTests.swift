@@ -522,4 +522,127 @@ final class WorkspaceModelTests: XCTestCase {
       ShipLogEngine.buildEntries(records: records, window: .month).count
     )
   }
+
+  @MainActor
+  func testRowsVersionBoardSnapshotAndRecordLookup() throws {
+    let payload = """
+      [
+        {
+          "id": "TODO-20261227-001",
+          "kind": "todo",
+          "title": "[P0][workdeck] Fix click latency",
+          "state": "todo",
+          "body": "",
+          "created": "2026-12-27T05:00:00Z",
+          "updated": "2026-12-27T05:00:00Z",
+          "revision": 1
+        },
+        {
+          "id": "TASK-verify-001",
+          "kind": "task",
+          "title": "[P1][workdeck] Verify perf",
+          "state": "verify",
+          "body": "",
+          "owner": "gemini",
+          "priority": "P1",
+          "product": "workdeck",
+          "created": "2026-12-27T05:00:00Z",
+          "updated": "2026-12-27T05:00:00Z",
+          "revision": 1
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let records = try JSONDecoder().decode([WorkRecord].self, from: payload)
+    let model = WorkspaceModel(
+      endpoint: URL(fileURLWithPath: "/tmp/workdeck-test"),
+      location: WorkspaceLocation(root: "/tmp", data: "/tmp"),
+      chooseRoot: {}
+    )
+    model.replaceRecordsForTesting(records)
+
+    XCTAssertEqual(model.record(for: "TASK-verify-001")?.title, "[P1][workdeck] Verify perf")
+    XCTAssertNil(model.record(for: "NON-EXISTENT"))
+
+    let snap = model.cachedBoardSnapshot()
+    XCTAssertTrue(snap.hasAnyWork)
+    XCTAssertEqual(snap.waitingTasks.count, 1)
+    XCTAssertEqual(snap.p01TodoCount, 1)
+    XCTAssertEqual(snap.productStats.first?.name, "workdeck")
+
+    model.navigate(.tray)
+    _ = model.rows()
+    let v1 = model.rowsVersion
+    _ = model.rows()
+    XCTAssertEqual(model.rowsVersion, v1)
+    model.jumpToStage(.confirm)
+    _ = model.rows()
+    XCTAssertGreaterThan(model.rowsVersion, v1)
+  }
+
+  @MainActor
+  func testBoardSnapshotExpiresAfterFreshnessBoundaryWithoutRecordChanges() throws {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    // Created just under 24h ago: fresh now, but crosses the 24h boundary about 3 seconds later.
+    let createdISO = formatter.string(from: Date().addingTimeInterval(-(24 * 3600) + 3))
+    let payload = """
+      [
+        {
+          "id": "TODO-fresh-boundary-001",
+          "kind": "todo",
+          "title": "[P1][workdeck] Fresh boundary",
+          "state": "todo",
+          "body": "",
+          "product": "workdeck",
+          "created": "\(createdISO)",
+          "updated": "\(createdISO)",
+          "revision": 1
+        }
+      ]
+      """.data(using: .utf8)!
+    let records = try JSONDecoder().decode([WorkRecord].self, from: payload)
+    let model = WorkspaceModel(
+      endpoint: URL(fileURLWithPath: "/tmp/workdeck-test"),
+      location: WorkspaceLocation(root: "/tmp", data: "/tmp"),
+      chooseRoot: {}
+    )
+    model.replaceRecordsForTesting(records)
+
+    let first = model.cachedBoardSnapshot()
+    XCTAssertEqual(first.fresh24Count, 1)
+    XCTAssertEqual(first.productStats.first?.fresh, 1)
+    XCTAssertEqual(model.cachedBoardSnapshot().fresh24Count, 1)
+
+    Thread.sleep(forTimeInterval: 4)
+
+    let expired = model.cachedBoardSnapshot()
+    XCTAssertEqual(expired.fresh24Count, 0)
+    XCTAssertEqual(expired.productStats.first?.fresh, 0)
+  }
+
+  @MainActor
+  func testSavedPanelCallbackRejectsResultAfterCoordinatorReuse() {
+    let panelA = PanelRoute("todo.edit", "TODO-A")
+    let panelB = PanelRoute("todo.edit", "TODO-B")
+    typealias Coordinator = EmbeddedPanel.Coordinator
+
+    XCTAssertTrue(
+      Coordinator.shouldApplySavedPanelResult(
+        active: true, originatingRoute: panelA, coordinatorRoute: panelA, modelRoute: panelA))
+    // Panel A saved, then the coordinator was reused for panel B while refresh() was pending.
+    XCTAssertFalse(
+      Coordinator.shouldApplySavedPanelResult(
+        active: true, originatingRoute: panelA, coordinatorRoute: panelB, modelRoute: panelB))
+    XCTAssertFalse(
+      Coordinator.shouldApplySavedPanelResult(
+        active: true, originatingRoute: panelA, coordinatorRoute: panelA, modelRoute: panelB))
+    XCTAssertFalse(
+      Coordinator.shouldApplySavedPanelResult(
+        active: true, originatingRoute: panelA, coordinatorRoute: panelA, modelRoute: nil))
+    XCTAssertFalse(
+      Coordinator.shouldApplySavedPanelResult(
+        active: false, originatingRoute: panelA, coordinatorRoute: panelA, modelRoute: panelA))
+  }
+
 }

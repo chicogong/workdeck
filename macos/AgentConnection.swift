@@ -223,11 +223,41 @@ enum ChatProviderRegistry {
     return nil
   }
 
+  private final class InstallProbeCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String: (installed: Bool, expiresAt: Date)] = [:]
+    private let ttl: TimeInterval = 30
+
+    func get(_ key: String) -> Bool? {
+      lock.lock()
+      defer { lock.unlock() }
+      guard let entry = entries[key], entry.expiresAt > Date() else { return nil }
+      return entry.installed
+    }
+
+    func set(_ key: String, installed: Bool) {
+      lock.lock()
+      defer { lock.unlock() }
+      entries[key] = (installed, Date().addingTimeInterval(ttl))
+    }
+  }
+
+  private static let installProbeCache = InstallProbeCache()
+
   static func isInstalled(
     _ provider: ChatProvider,
-    environment: [String: String] = ProcessInfo.processInfo.environment
+    environment: [String: String]? = nil
   ) -> Bool {
-    resolveExecutable(for: provider, environment: environment) != nil
+    if let environment {
+      return resolveExecutable(for: provider, environment: environment) != nil
+    }
+    let key = provider.id.lowercased()
+    if let cached = installProbeCache.get(key) {
+      return cached
+    }
+    let found = resolveExecutable(for: provider, environment: ProcessInfo.processInfo.environment) != nil
+    installProbeCache.set(key, installed: found)
+    return found
   }
 
   static func resolve(_ raw: String, from providers: [ChatProvider]) -> ChatProvider? {

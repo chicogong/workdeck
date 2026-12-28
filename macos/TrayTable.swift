@@ -8,7 +8,7 @@ struct TrayTable: NSViewRepresentable {
   func makeNSView(context: Context) -> NSScrollView {
     let table = WorkTable()
     table.toggleCurrent = { [weak model] in
-      guard let model, let r = model.records.first(where: { $0.id == model.selected }),
+      guard let model, let selectedID = model.selected, let r = model.record(for: selectedID),
         r.isTodo, r.state != "canceled"
       else { return false }
       model.act("todo.set", r, ["state": r.state == "todo" ? "completed" : "todo"])
@@ -43,7 +43,8 @@ struct TrayTable: NSViewRepresentable {
     let rows = model.rows()
     c.updating = true
     defer { c.updating = false }
-    if c.rows != rows {
+    if c.rowsVersion != model.rowsVersion {
+      c.rowsVersion = model.rowsVersion
       let sameStructure =
         c.rows.count == rows.count
         && zip(c.rows, rows).allSatisfy { $0.id == $1.id && $0.section == $1.section }
@@ -59,6 +60,7 @@ struct TrayTable: NSViewRepresentable {
       } else {
         let origin = scroll.contentView.bounds.origin
         c.rows = rows
+        c.rebuildIndex()
         table.reloadData()
         scroll.contentView.scroll(to: origin)
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -76,7 +78,7 @@ struct TrayTable: NSViewRepresentable {
     }
     let selectionChanged = c.lastSelected != model.selected
     c.lastSelected = model.selected
-    let index = rows.firstIndex { $0.id == model.selected }
+    let index = model.selected.flatMap { c.rowIndexByID[$0] }
     if let index, table.selectedRow != index {
       table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
       if selectionChanged { table.scrollRowToVisible(index) }
@@ -89,7 +91,16 @@ struct TrayTable: NSViewRepresentable {
     static let localType = NSPasteboard.PasteboardType("cc.workdeck.tray-record")
     let model: WorkspaceModel
     var rows: [TrayRow] = []
+    var rowsVersion = -1
+    var rowIndexByID: [String: Int] = [:]
     var lastSelected: String?
+    func rebuildIndex() {
+      var index: [String: Int] = Dictionary(minimumCapacity: rows.count)
+      for (i, row) in rows.enumerated() where index[row.id] == nil {
+        index[row.id] = i
+      }
+      rowIndexByID = index
+    }
     var updating = false
     var busy = false
     init(_ model: WorkspaceModel) { self.model = model }

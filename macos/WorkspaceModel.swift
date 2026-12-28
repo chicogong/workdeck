@@ -29,6 +29,9 @@ import UserNotifications
   private var catalogVersion = 0
   private var rowsCacheKey: RowsCacheKey?
   private var cachedRows: [TrayRow] = []
+  private(set) var rowsVersion = 0
+  // The fourth field is the next moment a counted record passes the 24h freshness boundary.
+  private var boardSnapshotCache: (Int, Int, Date?, BoardSnapshot)?
   private var experienceCache: [String: (Int, [ExperienceAction])] = [:]
   private var previousStates: [String: String]?
   @Published private(set) var agentName = "coordinator"
@@ -268,6 +271,90 @@ import UserNotifications
   }
   func stageCount(_ stage: WorkflowStage) -> Int {
     cachedStageCounts[stage] ?? 0
+  }
+  func record(for id: String) -> WorkRecord? {
+    recordsByID[id]
+  }
+  func cachedBoardSnapshot() -> BoardSnapshot {
+    if let hit = boardSnapshotCache, hit.0 == recordsVersion, hit.1 == catalogVersion,
+      hit.2.map({ Date() <= $0 }) ?? true
+    {
+      return hit.3
+    }
+    let priorityTokens: Set<String> = ["P0", "P1", "P2", "P3", "P4"]
+    let canonicalNames = Dictionary(
+      products.map { ($0.name.lowercased(), $0.name) },
+      uniquingKeysWith: { first, _ in first }
+    )
+    var hasAnyWork = false
+    var waiting: [WorkRecord] = []
+    var pendingSuggestions = 0
+    var fresh24 = 0
+    var nextFreshnessBoundary: Date?
+    var prodMap: [String: (display: String, total: Int, done: Int, fresh: Int)] = [:]
+
+    for r in records {
+      let isWork = r.isTodo || r.isTask || r.isIdea
+      if isWork {
+        hasAnyWork = true
+        let isClosed = ["done", "completed", "canceled"].contains(r.state)
+        let isFresh = !isClosed && workFreshLevel(r.created) > 0
+        if isFresh { fresh24 += 1 }
+        if isFresh, let created = workDate(r.created) {
+          // workFreshLevel stays > 0 while age <= 24h, so the record stops counting right after this moment.
+          let boundary = created.addingTimeInterval(24 * 3600)
+          if nextFreshnessBoundary == nil || boundary < nextFreshnessBoundary! {
+            nextFreshnessBoundary = boundary
+          }
+        }
+        if r.state != "canceled" {
+          let raw = (r.parsedMeta.product ?? r.product ?? "").trimmingCharacters(in: .whitespaces)
+          let normalized = (raw.isEmpty || priorityTokens.contains(raw.uppercased())) ? "未归类" : raw
+          let key = normalized.lowercased()
+          let preferredName = canonicalNames[key] ?? prodMap[key]?.display ?? normalized
+          var cur = prodMap[key] ?? (preferredName, 0, 0, 0)
+          cur.total += 1
+          let isDone = ["done", "completed"].contains(r.state)
+          if isDone { cur.done += 1 }
+          if !isDone && isFresh { cur.fresh += 1 }
+          prodMap[key] = cur
+        }
+      }
+      if r.isTask && (r.isUrgentDecision || ["verify", "review"].contains(r.state)) {
+        waiting.append(r)
+      }
+      if r.isSuggestion && r.state == "inbox" && (r.suggestionState ?? "pending") == "pending" {
+        pendingSuggestions += 1
+      }
+    }
+    waiting.sort { a, b in
+      if a.isUrgentDecision != b.isUrgentDecision { return a.isUrgentDecision }
+      return (a.priority ?? "P2") < (b.priority ?? "P2")
+    }
+    let p01Todos = openTodos.filter { ["P0", "P1"].contains($0.parsedMeta.priority ?? "") }.count
+    let activeAgents = agents.filter { !$0.active.isEmpty }.count
+    let prodStats = prodMap.map { key, v in
+      ProductProgressStat(id: key, name: v.display, total: v.total, done: v.done, fresh: v.fresh)
+    }
+    .sorted { a, b in
+      if a.open != b.open { return a.open > b.open }
+      return a.total > b.total
+    }
+    .prefix(8)
+    .map { $0 }
+
+    let snap = BoardSnapshot(
+      hasAnyWork: hasAnyWork,
+      doingCount: activeRunningCount,
+      waitingTasks: waiting,
+      pendingSuggestionsCount: pendingSuggestions,
+      p01TodoCount: p01Todos,
+      fresh24Count: fresh24,
+      activeAgentCount: activeAgents,
+      productStats: prodStats
+    )
+    boardSnapshotCache = (recordsVersion, catalogVersion, nextFreshnessBoundary, snap)
+    return snap
   }
   func replaceRecordsForTesting(_ items: [WorkRecord]) {
     records = items
@@ -636,6 +723,7 @@ import UserNotifications
     let computed = computeRows()
     rowsCacheKey = key
     cachedRows = computed
+    rowsVersion += 1
     return computed
   }
   private func computeRows() -> [TrayRow] {
@@ -826,53 +914,59 @@ import UserNotifications
     if area == .agent && agentName == "coordinator" {
       navigate(.tray)
     } else {
-      agentName = "coordinator"
-      area = .agent
-      search = ""
-      route = nil
-      selected = nil
+      if agentName != "coordinator" { agentName = "coordinator" }
+      if area != .agent { area = .agent }
+      if !search.isEmpty { search = "" }
+      if route != nil { route = nil }
+      if selected != nil { selected = nil }
     }
   }
   func navigate(_ a: DeskArea) {
-    area = a
-    search = ""
-    route = nil
-    selected = nil
-    chooseFirst()
+    if area != a { area = a }
+    if !search.isEmpty { search = "" }
+    if route != nil { route = nil }
+    let nextSelected: String?
+    if a == .agent || a == .board || a == .history {
+      nextSelected = nil
+    } else {
+      nextSelected = rows().first(where: { !$0.section })?.id
+    }
+    if selected != nextSelected { selected = nextSelected }
   }
   func jumpToStage(_ stage: WorkflowStage) {
-    workflowStage = stage
+    if workflowStage != stage { workflowStage = stage }
     navigate(.tray)
   }
   func openGuide() {
-    area = .settings
-    search = ""
-    route = nil
-    selected = "guide"
+    if area != .settings { area = .settings }
+    if !search.isEmpty { search = "" }
+    if route != nil { route = nil }
+    if selected != "guide" { selected = "guide" }
   }
   func openSettings() {
-    area = .settings
-    search = ""
-    route = nil
-    selected = "paths"
+    if area != .settings { area = .settings }
+    if !search.isEmpty { search = "" }
+    if route != nil { route = nil }
+    if selected != "paths" { selected = "paths" }
   }
   func openHistory() {
-    area = .history
-    search = ""
-    route = nil
-    selected = nil
+    if area != .history { area = .history }
+    if !search.isEmpty { search = "" }
+    if route != nil { route = nil }
+    if selected != nil { selected = nil }
     loadSyncHistory()
   }
   func openRecord(_ record: WorkRecord) {
     reveal(record)
   }
   func filterByProduct(_ name: String) {
-    area = .tray
-    route = nil
-    selected = nil
-    search = ""
-    productFilter = name == "未归类" ? "__unassigned__" : name
-    chooseFirst()
+    if area != .tray { area = .tray }
+    if route != nil { route = nil }
+    if !search.isEmpty { search = "" }
+    let nextFilter = name == "未归类" ? "__unassigned__" : name
+    if productFilter != nextFilter { productFilter = nextFilter }
+    let nextSelected = rows().first(where: { !$0.section })?.id
+    if selected != nextSelected { selected = nextSelected }
   }
   func chooseFirst() {
     if (area == .agent || area == .board || area == .history) && selected == nil { return }
@@ -913,8 +1007,8 @@ import UserNotifications
     }
   }
   func select(_ id: String?) {
-    route = nil
-    selected = id
+    if route != nil { route = nil }
+    if selected != id { selected = id }
   }
   func panel(_ action: String, _ arg: String = "") { route = PanelRoute(action, arg) }
   func notify(_ text: String) {
@@ -1189,8 +1283,9 @@ import UserNotifications
         chooseFirst()
       }
       if let notices = data.openNotices {
-        openNotices = sortedOpenNotices(notices)
-      } else if data.records != nil {
+        let nextNotices = sortedOpenNotices(notices)
+        if openNotices != nextNotices { openNotices = nextNotices }
+      } else if data.records != nil && !openNotices.isEmpty {
         openNotices = []
       }
       if let stamp = data.catalogStamp {
