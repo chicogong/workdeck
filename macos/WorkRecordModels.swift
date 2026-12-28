@@ -246,9 +246,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
           }
           displayTitle = rest
         } else if token.count <= 24 {
-          let isLowerSlug =
-            token == token.lowercased()
-            && token.range(of: #"^[a-z0-9][a-z0-9._-]{0,23}$"#, options: .regularExpression) != nil
+          let isLowerSlug = isValidLowerSlug(token)
           if displayProduct == nil || displayProduct!.isEmpty {
             displayProduct = token
             displayTitle = rest
@@ -491,6 +489,67 @@ struct SyncHistoryResponse: Decodable, Equatable {
     case legacyCount = "legacy_count"
   }
 }
+func isValidLowerSlug(_ s: String) -> Bool {
+  let utf8 = s.utf8
+  guard let first = utf8.first, utf8.count <= 24 else { return false }
+  guard (first >= 97 && first <= 122) || (first >= 48 && first <= 57) else { return false }
+  for b in utf8.dropFirst() {
+    let ok =
+      (b >= 97 && b <= 122)
+      || (b >= 48 && b <= 57)
+      || b == 46
+      || b == 95
+      || b == 45
+    if !ok { return false }
+  }
+  return true
+}
+
+func normalizeEscapedNewlines(_ raw: String) -> String {
+  guard raw.contains("\\n") else { return raw }
+  var out = ""
+  out.reserveCapacity(raw.count)
+  let chars = Array(raw)
+  let n = chars.count
+  var i = 0
+  var inFence = false
+  var inInlineCode = false
+  while i < n {
+    if !inInlineCode && i + 2 < n && chars[i] == "`" && chars[i + 1] == "`" && chars[i + 2] == "`" {
+      inFence.toggle()
+      out.append("```")
+      i += 3
+      continue
+    }
+    if !inFence && chars[i] == "`" {
+      inInlineCode.toggle()
+      out.append("`")
+      i += 1
+      continue
+    }
+    if !inFence && !inInlineCode && chars[i] == "\\" {
+      if i + 1 < n && chars[i + 1] == "\\" {
+        out.append("\\\\")
+        i += 2
+        continue
+      }
+      if i + 3 < n && chars[i + 1] == "r" && chars[i + 2] == "\\" && chars[i + 3] == "n" {
+        out.append("\n")
+        i += 4
+        continue
+      }
+      if i + 1 < n && chars[i + 1] == "n" {
+        out.append("\n")
+        i += 2
+        continue
+      }
+    }
+    out.append(chars[i])
+    i += 1
+  }
+  return out
+}
+
 enum WorkflowStage: String, CaseIterable, Identifiable {
   case todo = "待办"
   case inbox = "收集"

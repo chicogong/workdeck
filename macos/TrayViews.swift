@@ -969,7 +969,7 @@ struct TrayColumn: View {
         TrayTable(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       if model.area == .tray {
-        let doingCount = model.records.filter { $0.state == "doing" }.count
+        let doingCount = model.activeRunningCount
         Divider()
         HStack {
           Text(doingCount > 0 ? "待办 \(model.openTodos.count) · 执行中 \(doingCount)" : "待办 \(model.openTodos.count)")

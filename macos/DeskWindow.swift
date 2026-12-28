@@ -6,6 +6,7 @@ import SwiftUI
   let model: WorkspaceModel
   private let searchItem = NSSearchToolbarItem(itemIdentifier: .init("workdeck.search"))
   private var searchSync: AnyCancellable?
+  private var searchDebounce: Task<Void, Never>?
   private var polling: Task<Void, Never>?
   private var foregroundObserver: NSObjectProtocol?
   init(model: WorkspaceModel) {
@@ -95,6 +96,7 @@ import SwiftUI
   }
   func stop() {
     polling?.cancel()
+    searchDebounce?.cancel()
     if let obs = foregroundObserver {
       NotificationCenter.default.removeObserver(obs)
       foregroundObserver = nil
@@ -103,6 +105,7 @@ import SwiftUI
   }
   deinit {
     polling?.cancel()
+    searchDebounce?.cancel()
     if let obs = foregroundObserver {
       NotificationCenter.default.removeObserver(obs)
     }
@@ -138,8 +141,19 @@ import SwiftUI
     return nil
   }
   func controlTextDidChange(_ obj: Notification) {
-    model.search = searchItem.searchField.stringValue
-    model.chooseFirst()
+    searchDebounce?.cancel()
+    let text = searchItem.searchField.stringValue
+    if text.isEmpty {
+      model.search = ""
+      model.chooseFirst()
+      return
+    }
+    searchDebounce = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 150_000_000)
+      guard !Task.isCancelled, let self else { return }
+      self.model.search = text
+      self.model.chooseFirst()
+    }
   }
   @objc func toggleBot() { model.toggleCoordinatorChat() }
   @objc func findItems() { searchItem.beginSearchInteraction() }

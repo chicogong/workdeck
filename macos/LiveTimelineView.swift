@@ -220,12 +220,16 @@ enum WorkTimelineBuilder {
   }
 }
 
-private func timelineClock(_ iso: String) -> String {
-  guard let d = workDate(iso) else { return "" }
+private let timelineClockFormatter: DateFormatter = {
   let f = DateFormatter()
   f.locale = Locale(identifier: "en_US_POSIX")
   f.dateFormat = "HH:mm"
-  return f.string(from: d)
+  return f
+}()
+
+private func timelineClock(_ iso: String) -> String {
+  guard let d = workDate(iso) else { return "" }
+  return timelineClockFormatter.string(from: d)
 }
 
 struct LiveTimelineSectionView: View {
@@ -236,27 +240,7 @@ struct LiveTimelineSectionView: View {
 
   private var isEnglish: Bool { model.L("zh", "en") == "en" }
 
-  private var items: [WorkTimelineItem] {
-    WorkTimelineBuilder.build(
-      records: model.records,
-      commits: commits,
-      filter: filter,
-      actorFilter: selectedActor,
-      limit: 50
-    )
-  }
-
-  private var availableActors: [String] {
-    let base = WorkTimelineBuilder.build(records: model.records, commits: commits, filter: .all, actorFilter: nil, limit: 120)
-    var counts: [String: Int] = [:]
-    for i in base { counts[i.actor, default: 0] += 1 }
-    return counts.sorted { a, b in
-      if a.value != b.value { return a.value > b.value }
-      return a.key < b.key
-    }.prefix(8).map(\.key)
-  }
-
-  private var grouped: [(label: String, items: [WorkTimelineItem])] {
+  private func buildGrouped(_ items: [WorkTimelineItem]) -> [(label: String, items: [WorkTimelineItem])] {
     let cal = Calendar.current
     var today: [WorkTimelineItem] = []
     var yesterday: [WorkTimelineItem] = []
@@ -278,6 +262,32 @@ struct LiveTimelineSectionView: View {
   }
 
   var body: some View {
+    let baseItems = WorkTimelineBuilder.build(
+      records: model.records,
+      commits: commits,
+      filter: .all,
+      actorFilter: nil,
+      limit: 120
+    )
+    var actorCounts: [String: Int] = [:]
+    for i in baseItems { actorCounts[i.actor, default: 0] += 1 }
+    let availableActors = actorCounts.sorted { a, b in
+      if a.value != b.value { return a.value > b.value }
+      return a.key < b.key
+    }.prefix(8).map(\.key)
+    let items: [WorkTimelineItem] = {
+      if filter == .all && selectedActor == nil {
+        return Array(baseItems.prefix(50))
+      }
+      return WorkTimelineBuilder.build(
+        records: model.records,
+        commits: commits,
+        filter: filter,
+        actorFilter: selectedActor,
+        limit: 50
+      )
+    }()
+    let grouped = buildGrouped(items)
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 6) {
         ForEach(WorkTimelineFilter.allCases) { f in
@@ -361,9 +371,9 @@ struct LiveTimelineSectionView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
       } else {
-        VStack(alignment: .leading, spacing: 14) {
+        LazyVStack(alignment: .leading, spacing: 14) {
           ForEach(grouped, id: \.label) { group in
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
               HStack(spacing: 6) {
                 Text(group.label)
                   .font(.caption.weight(.semibold))

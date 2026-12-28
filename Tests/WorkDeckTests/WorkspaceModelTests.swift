@@ -426,4 +426,100 @@ final class WorkspaceModelTests: XCTestCase {
     XCTAssertFalse(records[1].isProactive)
     XCTAssertEqual(records[1].discoveryModeLabel, "用户提出")
   }
+
+  func testIsValidLowerSlugEdgeCases() {
+    XCTAssertTrue(isValidLowerSlug("workdeck"))
+    XCTAssertTrue(isValidLowerSlug("aimake-studio"))
+    XCTAssertTrue(isValidLowerSlug("v1.9_2"))
+    XCTAssertFalse(isValidLowerSlug(""))
+    XCTAssertFalse(isValidLowerSlug("-leading"))
+    XCTAssertFalse(isValidLowerSlug("UpperCase"))
+    XCTAssertFalse(isValidLowerSlug("has space"))
+    XCTAssertFalse(isValidLowerSlug(String(repeating: "a", count: 25)))
+  }
+
+  func testNormalizeEscapedNewlinesPreservesCodeAndPaths() {
+    let raw = #"第一行\n1. 列表一\r\n2. 列表二\n`printf("a\nb")`\n```bash\necho "x\ny"\n```\n保留双斜杠 \\n 测试"#
+    let normalized = normalizeEscapedNewlines(raw)
+    XCTAssertTrue(normalized.contains("第一行\n1. 列表一\n2. 列表二"))
+    XCTAssertTrue(normalized.contains(#"`printf("a\nb")`"#))
+    XCTAssertTrue(normalized.contains(#"```bash\necho "x\ny"\n```"#))
+    XCTAssertTrue(normalized.contains(#"保留双斜杠 \\n 测试"#))
+    XCTAssertEqual(normalizeEscapedNewlines("普通文本无需替换"), "普通文本无需替换")
+  }
+
+  @MainActor
+  func testDerivedCachesAndLaunchdFiltering() throws {
+    let payload = """
+      [
+        {
+          "id": "TASK-0000000000000010",
+          "title": "[P1][workdeck] 进行中任务",
+          "body": "正文",
+          "state": "doing",
+          "owner": "gemini",
+          "created": "2026-12-27T08:00:00Z",
+          "updated": "2026-12-27T09:00:00Z",
+          "revision": 1,
+          "history": [
+            {"at": "2026-12-27T08:30:00Z", "actor": "launchd", "action": "schedule.run"},
+            {"at": "2026-12-27T09:00:00Z", "actor": "gemini", "action": "claim"}
+          ]
+        },
+        {
+          "id": "TODO-0000000000000011",
+          "title": "[P0][workdeck] Agent 认领的待办",
+          "body": "正文",
+          "state": "todo",
+          "owner": "grok-bot",
+          "created": "2026-12-27T07:00:00Z",
+          "updated": "2026-12-27T08:00:00Z",
+          "revision": 1
+        },
+        {
+          "id": "TASK-0000000000000012",
+          "title": "[P1][workdeck] 待验收任务",
+          "body": "正文",
+          "state": "verify",
+          "owner": "grok-bot",
+          "created": "2026-12-27T06:00:00Z",
+          "updated": "2026-12-27T07:00:00Z",
+          "revision": 1
+        },
+        {
+          "id": "SCHED-0000000000000013",
+          "title": "[P2][workdeck] 周期巡检",
+          "body": "正文",
+          "state": "active",
+          "active_instance_id": "TASK-0000000000000010",
+          "created": "2026-12-27T05:00:00Z",
+          "updated": "2026-12-27T05:00:00Z",
+          "revision": 1
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let records = try JSONDecoder().decode([WorkRecord].self, from: payload)
+    let model = WorkspaceModel(
+      endpoint: URL(fileURLWithPath: "/tmp/workdeck-test"),
+      location: WorkspaceLocation(root: "/tmp", data: "/tmp"),
+      chooseRoot: {}
+    )
+    model.replaceRecordsForTesting(records)
+
+    XCTAssertEqual(model.activeRunningCount, 2)
+    XCTAssertEqual(model.pendingAttentionCount, 1)
+    XCTAssertEqual(model.runningScheduleCount, 1)
+    XCTAssertEqual(model.stageCount(.todo), 1)
+    XCTAssertEqual(model.stageCount(.active), 1)
+    XCTAssertEqual(model.stageCount(.confirm), 1)
+    XCTAssertEqual(model.openTodos.count, 1)
+    XCTAssertFalse(model.agents.contains(where: { $0.id.lowercased() == "launchd" }))
+    XCTAssertTrue(model.agents.contains(where: { $0.id == "gemini" }))
+    XCTAssertTrue(model.agents.contains(where: { $0.id == "grok-bot" }))
+    XCTAssertEqual(
+      model.cachedShipLogEntries(window: .month).count,
+      ShipLogEngine.buildEntries(records: records, window: .month).count
+    )
+  }
 }
