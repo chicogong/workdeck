@@ -532,6 +532,7 @@ final class WorkspaceModelTests: XCTestCase {
           "kind": "todo",
           "title": "[P0][workdeck] Fix click latency",
           "state": "todo",
+          "body": "",
           "created": "2026-12-27T05:00:00Z",
           "updated": "2026-12-27T05:00:00Z",
           "revision": 1
@@ -541,6 +542,7 @@ final class WorkspaceModelTests: XCTestCase {
           "kind": "task",
           "title": "[P1][workdeck] Verify perf",
           "state": "verify",
+          "body": "",
           "owner": "gemini",
           "priority": "P1",
           "product": "workdeck",
