@@ -289,28 +289,43 @@ struct ShipLogSection: View {
 
   private var isEN: Bool { model.language == .en }
 
-  var body: some View {
-    let entries = model.cachedShipLogEntries(window: window)
-    let actorStats = model.cachedShipLogActorStats(window: window)
+  private struct ShipLogSummary {
     var shippedCount = 0
     var verifyCount = 0
     var doingCount = 0
     var productCounts: [String: Int] = [:]
-    var seenActors = Set<String>()
     var contributorActors: [String] = []
+  }
+
+  private func summarize(_ entries: [ShipLogEntry]) -> ShipLogSummary {
+    var summary = ShipLogSummary()
+    var seenActors = Set<String>()
     for e in entries {
       switch e.kind {
-      case .shipped: shippedCount += 1
-      case .pendingVerify: verifyCount += 1
-      case .progressed: doingCount += 1
+      case .shipped: summary.shippedCount += 1
+      case .pendingVerify: summary.verifyCount += 1
+      case .progressed: summary.doingCount += 1
       }
       if e.product != "未归类" {
-        productCounts[e.product, default: 0] += 1
+        summary.productCounts[e.product, default: 0] += 1
       }
       if seenActors.insert(e.actor).inserted {
-        contributorActors.append(e.actor)
+        summary.contributorActors.append(e.actor)
       }
     }
+    return summary
+  }
+
+
+  var body: some View {
+    let entries = model.cachedShipLogEntries(window: window)
+    let actorStats = model.cachedShipLogActorStats(window: window)
+    let summary = summarize(entries)
+    let shippedCount = summary.shippedCount
+    let verifyCount = summary.verifyCount
+    let doingCount = summary.doingCount
+    let productCounts = summary.productCounts
+    let contributorActors = summary.contributorActors
     let distinctProducts = productCounts
       .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
       .map(\.key)

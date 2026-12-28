@@ -269,8 +269,9 @@ struct LiveTimelineSectionView: View {
       actorFilter: nil,
       limit: 120
     )
-    var actorCounts: [String: Int] = [:]
-    for i in baseItems { actorCounts[i.actor, default: 0] += 1 }
+    let actorCounts = baseItems.reduce(into: [String: Int]()) { counts, item in
+      counts[item.actor, default: 0] += 1
+    }
     let availableActors = actorCounts.sorted { a, b in
       if a.value != b.value { return a.value > b.value }
       return a.key < b.key
