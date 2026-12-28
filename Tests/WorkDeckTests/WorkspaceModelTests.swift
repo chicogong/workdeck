@@ -645,4 +645,60 @@ final class WorkspaceModelTests: XCTestCase {
         active: false, originatingRoute: panelA, coordinatorRoute: panelA, modelRoute: panelA))
   }
 
+
+  @MainActor
+  func testSearchMatchesRecordIDAndBodyAcrossAreas() throws {
+    let payload = """
+      [
+        {
+          "id": "TASK-cff6d1eec30204a6",
+          "kind": "task",
+          "title": "Aimake Studio V3 全界面次级交互打磨",
+          "state": "doing",
+          "body": "包含千级素材渲染优化细节",
+          "owner": "gemini",
+          "priority": "P2",
+          "product": "aimake-studio",
+          "created": "2026-12-28T02:08:50Z",
+          "updated": "2026-12-28T03:01:45Z",
+          "revision": 7
+        },
+        {
+          "id": "TODO-20261228-001",
+          "kind": "todo",
+          "title": "普通待办事项",
+          "state": "todo",
+          "body": "常规检查",
+          "created": "2026-12-28T02:00:00Z",
+          "updated": "2026-12-28T02:00:00Z",
+          "revision": 1
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let records = try JSONDecoder().decode([WorkRecord].self, from: payload)
+    let model = WorkspaceModel(
+      endpoint: URL(fileURLWithPath: "/tmp/workdeck-test"),
+      location: WorkspaceLocation(root: "/tmp", data: "/tmp"),
+      chooseRoot: {}
+    )
+    model.replaceRecordsForTesting(records)
+
+    model.navigate(.board)
+    model.search = "  TASK-cff6d1eec30204a6  "
+    let boardRows = model.rows().filter { !$0.section }
+    XCTAssertEqual(boardRows.map(\.id), ["TASK-cff6d1eec30204a6"])
+    model.chooseFirst()
+    XCTAssertEqual(model.selected, "TASK-cff6d1eec30204a6")
+
+    model.navigate(.products)
+    model.search = "TASK-cff6d1eec30204a6"
+    let fallbackRows = model.rows().filter { !$0.section }
+    XCTAssertEqual(fallbackRows.map(\.id), ["TASK-cff6d1eec30204a6"])
+
+    model.navigate(.tray)
+    model.search = "千级素材渲染"
+    let bodyRows = model.rows().filter { !$0.section }
+    XCTAssertEqual(bodyRows.map(\.id), ["TASK-cff6d1eec30204a6"])
+  }
 }

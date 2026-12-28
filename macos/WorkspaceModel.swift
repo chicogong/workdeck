@@ -656,8 +656,40 @@ import UserNotifications
       actorFilter: doneActorFilter
     )
   }
+  private var trimmedSearch: String {
+    search.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
   func matches(_ text: String) -> Bool {
-    search.isEmpty || text.localizedCaseInsensitiveContains(search)
+    let q = trimmedSearch
+    return q.isEmpty || text.localizedCaseInsensitiveContains(q)
+  }
+  private func matchesRecord(_ r: WorkRecord, query q: String) -> Bool {
+    if r.id.localizedCaseInsensitiveContains(q)
+      || r.title.localizedCaseInsensitiveContains(q)
+      || r.body.localizedCaseInsensitiveContains(q)
+    {
+      return true
+    }
+    if let product = r.product, product.localizedCaseInsensitiveContains(q) { return true }
+    if let owner = r.owner, owner.localizedCaseInsensitiveContains(q) { return true }
+    if let assignee = r.assignee, assignee.localizedCaseInsensitiveContains(q) { return true }
+    if let reporter = r.reporter, reporter.localizedCaseInsensitiveContains(q) { return true }
+    if let tags = r.tags, tags.contains(where: { $0.localizedCaseInsensitiveContains(q) }) { return true }
+    return false
+  }
+  private func matchesRow(_ row: TrayRow) -> Bool {
+    let q = trimmedSearch
+    guard !q.isEmpty else { return true }
+    if row.id.localizedCaseInsensitiveContains(q)
+      || row.title.localizedCaseInsensitiveContains(q)
+      || row.subtitle.localizedCaseInsensitiveContains(q)
+    {
+      return true
+    }
+    if let r = record(for: row.id) {
+      return matchesRecord(r, query: q)
+    }
+    return false
   }
   func workRow(_ r: WorkRecord) -> TrayRow {
     let currentState = effectiveState(r)
@@ -728,9 +760,11 @@ import UserNotifications
   }
   private func computeRows() -> [TrayRow] {
     var result: [TrayRow] = []
+    let q = trimmedSearch
+    let isSearching = !q.isEmpty
     func group(_ key: String, _ title: String, _ rows: [TrayRow], always: Bool = false) {
-      let visible = rows.filter { matches($0.title + " " + $0.subtitle) }
-      guard !visible.isEmpty || (always && search.isEmpty) else { return }
+      let visible = isSearching ? rows.filter(matchesRow) : rows
+      guard !visible.isEmpty || (always && !isSearching) else { return }
       result.append(
         TrayRow(id: "section:" + key, title: title, subtitle: "", symbol: "", section: true))
       result.append(contentsOf: visible)
@@ -744,34 +778,30 @@ import UserNotifications
             < ($1.isUrgentDecision ? 0 : 1, priorityRank($1.priority), $0.updated)
         }
         .map(workRow)
-      let activeTasks = records
-        .filter { $0.isTask && ["doing", "ready"].contains($0.state) && !$0.isUrgentDecision }
+      let allActive = records
+        .filter { $0.isTask && ["doing", "ready", "backlog"].contains($0.state) && !$0.isUrgentDecision }
         .sorted {
           ($0.state == "doing" ? 0 : 1, priorityRank($0.priority), $1.updated)
             < ($1.state == "doing" ? 0 : 1, priorityRank($1.priority), $0.updated)
         }
-        .prefix(12)
-        .map(workRow)
-      let ideas = records
+      let activeTasks = (isSearching ? allActive : Array(allActive.prefix(12))).map(workRow)
+      let allIdeas = records
         .filter { $0.isIdea && $0.state == "inbox" }
         .sorted { $0.updated > $1.updated }
-        .prefix(8)
-        .map(workRow)
-      let activeTodos = records
+      let ideas = (isSearching ? allIdeas : Array(allIdeas.prefix(8))).map(workRow)
+      let allTodos = records
         .filter { $0.isTodo && $0.state == "todo" }
         .sorted { (priorityRank($0.priority), $1.updated) < (priorityRank($1.priority), $0.updated) }
-        .prefix(10)
-        .map(workRow)
-      let recentDone = records
-        .filter { ($0.isTask && $0.state == "done") || ($0.isTodo && $0.state == "completed") }
+      let activeTodos = (isSearching ? allTodos : Array(allTodos.prefix(10))).map(workRow)
+      let allDone = records
+        .filter { ($0.isTask && $0.state == "done") || ($0.isTodo && $0.state == "completed") || (isSearching && $0.state == "canceled") }
         .sorted { $0.updated > $1.updated }
-        .prefix(6)
-        .map(workRow)
+      let recentDone = (isSearching ? allDone : Array(allDone.prefix(6))).map(workRow)
       group("board-attention", "待我拍板 / 验收", attention)
-      group("board-active", "正在推进", Array(activeTasks))
-      group("board-inbox", "新想法 / 建议", Array(ideas))
-      group("board-todos", "活跃待办", Array(activeTodos))
-      group("board-done", "最近完成", Array(recentDone))
+      group("board-active", "正在推进", activeTasks)
+      group("board-inbox", "新想法 / 建议", ideas)
+      group("board-todos", "活跃待办", activeTodos)
+      group("board-done", "最近完成", recentDone)
     case .history:
       return []
     case .settings:
@@ -787,7 +817,7 @@ import UserNotifications
         TrayRow(
           id: "memories", title: "记忆工作台", subtitle: "指针式上下文链接与暂存箱", symbol: "brain.head.profile"
         ),
-      ].filter { matches($0.title + " " + $0.subtitle) }
+      ].filter(matchesRow)
     case .agent:
       if agentName == "coordinator" {
         group("ideas", "待整理想法", records.filter { $0.state == "inbox" }.map(workRow))
@@ -809,7 +839,7 @@ import UserNotifications
         group("recent", "最近工作", recent.map(workRow))
       }
     case .tray:
-      if !search.isEmpty {
+      if isSearching {
         let attention = records.filter {
           matchesProductFilter($0) && ($0.isUrgentDecision || ["review", "verify"].contains($0.state))
         }.sorted { ($0.priority ?? "P2") < ($1.priority ?? "P2") }
@@ -904,6 +934,24 @@ import UserNotifications
           })
       }
     }
+    if isSearching && result.isEmpty {
+      let fallback = records
+        .filter { matchesRecord($0, query: q) }
+        .sorted {
+          let aExact = $0.id.caseInsensitiveCompare(q) == .orderedSame
+          let bExact = $1.id.caseInsensitiveCompare(q) == .orderedSame
+          if aExact != bExact { return aExact }
+          return $0.updated > $1.updated
+        }
+        .map(workRow)
+      if !fallback.isEmpty {
+        result.append(
+          TrayRow(
+            id: "section:global-search", title: L("全局匹配", "All Matches"), subtitle: "",
+            symbol: "", section: true))
+        result.append(contentsOf: fallback)
+      }
+    }
     return result
   }
   func showAgent(_ name: String) {
@@ -969,9 +1017,20 @@ import UserNotifications
     if selected != nextSelected { selected = nextSelected }
   }
   func chooseFirst() {
-    if (area == .agent || area == .board || area == .history) && selected == nil { return }
     if area == .history { return }
+    let q = trimmedSearch
+    if q.isEmpty && (area == .agent || area == .board) && selected == nil { return }
     let all = rows().filter { !$0.section }
+    if !q.isEmpty {
+      if let exact = all.first(where: { $0.id.caseInsensitiveCompare(q) == .orderedSame }) {
+        if selected != exact.id { selected = exact.id }
+        return
+      }
+      if !all.contains(where: { $0.id == selected }), selected != all.first?.id {
+        selected = all.first?.id
+      }
+      return
+    }
     if !all.contains(where: { $0.id == selected }), selected != all.first?.id {
       selected = (area == .agent || area == .board) ? nil : all.first?.id
     }
