@@ -62,73 +62,28 @@ private struct ProductProgressStat: Identifiable {
   var percent: Int { Int((ratio * 100).rounded()) }
 }
 
+struct BoardSnapshot {
+  let hasAnyWork: Bool
+  let doingCount: Int
+  let waitingTasks: [WorkRecord]
+  let pendingSuggestionsCount: Int
+  let p01TodoCount: Int
+  let fresh24Count: Int
+  let activeAgentCount: Int
+  let productStats: [ProductProgressStat]
+}
+
 struct BoardOverview: View {
   @ObservedObject var model: WorkspaceModel
   @State private var sendBackRecordID: String? = nil
   @State private var sendBackNote = ""
 
-  private var allWork: [WorkRecord] {
-    model.records.filter { $0.isTodo || $0.isTask || $0.isIdea }
-  }
-  private var doingTasks: [WorkRecord] {
-    model.records.filter {
-      ($0.isTask && $0.state == "doing")
-        || ($0.isTodo && $0.state == "todo" && !($0.owner ?? "").isEmpty)
-    }
-  }
-  private var waitingTasks: [WorkRecord] {
-    model.records
-      .filter { $0.isTask && ($0.isUrgentDecision || ["verify", "review"].contains($0.state)) }
-      .sorted { a, b in
-        if a.isUrgentDecision != b.isUrgentDecision { return a.isUrgentDecision }
-        return (a.priority ?? "P2") < (b.priority ?? "P2")
-      }
-  }
-  private var pendingSuggestions: [WorkRecord] {
-    model.records.filter {
-      $0.isSuggestion && $0.state == "inbox" && ($0.suggestionState ?? "pending") == "pending"
-    }
-  }
-  private var p01TodoCount: Int {
-    model.openTodos.filter { ["P0", "P1"].contains($0.parsedMeta.priority ?? "") }.count
-  }
-  private var fresh24Count: Int {
-    allWork.filter {
-      !["done", "completed", "canceled"].contains($0.state) && workFreshLevel($0.created) > 0
-    }.count
-  }
-  private var activeAgentCount: Int {
-    model.agents.filter { !$0.active.isEmpty }.count
-  }
-  private var productStats: [ProductProgressStat] {
-    let priorityTokens: Set<String> = ["P0", "P1", "P2", "P3", "P4"]
-    let canonicalNames = Dictionary(
-      model.products.map { ($0.name.lowercased(), $0.name) },
-      uniquingKeysWith: { first, _ in first }
-    )
-    var map: [String: (display: String, total: Int, done: Int, fresh: Int)] = [:]
-    for r in allWork where r.state != "canceled" {
-      let raw = (r.parsedMeta.product ?? r.product ?? "").trimmingCharacters(in: .whitespaces)
-      let normalized = (raw.isEmpty || priorityTokens.contains(raw.uppercased())) ? "未归类" : raw
-      let key = normalized.lowercased()
-      let preferredName = canonicalNames[key] ?? map[key]?.display ?? normalized
-      var cur = map[key] ?? (preferredName, 0, 0, 0)
-      cur.total += 1
-      let isDone = ["done", "completed"].contains(r.state)
-      if isDone { cur.done += 1 }
-      if !isDone && workFreshLevel(r.created) > 0 { cur.fresh += 1 }
-      map[key] = cur
-    }
-    return map.map { key, v in
-      ProductProgressStat(id: key, name: v.display, total: v.total, done: v.done, fresh: v.fresh)
-    }
-    .sorted { a, b in
-      if a.open != b.open { return a.open > b.open }
-      return a.total > b.total
-    }
-    .prefix(8)
-    .map { $0 }
-  }
+  private var snap: BoardSnapshot { model.cachedBoardSnapshot() }
+  private var waitingTasks: [WorkRecord] { snap.waitingTasks }
+  private var p01TodoCount: Int { snap.p01TodoCount }
+  private var fresh24Count: Int { snap.fresh24Count }
+  private var activeAgentCount: Int { snap.activeAgentCount }
+  private var productStats: [ProductProgressStat] { snap.productStats }
 
   @ViewBuilder
   private var exampleBanner: some View {
@@ -156,7 +111,7 @@ struct BoardOverview: View {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
           .strokeBorder(adaptivePine.opacity(0.28), lineWidth: 1)
       )
-    } else if allWork.isEmpty {
+    } else if !snap.hasAnyWork {
       HStack(spacing: 12) {
         VStack(alignment: .leading, spacing: 2) {
           Text("当前工作区为空")
@@ -187,19 +142,19 @@ struct BoardOverview: View {
     let urgentCount = waitingTasks.count
     BoardKpiCard(
       title: model.L("运行中", "Running"),
-      value: doingTasks.count,
+      value: snap.doingCount,
       detail: activeAgentCount > 0 ? model.L("\(activeAgentCount) 个 Agent 正在推进", "\(activeAgentCount) active agent(s)") : model.L("当前无进行中任务", "No active tasks"),
-      accent: doingTasks.isEmpty ? Color.primary : adaptivePine,
-      liveDot: !doingTasks.isEmpty
+      accent: snap.doingCount == 0 ? Color.primary : adaptivePine,
+      liveDot: snap.doingCount > 0
     ) { model.jumpToStage(.active) }
 
     BoardKpiCard(
       title: model.L("待我拍板 / 验收", "Needs Review"),
       value: urgentCount,
       detail: urgentCount > 0
-        ? (pendingSuggestions.isEmpty
+        ? (snap.pendingSuggestionsCount == 0
           ? model.L("\(urgentCount) 项任务待确认", "\(urgentCount) task(s) pending")
-          : model.L("\(urgentCount) 项任务 · 另有 \(pendingSuggestions.count) 条建议", "\(urgentCount) tasks · \(pendingSuggestions.count) ideas"))
+          : model.L("\(urgentCount) 项任务 · 另有 \(snap.pendingSuggestionsCount) 条建议", "\(urgentCount) tasks · \(snap.pendingSuggestionsCount) ideas"))
         : model.L("全部已清空", "All clear"),
       accent: urgentCount > 0 ? Color.orange : Color.green
     ) { model.jumpToStage(.confirm) }
@@ -381,12 +336,12 @@ struct BoardOverview: View {
           }
         }
       }
-      if !pendingSuggestions.isEmpty {
+      if snap.pendingSuggestionsCount > 0 {
         HStack(spacing: 6) {
           Image(systemName: "lightbulb")
             .font(.caption2)
             .foregroundStyle(Color.secondary)
-          Text(model.L("另有 \(pendingSuggestions.count) 条待确认建议，可在「助手」或「工作台」按需处理。", "\(pendingSuggestions.count) pending idea suggestion(s) in Assistant or Tray."))
+          Text(model.L("另有 \(snap.pendingSuggestionsCount) 条待确认建议，可在「助手」或「工作台」按需处理。", "\(snap.pendingSuggestionsCount) pending idea suggestion(s) in Assistant or Tray."))
             .font(.caption)
             .foregroundStyle(Color.secondary)
         }

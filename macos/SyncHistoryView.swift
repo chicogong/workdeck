@@ -78,29 +78,31 @@ struct SyncHistoryListView: View {
             .foregroundStyle(Color.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if filteredCommits.isEmpty {
-        VStack(spacing: 8) {
-          Image(systemName: "clock.arrow.circlepath")
-            .font(.system(size: 26))
-            .foregroundStyle(Color.secondary.opacity(0.6))
-          Text(model.L("暂无匹配的提交记录", "No matching commits"))
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Color.secondary)
-          if selectedActor != nil || filterMode != .all {
-            Button(model.L("重置筛选", "Reset Filters")) {
-              selectedActor = nil
-              filterMode = .all
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-          }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 12) {
-            ForEach(groupedCommits, id: \.label) { group in
-              VStack(alignment: .leading, spacing: 6) {
+        let groups = groupedCommits
+        if groups.isEmpty {
+          VStack(spacing: 8) {
+            Image(systemName: "clock.arrow.circlepath")
+              .font(.system(size: 26))
+              .foregroundStyle(Color.secondary.opacity(0.6))
+            Text(model.L("暂无匹配的提交记录", "No matching commits"))
+              .font(.subheadline.weight(.medium))
+              .foregroundStyle(Color.secondary)
+            if selectedActor != nil || filterMode != .all {
+              Button(model.L("重置筛选", "Reset Filters")) {
+                selectedActor = nil
+                filterMode = .all
+              }
+              .buttonStyle(.bordered)
+              .controlSize(.small)
+            }
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+          ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+              ForEach(groups, id: \.label) { group in
+                LazyVStack(alignment: .leading, spacing: 6) {
                 HStack {
                   Text(group.label)
                     .font(.caption.weight(.semibold))
@@ -112,14 +114,15 @@ struct SyncHistoryListView: View {
                 }
                 .padding(.horizontal, 4)
 
-                ForEach(group.items) { commit in
-                  commitRow(commit)
+                  ForEach(group.items) { commit in
+                    commitRow(commit)
+                  }
                 }
               }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
           }
-          .padding(.horizontal, 12)
-          .padding(.vertical, 10)
         }
       }
     }

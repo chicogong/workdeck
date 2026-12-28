@@ -522,4 +522,59 @@ final class WorkspaceModelTests: XCTestCase {
       ShipLogEngine.buildEntries(records: records, window: .month).count
     )
   }
+
+  @MainActor
+  func testRowsVersionBoardSnapshotAndRecordLookup() throws {
+    let payload = """
+      [
+        {
+          "id": "TODO-20261227-001",
+          "kind": "todo",
+          "title": "[P0][workdeck] Fix click latency",
+          "state": "todo",
+          "created": "2026-12-27T05:00:00Z",
+          "updated": "2026-12-27T05:00:00Z",
+          "revision": 1
+        },
+        {
+          "id": "TASK-verify-001",
+          "kind": "task",
+          "title": "[P1][workdeck] Verify perf",
+          "state": "verify",
+          "owner": "gemini",
+          "priority": "P1",
+          "product": "workdeck",
+          "created": "2026-12-27T05:00:00Z",
+          "updated": "2026-12-27T05:00:00Z",
+          "revision": 1
+        }
+      ]
+      """.data(using: .utf8)!
+
+    let records = try JSONDecoder().decode([WorkRecord].self, from: payload)
+    let model = WorkspaceModel(
+      endpoint: URL(fileURLWithPath: "/tmp/workdeck-test"),
+      location: WorkspaceLocation(root: "/tmp", data: "/tmp"),
+      chooseRoot: {}
+    )
+    model.replaceRecordsForTesting(records)
+
+    XCTAssertEqual(model.record(for: "TASK-verify-001")?.title, "[P1][workdeck] Verify perf")
+    XCTAssertNil(model.record(for: "NON-EXISTENT"))
+
+    let snap = model.cachedBoardSnapshot()
+    XCTAssertTrue(snap.hasAnyWork)
+    XCTAssertEqual(snap.waitingTasks.count, 1)
+    XCTAssertEqual(snap.p01TodoCount, 1)
+    XCTAssertEqual(snap.productStats.first?.name, "workdeck")
+
+    model.navigate(.tray)
+    _ = model.rows()
+    let v1 = model.rowsVersion
+    _ = model.rows()
+    XCTAssertEqual(model.rowsVersion, v1)
+    model.jumpToStage(.confirm)
+    _ = model.rows()
+    XCTAssertGreaterThan(model.rowsVersion, v1)
+  }
 }
