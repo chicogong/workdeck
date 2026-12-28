@@ -51,7 +51,7 @@ private struct BoardKpiCard: View {
   }
 }
 
-private struct ProductProgressStat: Identifiable {
+struct ProductProgressStat: Identifiable {
   let id: String
   let name: String
   let total: Int
