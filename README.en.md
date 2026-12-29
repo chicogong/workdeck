@@ -51,7 +51,7 @@ People decide what is worth doing and whether the result works. The Mac coordina
 [Codex workers](docs/codex-worker.md) can pick up assigned tasks by product and priority. Coding runs use isolated Git worktrees in locally authorized repositories and submit evidence for independent review.
 
 - **Mac app.** Download and unzip WorkDeck.app for Apple Silicon running macOS 13 or later. The development build is ad-hoc signed and has not been notarized by Apple. The CLI is included. [Download v1.9.3](https://github.com/chicogong/workdeck/releases/tag/v1.9.3)
-- **CLI.** Run `npm install -g workdeck@latest` to install the stable release from the public npm registry, then check `workdeck --version`. The package includes native executables for macOS and Linux on arm64 and x86_64. For offline installation, use the `.tgz` from the same release. [Public npm package](https://www.npmjs.com/package/workdeck) · [Package guide](packaging/npm/README.md)
+- **CLI.** Run `npm install -g workdeck@latest` to install the stable release from the public npm registry, then check `workdeck --version`. The package includes native executables for macOS and Linux on arm64 and x86_64. For offline installation, run `npm pack workdeck@latest` while online to download the npm tarball `workdeck-<version>.tgz`, then run `npm install -g ./workdeck-<version>.tgz` on the offline machine (the GitHub Release currently ships only the Mac app ZIP and its checksum, not a `.tgz`). [Public npm package](https://www.npmjs.com/package/workdeck) · [Package guide](packaging/npm/README.md)
 
 Try the CLI with fictional data in a temporary directory:
 

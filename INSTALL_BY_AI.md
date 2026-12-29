@@ -28,7 +28,7 @@
    ```
 2. 若未安装，优先通过 npm 全局安装（先检查 `node`/`npm`）：
    ```bash
-   npm install -g workdeck@dev
+   npm install -g workdeck@latest
    ```
    - 若本机没有 Node/npm 但有 Go 1.25+，或用户想装 macOS 桌面应用，可从 [WorkDeck Releases](https://github.com/chicogong/workdeck/releases) 下载对应版本或克隆 `https://github.com/chicogong/workdeck.git` 后运行 `make install`（macOS）。
    - 如果需要用户交互（例如系统弹窗授权或下载安装包），用一句大白话说明，不要丢一堆命令让用户自己拼。
