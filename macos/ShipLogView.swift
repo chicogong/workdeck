@@ -320,18 +320,19 @@ struct ShipLogSection: View {
   var body: some View {
     let entries = model.cachedShipLogEntries(window: window)
     let actorStats = model.cachedShipLogActorStats(window: window)
-    let summary = summarize(entries)
-    let shippedCount = summary.shippedCount
-    let verifyCount = summary.verifyCount
-    let doingCount = summary.doingCount
-    let productCounts = summary.productCounts
-    let contributorActors = summary.contributorActors
+    let baseSummary = summarize(entries)
+    let productCounts = baseSummary.productCounts
     let distinctProducts = productCounts
       .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
       .map(\.key)
     let filteredEntries = selectedProduct.map { prod in
       entries.filter { $0.product == prod }
     } ?? entries
+    let displaySummary = selectedProduct == nil ? baseSummary : summarize(filteredEntries)
+    let shippedCount = displaySummary.shippedCount
+    let verifyCount = displaySummary.verifyCount
+    let doingCount = displaySummary.doingCount
+    let contributorActors = displaySummary.contributorActors
 
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .center, spacing: 10) {
@@ -385,16 +386,33 @@ struct ShipLogSection: View {
 
       if filteredEntries.isEmpty {
         HStack(spacing: 8) {
-          Image(systemName: "sparkles")
+          Image(systemName: selectedProduct == nil ? "sparkles" : "line.3.horizontal.decrease.circle")
             .foregroundStyle(Color.secondary)
-          Text(
-            model.L(
-              "当前时间窗口内暂无交付或推进记录，可切换到「近 7 天」查看完整迭代轨迹。",
-              "No shipped or active outcomes in this window. Switch to 7d to inspect recent iterations."
+          if let prod = selectedProduct {
+            Text(
+              model.L(
+                "当前产品（\(prod)）在该时间窗口内暂无记录。",
+                "No entries for \(prod) in this time window."
+              )
             )
-          )
-          .font(.callout)
-          .foregroundStyle(Color.secondary)
+            .font(.callout)
+            .foregroundStyle(Color.secondary)
+            Spacer(minLength: 4)
+            Button(model.L("查看全部产品", "Show All Products")) {
+              selectedProduct = nil
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+          } else {
+            Text(
+              model.L(
+                "当前时间窗口内暂无交付或推进记录，可切换到「近 7 天」查看完整迭代轨迹。",
+                "No shipped or active outcomes in this window. Switch to 7d to inspect recent iterations."
+              )
+            )
+            .font(.callout)
+            .foregroundStyle(Color.secondary)
+          }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -457,17 +475,21 @@ struct ShipLogSection: View {
             Label(entry.kind.badgeLabel(isEN), systemImage: entry.kind.symbol)
               .font(.caption2.weight(.semibold))
               .foregroundStyle(entry.kind.tint)
+              .lineLimit(1)
               .padding(.horizontal, 6)
               .padding(.vertical, 2)
               .background(Capsule().fill(entry.kind.tint.opacity(0.12)))
+              .fixedSize(horizontal: true, vertical: false)
 
             if entry.product != "未归类" {
               Text(entry.product)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(Color.secondary)
+                .lineLimit(1)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(Color.primary.opacity(0.06)))
+                .fixedSize(horizontal: true, vertical: false)
             }
 
             Text(r.parsedMeta.title)
@@ -481,6 +503,8 @@ struct ShipLogSection: View {
             Text(workRelativeTime(r.updated))
               .font(.caption2)
               .foregroundStyle(Color.secondary)
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
           }
 
           if !entry.summaryLine.isEmpty {
@@ -629,9 +653,11 @@ struct ShipLogSection: View {
                   Text(stat.specialtyTag)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(adaptivePine)
+                    .lineLimit(1)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(Capsule().fill(adaptivePine.opacity(0.11)))
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 Text(
                   [

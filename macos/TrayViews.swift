@@ -751,8 +751,8 @@ struct TrayColumn: View {
                   Text(model.L("✦ 仅看主动发现", "✦ Proactive Only"))
                     .font(.caption2.weight(model.inboxProactiveOnly ? .semibold : .medium))
                     .lineLimit(1)
-                  if model.inboxProactiveCount > 0 {
-                    Text("\(model.inboxProactiveCount)")
+                  if model.filteredInboxProactiveCount > 0 {
+                    Text("\(model.filteredInboxProactiveCount)")
                       .font(.caption2.monospacedDigit())
                       .lineLimit(1)
                   }
@@ -791,31 +791,33 @@ struct TrayColumn: View {
               .background(Capsule().fill(model.inboxAgentFilter != nil ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.1)))
               .fixedSize(horizontal: true, vertical: false)
 
-              Menu {
-                Button(model.L("全部产品", "All Products")) {
-                  model.inboxProductFilter = nil
-                  model.chooseFirst()
-                }
-                if !model.inboxProducts.isEmpty {
-                  Divider()
-                  ForEach(model.inboxProducts, id: \.self) { prod in
-                    Button(prod) {
-                      model.inboxProductFilter = prod
-                      model.chooseFirst()
+              if !model.hasProductFilter {
+                Menu {
+                  Button(model.L("全部产品", "All Products")) {
+                    model.inboxProductFilter = nil
+                    model.chooseFirst()
+                  }
+                  if !model.inboxProducts.isEmpty {
+                    Divider()
+                    ForEach(model.inboxProducts, id: \.self) { prod in
+                      Button(prod) {
+                        model.inboxProductFilter = prod
+                        model.chooseFirst()
+                      }
                     }
                   }
+                } label: {
+                  Text(model.inboxProductFilter ?? model.L("产品", "Product"))
+                    .font(.caption2.weight(model.inboxProductFilter != nil ? .semibold : .regular))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-              } label: {
-                Text(model.inboxProductFilter ?? model.L("产品", "Product"))
-                  .font(.caption2.weight(model.inboxProductFilter != nil ? .semibold : .regular))
-                  .lineLimit(1)
-                  .fixedSize(horizontal: true, vertical: false)
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(model.inboxProductFilter != nil ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.1)))
+                .fixedSize(horizontal: true, vertical: false)
               }
-              .menuStyle(.borderlessButton)
-              .padding(.horizontal, 7)
-              .padding(.vertical, 3)
-              .background(Capsule().fill(model.inboxProductFilter != nil ? adaptivePine.opacity(0.14) : Color.secondary.opacity(0.1)))
-              .fixedSize(horizontal: true, vertical: false)
 
               Menu {
                 Button(model.L("全部优先级", "All Priorities")) {
@@ -965,14 +967,86 @@ struct TrayColumn: View {
           Image(systemName: "tray").font(.title2)
           Text(model.search.isEmpty ? "暂无相关事项" : "没有匹配的事项")
         }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if model.area == .tray && !model.rows().contains(where: { !$0.section }) {
+        VStack(spacing: 10) {
+          if !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Image(systemName: "magnifyingglass")
+              .font(.title2)
+              .foregroundStyle(.secondary)
+            Text(model.L("没有匹配的事项", "No matching items"))
+              .font(.subheadline.weight(.medium))
+              .foregroundStyle(.secondary)
+            Button(model.L("清空搜索", "Clear Search")) {
+              model.search = ""
+              model.chooseFirst()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+          } else if let prod = model.productFilterDisplayName {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+              .font(.title2)
+              .foregroundStyle(adaptivePine)
+            Text(
+              model.L(
+                "当前筛选（\(prod)）下没有「\(model.stageTitle(model.workflowStage))」事项",
+                "No \(model.stageTitle(model.workflowStage)) items for \(prod)"
+              )
+            )
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            HStack(spacing: 8) {
+              Button(model.L("清除产品筛选", "Clear Product Filter")) {
+                model.productFilter = nil
+                model.chooseFirst()
+              }
+              .buttonStyle(.borderedProminent)
+              .controlSize(.small)
+              if model.hasActiveStageSubfilter {
+                Button(model.L("重置全部筛选", "Reset All Filters")) {
+                  model.resetAllTrayFilters()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+              }
+            }
+          } else if model.hasActiveStageSubfilter {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+              .font(.title2)
+              .foregroundStyle(.secondary)
+            Text(model.L("当前筛选条件下没有匹配事项", "No items match current filters"))
+              .font(.subheadline.weight(.medium))
+              .foregroundStyle(.secondary)
+            Button(model.L("重置筛选", "Reset Filters")) {
+              model.resetAllTrayFilters()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+          } else {
+            Image(systemName: "tray")
+              .font(.title2)
+              .foregroundStyle(.secondary)
+            Text(
+              model.L(
+                "暂无\(model.stageTitle(model.workflowStage))事项",
+                "No \(model.stageTitle(model.workflowStage)) items"
+              )
+            )
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         TrayTable(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       if model.area == .tray {
-        let doingCount = model.activeRunningCount
+        let todoCount = model.filteredOpenTodoCount
+        let doingCount = model.filteredActiveRunningCount
         Divider()
         HStack {
-          Text(doingCount > 0 ? "待办 \(model.openTodos.count) · 执行中 \(doingCount)" : "待办 \(model.openTodos.count)")
+          Text(doingCount > 0 ? "待办 \(todoCount) · 执行中 \(doingCount)" : "待办 \(todoCount)")
           Spacer()
           Text("近 7 天完成 " + String(model.recentDeliveryCount))
         }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 7)

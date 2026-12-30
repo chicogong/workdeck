@@ -81,17 +81,24 @@ struct SyncHistoryListView: View {
       } else {
         let groups = groupedCommits
         if groups.isEmpty {
+          let hasFilter = selectedActor != nil || filterMode != .all
+            || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           VStack(spacing: 8) {
             Image(systemName: "clock.arrow.circlepath")
               .font(.system(size: 26))
               .foregroundStyle(Color.secondary.opacity(0.6))
-            Text(model.L("暂无匹配的提交记录", "No matching commits"))
+            Text(
+              hasFilter
+                ? model.L("暂无匹配的提交记录", "No matching commits")
+                : model.L("暂无提交记录", "No commits yet")
+            )
               .font(.subheadline.weight(.medium))
               .foregroundStyle(Color.secondary)
-            if selectedActor != nil || filterMode != .all {
+            if hasFilter {
               Button(model.L("重置筛选", "Reset Filters")) {
                 selectedActor = nil
                 filterMode = .all
+                searchText = ""
               }
               .buttonStyle(.bordered)
               .controlSize(.small)
@@ -135,36 +142,62 @@ struct SyncHistoryListView: View {
 
   private var statusBanner: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Circle()
-          .fill((history?.aheadCount ?? 0) > 0 ? Color.orange : Color.green)
-          .frame(width: 8, height: 8)
-        Text(history?.branch.isEmpty == false ? (history?.branch ?? "main") : "main")
-          .font(.caption.weight(.semibold).monospaced())
-          .lineLimit(1)
-          .fixedSize(horizontal: true, vertical: false)
-        if let ahead = history?.aheadCount, ahead > 0 {
-          Text(model.L("\(ahead) 条待推", "\(ahead) ahead"))
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(Color.orange)
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 6) {
+          Circle()
+            .fill((history?.aheadCount ?? 0) > 0 ? Color.orange : Color.green)
+            .frame(width: 8, height: 8)
+          Text(history?.branch.isEmpty == false ? (history?.branch ?? "main") : "main")
+            .font(.caption.weight(.semibold).monospaced())
             .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Color.orange.opacity(0.14)))
-            .fixedSize(horizontal: true, vertical: false)
-        } else {
-          Text(model.L("已与远端对齐", "In sync"))
-            .font(.caption2)
-            .foregroundStyle(Color.secondary)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-        }
-        Spacer()
-        if model.selected != nil {
+            .truncationMode(.tail)
+          if let ahead = history?.aheadCount, ahead > 0 {
+            Text(model.L("\(ahead) 条待推", "\(ahead) ahead"))
+              .font(.caption2.weight(.semibold))
+              .foregroundStyle(Color.orange)
+              .lineLimit(1)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(Capsule().fill(Color.orange.opacity(0.14)))
+              .fixedSize(horizontal: true, vertical: false)
+          } else {
+            Text(model.L("已与远端对齐", "In sync"))
+              .font(.caption2)
+              .foregroundStyle(Color.secondary)
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
+          }
+          Spacer(minLength: 4)
           Button {
-            model.select(nil)
+            model.loadSyncHistory()
           } label: {
-            Label(model.L("统计总览", "Overview"), systemImage: "chart.bar.xaxis")
+            Image(systemName: "arrow.clockwise")
+              .font(.system(size: 11, weight: .semibold))
+          }
+          .buttonStyle(.borderless)
+          .help(model.L("刷新提交历史", "Refresh commit history"))
+        }
+
+        HStack(spacing: 6) {
+          if model.selected != nil {
+            Button {
+              model.select(nil)
+            } label: {
+              Label(model.L("统计总览", "Overview"), systemImage: "chart.bar.xaxis")
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(model.L("返回协作者统计总览", "Back to contributor overview"))
+          }
+          Spacer(minLength: 4)
+          Button {
+            model.syncAuto()
+          } label: {
+            Text(model.syncing ? model.L("同步中…", "Syncing…") : model.L("立即同步", "Sync"))
               .font(.caption2.weight(.medium))
               .lineLimit(1)
               .fixedSize(horizontal: true, vertical: false)
@@ -172,29 +205,8 @@ struct SyncHistoryListView: View {
           .buttonStyle(.bordered)
           .controlSize(.mini)
           .fixedSize(horizontal: true, vertical: false)
-          .help(model.L("返回协作者统计总览", "Back to contributor overview"))
+          .disabled(model.syncing)
         }
-        Button {
-          model.loadSyncHistory()
-        } label: {
-          Image(systemName: "arrow.clockwise")
-            .font(.system(size: 11, weight: .semibold))
-        }
-        .buttonStyle(.borderless)
-        .help(model.L("刷新提交历史", "Refresh commit history"))
-
-        Button {
-          model.syncAuto()
-        } label: {
-          Text(model.syncing ? model.L("同步中…", "Syncing…") : model.L("立即同步", "Sync"))
-            .font(.caption2.weight(.medium))
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.mini)
-        .fixedSize(horizontal: true, vertical: false)
-        .disabled(model.syncing)
       }
 
       HStack(spacing: 6) {
@@ -277,36 +289,38 @@ struct SyncHistoryListView: View {
   }
 
   private var filterRow: some View {
-    HStack(spacing: 6) {
-      ForEach(SyncHistoryFilterMode.allCases) { mode in
-        let active = filterMode == mode
-        Button {
-          filterMode = mode
-        } label: {
-          Text(mode.rawValue)
-            .font(.caption2.weight(active ? .semibold : .regular))
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 6) {
+        ForEach(SyncHistoryFilterMode.allCases) { mode in
+          let active = filterMode == mode
+          Button {
+            filterMode = mode
+          } label: {
+            Text(mode.rawValue)
+              .font(.caption2.weight(active ? .semibold : .regular))
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
+              .foregroundStyle(active ? adaptivePine : Color.secondary)
+              .padding(.horizontal, 8)
+              .padding(.vertical, 3)
+              .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                  .fill(active ? adaptivePine.opacity(0.12) : Color.clear)
+              )
+          }
+          .buttonStyle(.plain)
+        }
+        if let h = history {
+          Text("\(h.structuredCount)/\(h.totalCommits) " + model.L("结构化", "structured"))
+            .font(.caption2)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(active ? adaptivePine : Color.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(
-              RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(active ? adaptivePine.opacity(0.12) : Color.clear)
-            )
+            .foregroundStyle(Color.secondary)
+            .padding(.leading, 4)
         }
-        .buttonStyle(.plain)
       }
-      Spacer()
-      if let h = history {
-        Text("\(h.structuredCount)/\(h.totalCommits) " + model.L("结构化", "structured"))
-          .font(.caption2)
-          .lineLimit(1)
-          .fixedSize(horizontal: true, vertical: false)
-          .foregroundStyle(Color.secondary)
-      }
+      .padding(.horizontal, 12)
     }
-    .padding(.horizontal, 12)
     .padding(.bottom, 8)
   }
 

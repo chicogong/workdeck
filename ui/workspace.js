@@ -43,7 +43,7 @@ function updateChromeI18n() {
   document.title = isEn ? "WorkDeck · Workspace" : "WorkDeck · 工作区";
   const searchBtn = $("#search-button");
   if (searchBtn) {
-    searchBtn.innerHTML = `${isEn ? "Search" : "搜索"} <kbd>⌘ K</kbd>`;
+    searchBtn.innerHTML = `<span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">${isEn ? "Search" : "搜索"}</span> <kbd>⌘ K</kbd>`;
     searchBtn.setAttribute("aria-label", isEn ? "Search workspace" : "搜索工作区");
   }
   const refBtn = $("#refresh-button");
@@ -761,6 +761,14 @@ function dashboard() {
             )
             .join("")
         : "";
+    if (inboxKindFilter === "idea") {
+      filtered = filtered.filter((r) => r.kind !== "suggestion");
+    } else if (inboxKindFilter === "suggestion") {
+      filtered = filtered.filter((r) => r.kind === "suggestion");
+      if (suggestionStateFilter !== "all") {
+        filtered = filtered.filter((r) => (r.suggestion_state || "pending") === suggestionStateFilter);
+      }
+    }
     const proactiveCount = filtered.filter((r) => r.discovery_mode === "proactive").length;
     const proactiveBtn = `<button type="button" class="subfilter-chip ${inboxProactiveOnly ? "active" : ""}" data-act="inboxproactive">✦ 仅看主动发现${proactiveCount ? ` (${proactiveCount})` : ""}</button>`;
     const agentList = [...new Set(filtered.map((r) => (r.suggested_bot || "").trim()).filter(Boolean))].sort();
@@ -771,14 +779,6 @@ function dashboard() {
           .join("")
       : "";
     inboxSubbar = `<div class="subfilter-bar">${kindTabs}${stateTabs ? `<span class="subfilter-sep">|</span>${stateTabs}` : ""}<span class="subfilter-sep">|</span>${proactiveBtn}${agentTabs}</div>`;
-    if (inboxKindFilter === "idea") {
-      filtered = filtered.filter((r) => r.kind !== "suggestion");
-    } else if (inboxKindFilter === "suggestion") {
-      filtered = filtered.filter((r) => r.kind === "suggestion");
-      if (suggestionStateFilter !== "all") {
-        filtered = filtered.filter((r) => (r.suggestion_state || "pending") === suggestionStateFilter);
-      }
-    }
     if (inboxProactiveOnly) {
       filtered = filtered.filter((r) => r.discovery_mode === "proactive");
     }
@@ -848,9 +848,16 @@ function dashboard() {
           ? inboxSubbar +
             (filtered.length
               ? filtered.map(ideaRow).join("")
-              : quiet(inboxKindFilter === "suggestion" ? "暂无匹配的建议" : "暂无想法"))
+              : inboxKindFilter !== "all" || suggestionStateFilter !== "all" || inboxProactiveOnly || inboxAgentFilter !== "all"
+                ? `<div class="empty">${esc(t("当前筛选条件下没有匹配事项", "No items match current filters"))} ${btn(t("重置筛选", "Reset Filters"), "resetinbox", "", "text-btn")}</div>`
+                : quiet(t("暂无想法", "No ideas yet")))
           : activeStage.id === "done"
-            ? doneSubbar + rows(filtered, "暂无匹配的已完成记录")
+            ? doneSubbar +
+              (filtered.length
+                ? rows(filtered, "")
+                : doneTypeFilter !== "all" || doneActorFilter !== "all"
+                  ? `<div class="empty">${esc(t("当前筛选条件下没有已完成记录", "No completed items match current filters"))} ${btn(t("重置筛选", "Reset Filters"), "resetdone", "", "text-btn")}</div>`
+                  : quiet(t("暂无已完成记录", "No completed items yet")))
             : rows(filtered, `「${activeStage.label}」当前没有事项`);
   return (
     topHeader +
@@ -1347,12 +1354,24 @@ async function deskAction(a, arg) {
       inboxAgentFilter = arg || "all";
       render();
       return true;
+    case "resetinbox":
+      inboxKindFilter = "all";
+      suggestionStateFilter = "all";
+      inboxProactiveOnly = false;
+      inboxAgentFilter = "all";
+      render();
+      return true;
     case "donefilter":
       doneTypeFilter = arg || "all";
       render();
       return true;
     case "doneactor":
       doneActorFilter = arg || "all";
+      render();
+      return true;
+    case "resetdone":
+      doneTypeFilter = "all";
+      doneActorFilter = "all";
       render();
       return true;
     case "schedrunfilter":

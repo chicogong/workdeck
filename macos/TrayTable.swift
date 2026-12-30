@@ -244,6 +244,10 @@ final class TrayCell: NSTableCellView {
     super.init(frame: .zero)
     title.lineBreakMode = .byTruncatingTail
     subtitle.lineBreakMode = .byTruncatingTail
+    title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    subtitle.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     title.font = .systemFont(ofSize: group ? 11 : 13, weight: group ? .semibold : .medium)
     title.textColor = group ? .secondaryLabelColor : .labelColor
     subtitle.font = .systemFont(ofSize: 11)
@@ -251,6 +255,8 @@ final class TrayCell: NSTableCellView {
     freshDot.wantsLayer = true
     freshDot.layer?.cornerRadius = 3
     freshDot.layer?.masksToBounds = true
+    freshDot.setContentHuggingPriority(.required, for: .horizontal)
+    freshDot.setContentCompressionResistancePriority(.required, for: .horizontal)
     freshDot.isHidden = true
     for badge in [priorityBadge] {
       badge.font = .systemFont(ofSize: 10, weight: .semibold)
@@ -266,14 +272,20 @@ final class TrayCell: NSTableCellView {
     labels.orientation = .vertical
     labels.alignment = .leading
     labels.spacing = 2
+    labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
     labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    mark.setContentHuggingPriority(.required, for: .horizontal)
+    mark.setContentCompressionResistancePriority(.required, for: .horizontal)
     check.isBordered = false
     check.title = ""
     check.imagePosition = .imageOnly
+    check.setContentHuggingPriority(.required, for: .horizontal)
+    check.setContentCompressionResistancePriority(.required, for: .horizontal)
     check.target = self
     check.action = #selector(didToggle)
     let line = NSStackView(views: group ? [labels] : [mark, check, labels, freshDot, priorityBadge])
     line.orientation = .horizontal
+    line.distribution = .fill
     line.spacing = 8
     line.alignment = .centerY
     line.translatesAutoresizingMaskIntoConstraints = false

@@ -9,6 +9,8 @@ import SwiftUI
   private var searchDebounce: Task<Void, Never>?
   private var polling: Task<Void, Never>?
   private var foregroundObserver: NSObjectProtocol?
+  private var windowResizeObserver: NSObjectProtocol?
+  private weak var attachedWindow: NSWindow?
   init(model: WorkspaceModel) {
     self.model = model
     super.init(nibName: nil, bundle: nil)
@@ -42,6 +44,7 @@ import SwiftUI
   }
   func attach(to window: NSWindow) {
     let frame = window.frame
+    attachedWindow = window
     window.contentViewController = self
     let toolbar = NSToolbar(identifier: "WorkDeck.native")
     toolbar.delegate = self
@@ -51,14 +54,30 @@ import SwiftUI
     window.titleVisibility = .hidden
     window.setFrame(frame, display: true)
     searchSync = model.$search.removeDuplicates().sink { [weak self] text in
-      if self?.searchItem.searchField.stringValue != text {
-        self?.searchItem.searchField.stringValue = text
+      guard let self else { return }
+      if self.searchItem.searchField.stringValue != text {
+        self.searchItem.searchField.stringValue = text
+      }
+      if text.isEmpty, let win = self.attachedWindow {
+        self.updateSearchFieldCollapse(for: win)
       }
     }
-    searchItem.searchField.placeholderString = "搜索标题、ID 或内容"
+    searchItem.preferredWidthForSearchField = 176
+    searchItem.resignsFirstResponderWithCancel = true
+    searchItem.searchField.placeholderString = "搜索…"
     searchItem.searchField.delegate = self
     searchItem.label = "搜索"
     searchItem.searchField.setAccessibilityLabel("搜索当前列表")
+    windowResizeObserver = NotificationCenter.default.addObserver(
+      forName: NSWindow.didResizeNotification, object: window, queue: .main
+    ) { [weak self] note in
+      Task { @MainActor [weak self] in
+        if let win = note.object as? NSWindow {
+          self?.updateSearchFieldCollapse(for: win)
+        }
+      }
+    }
+    updateSearchFieldCollapse(for: window)
     foregroundObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -101,6 +120,10 @@ import SwiftUI
       NotificationCenter.default.removeObserver(obs)
       foregroundObserver = nil
     }
+    if let obs = windowResizeObserver {
+      NotificationCenter.default.removeObserver(obs)
+      windowResizeObserver = nil
+    }
     model.coordinator.stop()
   }
   deinit {
@@ -108,6 +131,15 @@ import SwiftUI
     searchDebounce?.cancel()
     if let obs = foregroundObserver {
       NotificationCenter.default.removeObserver(obs)
+    }
+    if let obs = windowResizeObserver {
+      NotificationCenter.default.removeObserver(obs)
+    }
+  }
+  private func updateSearchFieldCollapse(for window: NSWindow) {
+    guard window.frame.width < 960, model.search.isEmpty else { return }
+    if window.firstResponder !== searchItem.searchField.currentEditor() {
+      searchItem.endSearchInteraction()
     }
   }
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -153,6 +185,11 @@ import SwiftUI
       guard !Task.isCancelled, let self else { return }
       self.model.search = text
       self.model.chooseFirst()
+    }
+  }
+  func controlTextDidEndEditing(_ obj: Notification) {
+    if let win = attachedWindow {
+      updateSearchFieldCollapse(for: win)
     }
   }
   @objc func toggleBot() { model.toggleCoordinatorChat() }
