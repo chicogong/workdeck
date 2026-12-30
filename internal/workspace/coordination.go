@@ -48,6 +48,7 @@ func (p workspacePolicy) allows(path string) bool {
 }
 
 type PendingClaim struct {
+	RecordID    string `json:"record_id,omitempty"`
 	Status      string `json:"status"`
 	Confirmed   bool   `json:"confirmed"`
 	Message     string `json:"message"`
@@ -100,7 +101,7 @@ func coordinate(dir string, in Input) (any, error) {
 		if schedule {
 			return nil, err
 		}
-		return PendingClaim{Status: "pending_claim", Message: err.Error(), RequestID: request, ProposalRef: proposal}, nil
+		return PendingClaim{RecordID: in.ID, Status: "pending_claim", Message: err.Error(), RequestID: request, ProposalRef: proposal}, nil
 	}
 	if in.Action == "schedule.tick" {
 		if !in.WithSync {
@@ -228,6 +229,9 @@ func coordinate(dir string, in Input) (any, error) {
 				return pending(err)
 			}
 			return pending(errors.New("领取提案仅保存在本机，需通过 PR 合入并回读后才可开工"))
+		}
+		if err := requireIsolatedPrePush(dir, git); err != nil {
+			return pending(err)
 		}
 		if err = t.send(git, sha, t.base); err != nil {
 			noteConnection(dir, git, err)

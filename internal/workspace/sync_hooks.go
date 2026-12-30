@@ -32,6 +32,7 @@ ticket=$("$bin" --dir "$root" sync ticket --commit "$sha") || exit 1
   case "$delay" in ''|*[!0-9]*) delay=60 ;; esac
   sleep "$delay" || exit 1
   [ "$(cat "$pending")" = "$sha" ] || exit 0
+  [ -x "$(git rev-parse --git-path hooks/post-commit)" ] || exit 0
   if "$bin" --dir "$root" sync send --commit "$sha" --ticket "$ticket"; then
     date +%s > "$stamp"
     if [ "$(cat "$pending")" = "$sha" ]; then rm -f "$pending"; fi
@@ -130,8 +131,41 @@ func gitSyncHooksRemove(dir string, git gitCommand) (map[string]any, error) {
 		return nil, err
 	}
 	err = os.Remove(path)
+	if err == nil {
+		// Cancel any sleeping sender without touching its local commit.
+		if pending := gitStatePath(dir, git, "workdeck-push-pending"); pending != "" {
+			_ = os.Remove(pending)
+		}
+	}
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	return map[string]any{"removed": err == nil, "hook_path": path}, nil
+}
+
+// The original template recursively takes the live store lock. Fail before
+// committing instead of disabling the user's validation or deadlocking.
+func requireIsolatedPrePush(dir string, git gitCommand) error {
+	path := gitStatePath(dir, git, "hooks/pre-push")
+	if path == "" {
+		return errors.New("无法确定生效的 pre-push 路径")
+	}
+	fi, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode().Perm()&0111 == 0 {
+		return nil
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(string(body), `workdeck --dir "$repo_root" brief`) {
+		return fmt.Errorf("旧 pre-push 会重复锁定工作区，请将 %s 改为隔离校验待推提交，或在核对后手动执行 git push", path)
+	}
+	return nil
 }

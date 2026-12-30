@@ -69,8 +69,8 @@ for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordi
 done
 
 if ! command -v workdeck >/dev/null 2>&1; then
-  echo "pre-push: workdeck CLI not found in PATH; skipping local schema check." >&2
-  exit 0
+  echo "pre-push: install WorkDeck CLI before pushing" >&2
+  exit 1
 fi
 
 tmp=$(mktemp -d)
@@ -245,6 +245,9 @@ func ensureRuntimeGitExclude(dir string) {
 // syncInit scaffolds missing workspace governance files non-destructively,
 // initializes a standalone Git repository if needed, and activates .githooks/pre-push.
 func syncInit(dir string) (any, error) {
+	if err := guardCloudCheckout(dir); err != nil {
+		return nil, err
+	}
 	if err := initDir(dir); err != nil {
 		return nil, err
 	}

@@ -394,10 +394,9 @@ func validateDataDir(dir string) error {
 	return validateLocation(dir)
 }
 
+// initDir is a low-level store primitive for a deliberately selected directory.
+// User-facing bootstrap paths check guardCloudCheckout before any writes.
 func initDir(dir string) error {
-	if err := guardCloudCheckout(dir); err != nil {
-		return err
-	}
 	if err := validateDataDir(dir); err != nil {
 		return err
 	}

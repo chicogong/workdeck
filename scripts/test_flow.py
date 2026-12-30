@@ -14,6 +14,14 @@ import zipfile
 CLI = Path(__file__).resolve().parents[1] / "build/workdeck"
 
 
+def desktop_env():
+    # Legacy migration and first-run fixtures simulate a new local desktop.
+    env = dict(os.environ)
+    for key in ("CODEX_ENVIRONMENT_ID", "CODESPACES", "GITPOD_WORKSPACE_ID", "WORKDECK_CLOUD"):
+        env.pop(key, None)
+    return env
+
+
 class Flow(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -76,6 +84,16 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.cli("sync", "info")["ahead"], 1)
         self.assertFalse((self.data / ".git/workdeck-push-pending").exists())
 
+    def test_cloud_requires_existing_checkout(self):
+        root = self.base / "empty"
+        for args in (["init"], ["sync", "init"], ["open"], ["serve"], ["setup"]):
+            result = subprocess.run([CLI, "--catalog-root", root, *args],
+                                    capture_output=True, text=True, timeout=5,
+                                    env=dict(desktop_env(), CODEX_ENVIRONMENT_ID="fixture", WORKDECK_HOME=""))
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn("workspace.paths", result.stderr)
+            self.assertFalse((root / ".workdeck").exists())
+
     def test_first_library_and_rescan(self):
         root = self.base / "library"
         for rel in ["group/tide/.git", "group/tide/docs", "private/.git", "personal/notes/.git", "ignored/.git"]:
@@ -90,7 +108,7 @@ class Flow(unittest.TestCase):
         (repo / "docs/skip.md").write_text("ignored")
         (repo / "docs/link.md").symlink_to(repo / "docs/skip.md")
         args = [str(CLI), "--catalog-root", str(root)]
-        subprocess.run([*args,"init"],check=True,capture_output=True)
+        subprocess.run([*args,"init"],check=True,capture_output=True,env=desktop_env())
         index = root / ".workdeck/catalog-index.json"
         first = index.read_bytes()
         self.assertEqual(json.loads(first)["repos"], ["group/tide"])
@@ -101,7 +119,7 @@ class Flow(unittest.TestCase):
         config.write_text(custom)
         (repo / "docs/route.md").unlink()
         (repo / "docs/second.md").write_text("Second")
-        subprocess.run([*args,"init"],check=True,capture_output=True)
+        subprocess.run([*args,"init"],check=True,capture_output=True,env=desktop_env())
         self.assertEqual(index.read_bytes(), first)
         subprocess.run([*args,"catalog.scan"],check=True,capture_output=True)
         self.assertEqual(config.read_text(), custom)
@@ -133,7 +151,7 @@ class Flow(unittest.TestCase):
     def test_shared_root_and_legacy_upgrade(self):
         home = self.base / "home"
         config = home / ("Library/Application Support" if os.uname().sysname == "Darwin" else ".config")
-        env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config))
+        env = dict(desktop_env(), HOME=str(home), XDG_CONFIG_HOME=str(config))
         for k in ["WORKDECK_CATALOG", "WORKDECK_HOME"]:
             env.pop(k, None)
         def run(*args):
@@ -524,6 +542,7 @@ class Flow(unittest.TestCase):
         def mcli(*args, ok=True):
             p = subprocess.run(
                 [CLI, "--catalog-root", str(root), "--dir", str(data), *args],
+                env=desktop_env(),
                 text=True,
                 capture_output=True,
             )

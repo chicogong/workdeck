@@ -53,20 +53,21 @@ type WorkerStatusResult struct {
 
 // WorkerRunResult records the outcome of one quota-guarded agent poll/run attempt.
 type WorkerRunResult struct {
-	Agent          string   `json:"agent"`
-	Harness        string   `json:"harness,omitempty"`
-	SessionMode    string   `json:"session_mode,omitempty"`
-	Model          string   `json:"model,omitempty"`
-	Status         string   `json:"status"` // paused | budget_reached | locked | idle | busy | dry_run | completed | failed | skipped
-	TaskID         string   `json:"task_id,omitempty"`
-	TaskTitle      string   `json:"task_title,omitempty"`
-	TaskPriority   string   `json:"task_priority,omitempty"`
-	RunsToday      int      `json:"runs_today"`
-	MaxDaily       int      `json:"max_daily"`
-	LogPath        string   `json:"log_path,omitempty"`
-	CommandPreview []string `json:"command_preview,omitempty"`
-	ExitCode       int      `json:"exit_code,omitempty"`
-	Note           string   `json:"note,omitempty"`
+	Pending        *PendingClaim `json:"pending,omitempty"`
+	Agent          string        `json:"agent"`
+	Harness        string        `json:"harness,omitempty"`
+	SessionMode    string        `json:"session_mode,omitempty"`
+	Model          string        `json:"model,omitempty"`
+	Status         string        `json:"status"` // paused | budget_reached | locked | idle | busy | dry_run | completed | failed | skipped
+	TaskID         string        `json:"task_id,omitempty"`
+	TaskTitle      string        `json:"task_title,omitempty"`
+	TaskPriority   string        `json:"task_priority,omitempty"`
+	RunsToday      int           `json:"runs_today"`
+	MaxDaily       int           `json:"max_daily"`
+	LogPath        string        `json:"log_path,omitempty"`
+	CommandPreview []string      `json:"command_preview,omitempty"`
+	ExitCode       int           `json:"exit_code,omitempty"`
+	Note           string        `json:"note,omitempty"`
 }
 
 // WorkerSweepResult summarizes one sweep across all headless roster agents.
@@ -756,6 +757,12 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 	pollAny, err := coordinate(dir, Input{Action: "poll", workerProfile: &agent, Actor: agent.Name, Idle: in.Idle, Now: in.Now, HostTag: in.HostTag})
 	if err != nil {
 		return res, err
+	}
+	if pending, ok := pollAny.(PendingClaim); ok {
+		res.Status = pending.Status
+		res.Pending = &pending
+		res.Note = pending.Message
+		return res, nil
 	}
 	b, _ := json.Marshal(pollAny)
 	var polled struct {

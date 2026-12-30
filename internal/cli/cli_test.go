@@ -505,6 +505,9 @@ func TestRunTaskAddReadyAndIDOnly(t *testing.T) {
 func TestRunDocAbsolutePathNormalization(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".workdeck")
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("WORKDECK_HOME", "")
 	t.Setenv("WORKDECK_CATALOG", "")
 	if err := Run([]string{"--catalog-root", root, "--dir", dir, "init"}); err != nil {
@@ -1294,6 +1297,9 @@ func TestRunIdeaAndSuggestionPendingFilter(t *testing.T) {
 func TestRunMemoryWorkbenchV2CLI(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".workdeck")
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("WORKDECK_HOME", "")
 	t.Setenv("WORKDECK_CATALOG", "")
 	if err := Run([]string{"--catalog-root", root, "--dir", dir, "init"}); err != nil {

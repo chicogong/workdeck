@@ -120,3 +120,50 @@ func TestPreviewAndHookSelection(t *testing.T) {
 		t.Fatal("non-protocol file sent")
 	}
 }
+
+func TestLegacyPrePushAndConcurrentRemote(t *testing.T) {
+	bare, a, b := setupGitSyncPair(t)
+	git := newGitRunner(context.Background(), a)
+	old := filepath.Join(a, ".git", "hooks", "pre-push")
+	if err := os.WriteFile(old, []byte(`#!/bin/sh
+workdeck --dir "$repo_root" brief >/dev/null
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Dispatch(a, a, Input{Action: "todo.add", Proposal: Proposal{Body: "local"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(a, "auto"); err == nil || !strings.Contains(err.Error(), "pre-push") {
+		t.Fatal("legacy push was not stopped", err)
+	}
+	if runGitTest(t, a, "diff", "--cached", "--name-only") != "" {
+		t.Fatal("changed user's index")
+	}
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(a, "commit"); err != nil {
+		t.Fatal(err)
+	}
+	head := runGitTest(t, a, "rev-parse", "HEAD")
+	target, err := upstreamTarget(git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Dispatch(b, b, Input{Action: "todo.add", Proposal: Proposal{Body: "peer"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(b, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSyncInput(a, Input{State: "send", Commit: head, Ticket: target.token(head)}); err == nil {
+		t.Fatal("remote changed during delay")
+	}
+	if runGitTest(t, bare, "rev-parse", "main") != runGitTest(t, b, "rev-parse", "HEAD") {
+		t.Fatal("peer changed")
+	}
+	st := gitSyncStatus(a)
+	if st.LastPushError == "" || !st.CheckFailed || st.Ahead != 1 {
+		t.Fatal(st)
+	}
+}

@@ -212,6 +212,14 @@ func gitSyncInput(dir string, in Input) (any, error) {
 		return nil, errors.New("数据目录必须是独立 Git 仓库的根")
 	}
 	switch mode {
+	case "auto", "send", "push":
+		if _, e := git("rev-parse", "--verify", "@{u}"); e == nil || mode == "push" {
+			if err := requireIsolatedPrePush(dir, git); err != nil {
+				return nil, err
+			}
+		}
+	}
+	switch mode {
 	case "", "status":
 		return git("status", "--short", "--branch")
 	case "pull", "push":

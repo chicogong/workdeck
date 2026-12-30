@@ -103,6 +103,9 @@ func gitStatePath(dir string, git gitCommand, name string) string {
 		return ""
 	}
 	if !filepath.IsAbs(p) {
+		if resolved, e := filepath.EvalSymlinks(dir); e == nil {
+			dir = resolved
+		}
 		p = filepath.Join(dir, p)
 	}
 	return p
