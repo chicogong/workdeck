@@ -55,6 +55,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck reclaim TASK --revision N --actor NAME --note 原因     (执行者中断后收回 doing 为 ready)
   workdeck task supersede OLD --by NEW --actor NAME [--note 原因] (由新任务替代旧任务并关闭旧卡)
   workdeck next --actor NAME [--idle]                             (只查看可领队列，不领取)
+  workdeck assigned --actor NAME [--notify] [--host-offline] [--include-unassigned] [--dry-run] (「分给我」增量到达提醒与去重)
   workdeck poll --actor NAME [--idle]                             (空闲时直接领取下一条任务)
   workdeck check TASK --index 1 --actor NAME
   workdeck report TASK --actor NAME --note 结果 --evidence 证据 --steps 体验步骤 [--issues 遗留问题] [--request-verify] [--session-ref 会话引用]
@@ -196,6 +197,15 @@ func Run(args []string) error {
 			continue
 		case "--broken":
 			in.BrokenOnly = true
+			continue
+		case "--notify":
+			in.Notify = true
+			continue
+		case "--host-offline":
+			in.HostOffline = true
+			continue
+		case "--include-unassigned":
+			in.IncludeUnassigned = true
 			continue
 		case "--ready", "--auto-ready", "--no-auto-ready":
 			in.AutoReadySet = true
