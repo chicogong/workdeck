@@ -664,7 +664,7 @@ function schedulesPage() {
         ? t("LaunchAgent 已写入但尚未加载", "LaunchAgent installed but not loaded")
         : t("尚未启用本机后台心跳（任意 AI 与手动触发仍可随时使用）", "Local LaunchAgent not enabled (AI & manual runs still work)")
     : t("本机 macOS 单心跳状态（com.aimake.workdeck.tick）", "macOS LaunchAgent status (com.aimake.workdeck.tick)");
-  const daemonCard = `<div class="daemon-bar ${daemonOk ? "is-ok" : ""}"><div class="grow"><strong>${esc(daemonText)}</strong><small>${esc(t("所有周期模板存于 .workdeck/schedules/ 随 Git 跨电脑同步；换电脑只需运行一次 ", "Templates live in .workdeck/schedules/ and sync via Git. On a new Mac run "))}<code>workdeck schedule install-daemon</code>${esc(t("。", "."))}</small></div><div class="head-buttons">${btn(t("复制启用命令", "Copy Command"), "schedule.daemon.copy", "", "secondary small")}${btn(t("刷新状态", "Refresh"), "schedule.daemon.refresh", "", "text-btn")}</div></div>`;
+  const daemonCard = `<div class="daemon-bar ${daemonOk ? "is-ok" : ""}"><div class="grow"><strong>${esc(daemonText)}</strong><small>${esc(t("所有周期模板存于 .workdeck/schedules/ 随 Git 跨电脑同步；先停用旧主机，将 HOST_TAG 替换为已绑定的唯一主机标签，再运行 ", "Templates live in .workdeck/schedules/ and sync via Git. Stop the previous scheduler and replace HOST_TAG with the designated host before running "))}<code>workdeck schedule install-daemon --host HOST_TAG --with-sync</code>${esc(t("。", "."))}</small></div><div class="head-buttons">${btn(t("复制启用命令", "Copy Command"), "schedule.daemon.copy", "", "secondary small")}${btn(t("刷新状态", "Refresh"), "schedule.daemon.refresh", "", "text-btn")}</div></div>`;
   const filterBar = `<div class="subfilter-bar">${runTabs}<span class="subfilter-sep">|</span>${stateTabs}<span class="subfilter-sep">|</span>${modeTabs}</div>`;
   const rowsHtml = list.length
     ? list.map(scheduleRow).join("")
@@ -1373,8 +1373,8 @@ async function deskAction(a, arg) {
       return true;
     case "schedule.daemon.copy":
       await copyText(
-        "workdeck schedule install-daemon",
-        "已复制启动命令：workdeck schedule install-daemon",
+        "workdeck schedule install-daemon --host HOST_TAG --with-sync",
+        "已复制启动命令：workdeck schedule install-daemon --host HOST_TAG --with-sync",
       );
       return true;
     case "product":

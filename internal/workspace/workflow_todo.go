@@ -37,7 +37,7 @@ func (s *Store) runTodoAction(in Input, r Record) (any, error) {
 			r.SessionRef = ref
 		}
 		r.Owner = in.Actor
-		r.log(in.Actor, "todo.claim", in.Note)
+		r.log(in.Actor, "todo.claim", strings.TrimSpace(in.Note+" "+in.claimReceipt))
 		return r, s.save(r)
 	}
 	if in.Action == "todo.release" {

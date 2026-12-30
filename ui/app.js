@@ -970,7 +970,16 @@ async function dispatch(a, arg, el) {
       return;
     }
     case "schedule.tick": {
-      const res = await api("schedule.tick", { actor: "human" });
+      const info = await api("sync", { state: "info" });
+      const host = info.git ? window.prompt(t("输入本机调度标签，将联网确认本次派发", "Enter the local scheduler tag to confirm the batch online")) : "";
+      if (host === null) return;
+      const res = await api("schedule.tick", { actor: "human", host_tag: host.trim(), with_sync: !!info.git });
+      if (res.sync_error) throw Error(res.sync_error);
+      if (res.host_skipped?.length) {
+        await refresh(true);
+        toast("本次生成 " + res.triggered + " 项，主机不匹配或待绑定 " + res.host_skipped.length + " 项");
+        return;
+      }
       await refresh(true);
       const count = res?.created?.length || 0;
       toast(
@@ -986,7 +995,11 @@ async function dispatch(a, arg, el) {
     case "schedule.run": {
       const target = records.find((x) => x.id === arg);
       if (!target) throw Error(t("周期任务不存在，请刷新", "Schedule not found; please refresh"));
+      const info = await api("sync", { state: "info" });
+      const host = info.git ? window.prompt(t("输入本机调度标签并联网确认", "Enter your scheduler tag to confirm online")) : "";
+      if (host === null) return;
       const inst = await api("schedule.run", {
+        host_tag: host.trim(),
         id: arg,
         revision: target.revision,
         actor: "human",

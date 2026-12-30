@@ -481,7 +481,7 @@ func collectSyncableAttachments(dir string, git func(args ...string) (string, er
 		if ierr != nil || !info.Mode().IsRegular() {
 			return nil
 		}
-		if syncSkipVideoExts[ext] || info.Size() > maxSyncAttachmentBytes {
+		if syncSkipVideoExts[ext] || info.Size() >= maxSyncAttachmentBytes {
 			skipped = append(skipped, rel)
 			return nil
 		}
@@ -595,10 +595,14 @@ func summarizeStagedChanges(nameStatus string) string {
 }
 
 func commitStagedWorkspaceChanges(dir string, git func(args ...string) (string, error)) (committed bool, summary string, commitSubject string, skippedAtt []string, err error) {
+	policy, e := readPolicy(dir)
+	if e != nil {
+		return false, "", "", nil, e
+	}
 	protocolPaths := syncDataPaths
 	var existing []string
 	for _, p := range protocolPaths {
-		if p == "attachments" {
+		if p == "attachments" || !(policy.allows(p) || policy.allows(p+"/record")) {
 			continue
 		}
 		if _, statErr := os.Stat(filepath.Join(dir, p)); statErr == nil {
@@ -606,7 +610,12 @@ func commitStagedWorkspaceChanges(dir string, git func(args ...string) (string, 
 		}
 	}
 	attPaths, skippedAtt := collectSyncableAttachments(dir, git)
-	existing = append(existing, attPaths...)
+	if policy.allows("attachments/record") {
+		existing = append(existing, attPaths...)
+	}
+	if len(skippedAtt) > 0 {
+		return false, "", "", skippedAtt, fmt.Errorf("未创建提交，请压缩至小于 1 MiB 或移出视频及超限附件。原件已保留，可能阻止自动拉取: %s", strings.Join(skippedAtt, ", "))
+	}
 	if len(existing) == 0 {
 		return false, "", "", skippedAtt, nil
 	}

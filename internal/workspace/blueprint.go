@@ -48,7 +48,7 @@ Keep private workspaces Private. Never commit secrets, API keys, credentials, or
 1. **CLI-only writes**: Always create or update records in inbox/, todos/, tasks/, and catalog/ via the workdeck CLI or workdeck mcp. Never hand-create or rename Markdown files in those directories.
 2. **Tag the source (--actor)**: Always pass --actor <source> (cursor, claude, codex, gemini, chatgpt, github-issue, human, or teammate handle).
 3. **Priority & suggestions**: Use P0-P4 (default P2). External or cloud-agent proposals should enter as workdeck suggestion add.
-4. **Attachment guardrail (attachments/)**: Keep review screenshots under 1 MiB (hard auto-sync cap 5 MiB). Never commit videos (.mp4, .mov, .mkv, .webm, .avi, .m4v).
+4. **Attachment guardrail (attachments/)**: Keep review screenshots strictly under 1 MiB (1,048,576 bytes). Never commit videos (.mp4, .mov, .mkv, .webm, .avi, .m4v).
 5. **PR boundary**: Cloud agents or collaborators modifying existing TASK-* records should work on a branch and open a PR so validate.yml verifies schema integrity.
 `,
 	},

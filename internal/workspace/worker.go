@@ -753,9 +753,7 @@ func workerRun(dir, root string, in Input, sweepMode bool) (WorkerRunResult, err
 	}()
 
 	// Gate 4: Atomic pure-Go `workdeck poll` (~15ms, 0 tokens when idle/busy).
-	pollAny, err := withStore(dir, func(s *Store) (any, error) {
-		return s.run(Input{Action: "poll", workerProfile: &agent, Actor: agent.Name, Idle: in.Idle, Now: in.Now})
-	})
+	pollAny, err := coordinate(dir, Input{Action: "poll", workerProfile: &agent, Actor: agent.Name, Idle: in.Idle, Now: in.Now, HostTag: in.HostTag})
 	if err != nil {
 		return res, err
 	}

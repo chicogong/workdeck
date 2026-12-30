@@ -435,6 +435,9 @@ func (s *Store) runTaskAction(in Input, r Record) (any, error) {
 		return nil, fmt.Errorf("未知操作 %q", in.Action)
 	}
 	detail := in.Note
+	if in.Action == "claim" && in.claimReceipt != "" {
+		detail = strings.TrimSpace(detail + " " + in.claimReceipt)
+	}
 	if in.Action == "report" {
 		detail = strings.Join([]string{in.Note, in.Evidence, in.Steps, in.Issues}, "\n")
 	}

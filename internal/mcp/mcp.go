@@ -438,10 +438,12 @@ func mcpTools() []mcpTool {
 				"type":     "object",
 				"required": []string{"id", "actor"},
 				"properties": map[string]any{
-					"id":       map[string]any{"type": "string", "description": "TODO ID (TODO-*)."},
-					"actor":    map[string]any{"type": "string", "description": "Agent or human identifier."},
-					"note":     map[string]any{"type": "string", "description": "Optional scope note."},
-					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+					"host_tag":   map[string]any{"type": "string", "description": "Executing host tag."},
+					"request_id": map[string]any{"type": "string", "description": "Recheck a pending claim after merge."},
+					"id":         map[string]any{"type": "string", "description": "TODO ID (TODO-*)."},
+					"actor":      map[string]any{"type": "string", "description": "Agent or human identifier."},
+					"note":       map[string]any{"type": "string", "description": "Optional scope note."},
+					"revision":   map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -526,11 +528,13 @@ func mcpTools() []mcpTool {
 		},
 		{
 			Name:        "workdeck_claim",
-			Description: "Atomically claim a ready task for execution (enforcing depends_on completion and assignee/exclude rules, returning upstream delivery summaries for depends_on prerequisites).",
+			Description: "Claim a ready task. Never execute pending_claim or confirmed=false. In Git workspaces wait for confirmed=true before execution (enforcing depends_on completion and assignee/exclude rules, returning upstream delivery summaries for depends_on prerequisites).",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"id", "actor"},
 				"properties": map[string]any{
+					"host_tag":    map[string]any{"type": "string", "description": "Executing host tag."},
+					"request_id":  map[string]any{"type": "string", "description": "Recheck a pending claim after merge."},
 					"id":          map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
 					"actor":       map[string]any{"type": "string", "description": "Worker agent identifier."},
 					"session_ref": map[string]any{"type": "string", "description": "Optional session reference (conversation URL or host:session_id) for one-click resume."},
@@ -687,10 +691,11 @@ func mcpTools() []mcpTool {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"host_tag": map[string]any{"type": "string", "description": "Optional host tag filter for this machine."},
-					"dry_run":  map[string]any{"type": "boolean", "description": "Preview due schedules without writing records."},
-					"now":      map[string]any{"type": "string", "description": "Optional RFC3339 reference timestamp."},
-					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
+					"host_tag":  map[string]any{"type": "string", "description": "Required explicit host for shared schedules."},
+					"with_sync": map[string]any{"type": "boolean", "description": "Confirm generated records on the shared branch."},
+					"dry_run":   map[string]any{"type": "boolean", "description": "Preview due schedules without writing records."},
+					"now":       map[string]any{"type": "string", "description": "Optional RFC3339 reference timestamp."},
+					"actor":     map[string]any{"type": "string", "description": "Actor identifier."},
 				},
 			},
 		},
@@ -701,6 +706,7 @@ func mcpTools() []mcpTool {
 				"type":     "object",
 				"required": []string{"id"},
 				"properties": map[string]any{
+					"host_tag": map[string]any{"type": "string", "description": "Executing host tag."},
 					"id":       map[string]any{"type": "string", "description": "Schedule ID (SCHED-*)."},
 					"actor":    map[string]any{"type": "string", "description": "Actor identifier."},
 					"revision": map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
@@ -1224,6 +1230,8 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		MissPolicy       string   `json:"miss_policy"`
 		DispatchMode     string   `json:"dispatch_mode"`
 		HostTag          string   `json:"host_tag"`
+		WithSync         bool     `json:"with_sync"`
+		RequestID        string   `json:"request_id"`
 		AutoReady        bool     `json:"auto_ready"`
 		Due              bool     `json:"due"`
 		DryRun           bool     `json:"dry_run"`
@@ -1280,27 +1288,27 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		}
 	}
 	in := workspace.Input{
-		ID:               args.ID,
-		Actor:            args.Actor,
-		State:            args.State,
-		Query:            args.Query,
-		Note:             args.Note,
-		Evidence:         args.Evidence,
-		Steps:            args.Steps,
-		Issues:           args.Issues,
-		Idle:             args.Idle,
-		Index:            args.Index,
-		Revision:         args.Revision,
-		SessionRef:       args.SessionRef,
-		SourceURL:        args.SourceURL,
-		SuggestionState:  args.SuggestionState,
-		Target:           args.Target,
-		ScheduleMode:     args.ScheduleMode,
-		ScheduleSpec:     args.ScheduleSpec,
-		Timezone:         args.Timezone,
-		MissPolicy:       args.MissPolicy,
-		DispatchMode:     args.DispatchMode,
-		HostTag:          args.HostTag,
+		ID:              args.ID,
+		Actor:           args.Actor,
+		State:           args.State,
+		Query:           args.Query,
+		Note:            args.Note,
+		Evidence:        args.Evidence,
+		Steps:           args.Steps,
+		Issues:          args.Issues,
+		Idle:            args.Idle,
+		Index:           args.Index,
+		Revision:        args.Revision,
+		SessionRef:      args.SessionRef,
+		SourceURL:       args.SourceURL,
+		SuggestionState: args.SuggestionState,
+		Target:          args.Target,
+		ScheduleMode:    args.ScheduleMode,
+		ScheduleSpec:    args.ScheduleSpec,
+		Timezone:        args.Timezone,
+		MissPolicy:      args.MissPolicy,
+		DispatchMode:    args.DispatchMode,
+		HostTag:         args.HostTag, WithSync: args.WithSync, RequestID: args.RequestID,
 		AutoReady:        args.AutoReady,
 		DueOnly:          args.Due,
 		DryRun:           args.DryRun,

@@ -207,8 +207,12 @@ func sendAuthorized(dir string, git gitCommand, sha, ticket string) (any, error)
 	if err != nil || paths == "" {
 		return nil, errors.New("无法核对授权文件")
 	}
+	policy, err := readPolicy(dir)
+	if err != nil {
+		return nil, err
+	}
 	for _, path := range strings.Split(strings.TrimSuffix(paths, "\x00"), "\x00") {
-		if !syncDataPath(path) {
+		if !policy.allows(path) {
 			return nil, fmt.Errorf("拒绝自动推送非协议文件 %q", path)
 		}
 	}

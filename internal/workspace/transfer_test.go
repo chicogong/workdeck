@@ -254,7 +254,7 @@ func TestGitSyncAutoAttachmentsGuardrailAndCatalogJSON(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localA, "catalog.json"), []byte(`{"selfRepo":"products/open-source/workdeck"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// Video file and >1 MiB file should be skipped by guardrail (matching pre-push 1 MiB cap).
+	// A mixed batch is blocked before staging. Keep the local originals.
 	if err := os.WriteFile(filepath.Join(attDir, "demo.mp4"), []byte("fake-mp4"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -266,6 +266,18 @@ func TestGitSyncAutoAttachmentsGuardrailAndCatalogJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	before := runGitTest(t, localA, "rev-parse", "HEAD")
+	if _, err := gitSync(localA, "auto"); err == nil || !strings.Contains(err.Error(), "borderline.png") {
+		t.Fatal("expected attachment list", err)
+	}
+	if before != runGitTest(t, localA, "rev-parse", "HEAD") || runGitTest(t, localA, "diff", "--cached", "--name-only") != "" {
+		t.Fatal("mixed batch reached index")
+	}
+	for _, name := range []string{"demo.mp4", "huge.png", "borderline.png"} {
+		if err := os.Rename(filepath.Join(attDir, name), filepath.Join(localA, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	resAny, err := gitSync(localA, "auto")
 	if err != nil {
 		t.Fatalf("sync auto failed: %v", err)

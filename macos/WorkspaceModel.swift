@@ -192,19 +192,35 @@ import UserNotifications
     shipLogActorsCache[window] = (recordsVersion, built)
     return built
   }
+  private func schedulerHost() -> String? {
+    guard syncAvailable else { return "" }
+    let alert = NSAlert()
+    alert.messageText = L("输入本机调度标签并联网确认", "Enter the scheduler host to confirm online")
+    alert.informativeText = L("只允许已绑定的主机派发。", "Only the designated host may dispatch.")
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+    alert.accessoryView = field
+    alert.addButton(withTitle: L("确认", "Confirm"))
+    alert.addButton(withTitle: L("取消", "Cancel"))
+    guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+    return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
   func runSchedule(_ r: WorkRecord) {
-    act("schedule.run", r)
-    notify(L("已触发立即运行：\(r.title)", "Started run: \(r.title)"))
+    guard let host = schedulerHost() else { return }
+    act("schedule.run", r, ["host_tag": host])
   }
   func tickSchedules() {
-    guard !busy else { return }
+    guard !busy, let host = schedulerHost() else { return }
     busy = true
     Task {
       defer { busy = false }
       do {
-        _ = try await api.request("schedule.tick", ["actor": "human"])
+        let result = try await api.get(ScheduleTickResult.self, "schedule.tick",
+          ["actor": "human", "host_tag": host, "with_sync": syncAvailable])
         await refresh()
-        notify(L("已检查并触发到期周期任务", "Checked and triggered due schedules"))
+        if let error = result.syncError, !error.isEmpty { notify(error); return }
+        let skipped = result.hostSkipped?.count ?? 0
+        notify(L("生成 \(result.triggered) 项，主机未匹配 \(skipped) 项",
+                 "Created \(result.triggered), skipped \(skipped) due to host binding"))
       } catch { notify(error.localizedDescription) }
     }
   }

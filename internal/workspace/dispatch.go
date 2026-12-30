@@ -193,22 +193,9 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		if !in.DryRun {
 			maintainDaemonLog("tick")
 		}
-		res, err := withStore(dir, func(s *Store) (any, error) { return s.run(in) })
-		if err != nil {
-			return nil, err
-		}
-		if in.WithSync && !in.DryRun {
-			if report, ok := res.(TickReport); ok {
-				syncRes, syncErr := withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, "auto") })
-				if syncErr != nil {
-					report.SyncError = syncErr.Error()
-				} else {
-					report.Sync = syncRes
-				}
-				return report, nil
-			}
-		}
-		return res, nil
+		return coordinate(dir, in)
+	case "schedule.run", "claim", "todo.claim", "poll":
+		return coordinate(dir, in)
 	case "schedule.install-daemon":
 		return scheduleInstallDaemon(dir, in)
 	case "schedule.uninstall-daemon":

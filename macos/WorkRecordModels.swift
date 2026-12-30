@@ -465,6 +465,17 @@ struct SyncHistoryActorStat: Decodable, Identifiable, Equatable {
   }
 }
 
+struct ScheduleTickResult: Decodable {
+  let triggered: Int
+  let syncError: String?
+  let hostSkipped: [String]?
+  enum CodingKeys: String, CodingKey {
+    case triggered
+    case syncError = "sync_error"
+    case hostSkipped = "host_skipped"
+  }
+}
+
 struct SyncPreview: Decodable {
   let token: String
   let preview: String

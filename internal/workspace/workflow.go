@@ -65,6 +65,10 @@ func (pk *Pack) UnmarshalJSON(data []byte) error {
 }
 
 type Input struct {
+	shared        bool
+	schedulerHost string
+	claimReceipt  string
+	RequestID     string           `json:"request_id,omitempty"`
 	Commit        string           `json:"commit,omitempty"`
 	Ticket        string           `json:"ticket,omitempty"`
 	workerProfile *RosterAgentView // Only set by the local worker, never by wire input.
