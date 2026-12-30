@@ -967,79 +967,15 @@ struct TrayColumn: View {
           Image(systemName: "tray").font(.title2)
           Text(model.search.isEmpty ? "暂无相关事项" : "没有匹配的事项")
         }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if model.area == .tray && !model.rows().contains(where: { !$0.section }) {
-        VStack(spacing: 10) {
-          if !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Image(systemName: "magnifyingglass")
-              .font(.title2)
-              .foregroundStyle(.secondary)
-            Text(model.L("没有匹配的事项", "No matching items"))
-              .font(.subheadline.weight(.medium))
-              .foregroundStyle(.secondary)
-            Button(model.L("清空搜索", "Clear Search")) {
-              model.search = ""
-              model.chooseFirst()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-          } else if let prod = model.productFilterDisplayName {
-            Image(systemName: "line.3.horizontal.decrease.circle")
-              .font(.title2)
-              .foregroundStyle(adaptivePine)
-            Text(
-              model.L(
-                "当前筛选（\(prod)）下没有「\(model.stageTitle(model.workflowStage))」事项",
-                "No \(model.stageTitle(model.workflowStage)) items for \(prod)"
-              )
-            )
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            HStack(spacing: 8) {
-              Button(model.L("清除产品筛选", "Clear Product Filter")) {
-                model.productFilter = nil
-                model.chooseFirst()
-              }
-              .buttonStyle(.borderedProminent)
-              .controlSize(.small)
-              if model.hasActiveStageSubfilter {
-                Button(model.L("重置全部筛选", "Reset All Filters")) {
-                  model.resetAllTrayFilters()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-              }
-            }
-          } else if model.hasActiveStageSubfilter {
-            Image(systemName: "line.3.horizontal.decrease.circle")
-              .font(.title2)
-              .foregroundStyle(.secondary)
-            Text(model.L("当前筛选条件下没有匹配事项", "No items match current filters"))
-              .font(.subheadline.weight(.medium))
-              .foregroundStyle(.secondary)
-            Button(model.L("重置筛选", "Reset Filters")) {
-              model.resetAllTrayFilters()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-          } else {
-            Image(systemName: "tray")
-              .font(.title2)
-              .foregroundStyle(.secondary)
-            Text(
-              model.L(
-                "暂无\(model.stageTitle(model.workflowStage))事项",
-                "No \(model.stageTitle(model.workflowStage)) items"
-              )
-            )
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+      } else {
+        ZStack {
+          // Keep TrayTable mounted even when empty so AppKit drag-and-drop capture stays active.
+          TrayTable(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
+          if model.area == .tray && !model.rows().contains(where: { !$0.section }) {
+            trayEmptyOverlay
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else {
-        TrayTable(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       if model.area == .tray {
         let todoCount = model.filteredOpenTodoCount
@@ -1060,6 +996,80 @@ struct TrayColumn: View {
     }.background(Color(nsColor: .controlBackgroundColor)).tint(adaptivePine)
       .onChange(of: model.captureFocus) { _ in capturing = true }
       .onChange(of: model.includeRepos) { _ in model.chooseFirst() }
+  }
+
+  private var trayEmptyOverlay: some View {
+    VStack(spacing: 10) {
+      if !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        Image(systemName: "magnifyingglass")
+          .font(.title2)
+          .foregroundStyle(.secondary)
+        Text(model.L("没有匹配的事项", "No matching items"))
+          .font(.subheadline.weight(.medium))
+          .foregroundStyle(.secondary)
+        Button(model.L("清空搜索", "Clear Search")) {
+          model.search = ""
+          model.chooseFirst()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+      } else if let prod = model.productFilterDisplayName {
+        Image(systemName: "line.3.horizontal.decrease.circle")
+          .font(.title2)
+          .foregroundStyle(adaptivePine)
+        Text(
+          model.L(
+            "当前筛选（\(prod)）下没有「\(model.stageTitle(model.workflowStage))」事项",
+            "No \(model.stageTitle(model.workflowStage)) items for \(prod)"
+          )
+        )
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
+        HStack(spacing: 8) {
+          Button(model.L("清除产品筛选", "Clear Product Filter")) {
+            model.productFilter = nil
+            model.chooseFirst()
+          }
+          .buttonStyle(.borderedProminent)
+          .controlSize(.small)
+          if model.hasActiveStageSubfilter {
+            Button(model.L("重置全部筛选", "Reset All Filters")) {
+              model.resetAllTrayFilters()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+          }
+        }
+      } else if model.hasActiveStageSubfilter {
+        Image(systemName: "line.3.horizontal.decrease.circle")
+          .font(.title2)
+          .foregroundStyle(.secondary)
+        Text(model.L("当前筛选条件下没有匹配事项", "No items match current filters"))
+          .font(.subheadline.weight(.medium))
+          .foregroundStyle(.secondary)
+        Button(model.L("重置筛选", "Reset Filters")) {
+          model.resetAllTrayFilters()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+      } else {
+        Image(systemName: "tray")
+          .font(.title2)
+          .foregroundStyle(.secondary)
+        Text(
+          model.L(
+            "暂无\(model.stageTitle(model.workflowStage))事项",
+            "No \(model.stageTitle(model.workflowStage)) items"
+          )
+        )
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
   }
 }
 
