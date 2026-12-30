@@ -37,6 +37,7 @@ import UserNotifications
   @Published private(set) var agentName = "coordinator"
   private var recordsByID: [String: WorkRecord] = [:]
   private var cachedStageCounts: [WorkflowStage: Int] = [:]
+  private var filteredStageCountsCache: (Int, String, [WorkflowStage: Int])?
   private var shipLogEntriesCache: [ShipLogWindow: (Int, [ShipLogEntry])] = [:]
   private var shipLogActorsCache: [ShipLogWindow: (Int, [ActorCommonalityStat])] = [:]
   @Published private(set) var records: [WorkRecord] = [] {
@@ -270,7 +271,31 @@ import UserNotifications
     }.count
   }
   func stageCount(_ stage: WorkflowStage) -> Int {
-    cachedStageCounts[stage] ?? 0
+    guard let pf = productFilter?.trimmingCharacters(in: .whitespacesAndNewlines), !pf.isEmpty else {
+      return cachedStageCounts[stage] ?? 0
+    }
+    if let hit = filteredStageCountsCache, hit.0 == recordsVersion, hit.1 == pf {
+      return hit.2[stage] ?? 0
+    }
+    var counts: [WorkflowStage: Int] = [:]
+    for r in records where Self.matchesProduct(r, filter: pf) {
+      for s in WorkflowStage.allCases where s.matches(r) {
+        counts[s, default: 0] += 1
+      }
+    }
+    filteredStageCountsCache = (recordsVersion, pf, counts)
+    return counts[stage] ?? 0
+  }
+  var filteredOpenTodoCount: Int {
+    guard hasProductFilter else { return openTodos.count }
+    return openTodos.filter { matchesProductFilter($0) }.count
+  }
+  var filteredActiveRunningCount: Int {
+    guard hasProductFilter else { return activeRunningCount }
+    return records.filter { r in
+      guard matchesProductFilter(r) else { return false }
+      return (r.isTask && r.state == "doing") || (r.isTodo && r.state == "todo" && !(r.owner ?? "").isEmpty)
+    }.count
   }
   func record(for id: String) -> WorkRecord? {
     recordsByID[id]
@@ -550,16 +575,22 @@ import UserNotifications
     }
   }
 
+  var productScopedInboxRecords: [WorkRecord] {
+    hasProductFilter ? inboxRecords.filter { matchesProductFilter($0) } : inboxRecords
+  }
+  var filteredInboxProactiveCount: Int {
+    hasProductFilter ? productScopedInboxRecords.filter { $0.isProactive }.count : inboxProactiveCount
+  }
   var inboxSuggestedAgents: [String] {
-    Array(Set(inboxRecords.compactMap { $0.suggestedBot?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+    Array(Set(productScopedInboxRecords.compactMap { $0.suggestedBot?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
       .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
   }
   var inboxProducts: [String] {
-    Array(Set(inboxRecords.compactMap { $0.parsedMeta.product?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+    Array(Set(productScopedInboxRecords.compactMap { $0.parsedMeta.product?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
       .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
   }
   var inboxPriorities: [String] {
-    Array(Set(inboxRecords.compactMap { $0.parsedMeta.priority?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
+    Array(Set(productScopedInboxRecords.compactMap { $0.parsedMeta.priority?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }))
       .sorted { priorityRank($0) < priorityRank($1) }
   }
   var knownSuggestedAgents: [String] {
@@ -623,6 +654,29 @@ import UserNotifications
   }
   func matchesProductFilter(_ r: WorkRecord) -> Bool {
     Self.matchesProduct(r, filter: productFilter)
+  }
+  var hasProductFilter: Bool {
+    guard let pf = productFilter else { return false }
+    return !pf.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+  var hasActiveStageSubfilter: Bool {
+    switch workflowStage {
+    case .inbox: return hasActiveInboxFilters
+    case .done: return hasActiveDoneFilters
+    default: return false
+    }
+  }
+  var hasActiveTrayFilter: Bool {
+    hasProductFilter || hasActiveStageSubfilter
+  }
+  var hasAnyWorkspaceWork: Bool {
+    records.contains { $0.isTodo || $0.isTask || $0.isIdea }
+  }
+  func resetAllTrayFilters() {
+    productFilter = nil
+    resetInboxFilters()
+    resetDoneFilters()
+    chooseFirst()
   }
   var productFilterDisplayName: String? {
     guard let pf = productFilter, !pf.isEmpty else { return nil }
@@ -1013,6 +1067,7 @@ import UserNotifications
     if !search.isEmpty { search = "" }
     let nextFilter = name == "未归类" ? "__unassigned__" : name
     if productFilter != nextFilter { productFilter = nextFilter }
+    if inboxProductFilter != nil { inboxProductFilter = nil }
     let nextSelected = rows().first(where: { !$0.section })?.id
     if selected != nextSelected { selected = nextSelected }
   }

@@ -356,11 +356,16 @@ struct LiveTimelineSectionView: View {
       }
 
       if items.isEmpty {
+        let hasFilter = filter != .all || selectedActor != nil
         VStack(spacing: 6) {
-          Text(model.L("当前筛选下暂无时间线事件", "No timeline events match this filter"))
+          Text(
+            hasFilter
+              ? model.L("当前筛选下暂无时间线事件", "No timeline events match this filter")
+              : model.L("暂无时间线事件", "No timeline events yet")
+          )
             .font(.subheadline)
             .foregroundStyle(Color.secondary)
-          if filter != .all || selectedActor != nil {
+          if hasFilter {
             Button(model.L("重置筛选", "Reset Filters")) {
               filter = .all
               selectedActor = nil

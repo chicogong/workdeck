@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The native table owns selection, keyboard navigation, type selection and drag feedback.
 struct TrayTable: NSViewRepresentable {
+  static let draggedTypes: [NSPasteboard.PasteboardType] = [Coordinator.localType, .fileURL, .URL, .string]
   @ObservedObject var model: WorkspaceModel
   func makeCoordinator() -> Coordinator { Coordinator(model) }
   func makeNSView(context: Context) -> NSScrollView {
@@ -28,7 +29,7 @@ struct TrayTable: NSViewRepresentable {
     table.delegate = context.coordinator
     table.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
     table.setDraggingSourceOperationMask([], forLocal: false)
-    table.registerForDraggedTypes([Coordinator.localType, .fileURL, .URL, .string])
+    table.registerForDraggedTypes(Self.draggedTypes)
     table.setAccessibilityLabel("工作清单")
     let scroll = NSScrollView()
     scroll.hasVerticalScroller = true
@@ -193,21 +194,26 @@ struct TrayTable: NSViewRepresentable {
         model.act("todo.move", record, ["before": before], selectResult: true)
       case .convert(let record): model.act("inbox.todo", record, selectResult: true)
       case .capture:
-        let pb = info.draggingPasteboard
-        let urls = (pb.readObjects(forClasses: [NSURL.self]) as? [URL]) ?? []
-        if !urls.isEmpty {
-          model.capture(
-            urls.map(\.absoluteString).joined(separator: "\n"),
-            title: urls.count == 1 && urls[0].isFileURL ? urls[0].lastPathComponent : nil)
-        } else if let text = pb.string(forType: .string),
-          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        {
-          model.capture(text)
-        } else {
-          return false
-        }
+        guard let payload = Self.capturePayload(from: info.draggingPasteboard) else { return false }
+        model.capture(payload.body, title: payload.title)
       }
       return true
+    }
+
+    static func capturePayload(from pb: NSPasteboard) -> (body: String, title: String?)? {
+      let urls = (pb.readObjects(forClasses: [NSURL.self]) as? [URL]) ?? []
+      if !urls.isEmpty {
+        return (
+          urls.map(\.absoluteString).joined(separator: "\n"),
+          urls.count == 1 && urls[0].isFileURL ? urls[0].lastPathComponent : nil
+        )
+      }
+      if let text = pb.string(forType: .string),
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      {
+        return (text, nil)
+      }
+      return nil
     }
   }
 }
@@ -244,6 +250,10 @@ final class TrayCell: NSTableCellView {
     super.init(frame: .zero)
     title.lineBreakMode = .byTruncatingTail
     subtitle.lineBreakMode = .byTruncatingTail
+    title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    subtitle.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     title.font = .systemFont(ofSize: group ? 11 : 13, weight: group ? .semibold : .medium)
     title.textColor = group ? .secondaryLabelColor : .labelColor
     subtitle.font = .systemFont(ofSize: 11)
@@ -251,6 +261,8 @@ final class TrayCell: NSTableCellView {
     freshDot.wantsLayer = true
     freshDot.layer?.cornerRadius = 3
     freshDot.layer?.masksToBounds = true
+    freshDot.setContentHuggingPriority(.required, for: .horizontal)
+    freshDot.setContentCompressionResistancePriority(.required, for: .horizontal)
     freshDot.isHidden = true
     for badge in [priorityBadge] {
       badge.font = .systemFont(ofSize: 10, weight: .semibold)
@@ -266,14 +278,20 @@ final class TrayCell: NSTableCellView {
     labels.orientation = .vertical
     labels.alignment = .leading
     labels.spacing = 2
+    labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
     labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    mark.setContentHuggingPriority(.required, for: .horizontal)
+    mark.setContentCompressionResistancePriority(.required, for: .horizontal)
     check.isBordered = false
     check.title = ""
     check.imagePosition = .imageOnly
+    check.setContentHuggingPriority(.required, for: .horizontal)
+    check.setContentCompressionResistancePriority(.required, for: .horizontal)
     check.target = self
     check.action = #selector(didToggle)
     let line = NSStackView(views: group ? [labels] : [mark, check, labels, freshDot, priorityBadge])
     line.orientation = .horizontal
+    line.distribution = .fill
     line.spacing = 8
     line.alignment = .centerY
     line.translatesAutoresizingMaskIntoConstraints = false
