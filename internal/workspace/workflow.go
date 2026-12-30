@@ -115,6 +115,9 @@ type Input struct {
 	AutoReadySet       bool     `json:"-"`
 	DueOnly            bool     `json:"due,omitempty"`
 	DryRun             bool     `json:"dry_run,omitempty"`
+	Notify             bool     `json:"notify,omitempty"`
+	HostOffline        bool     `json:"host_offline,omitempty"`
+	IncludeUnassigned  bool     `json:"include_unassigned,omitempty"`
 	Now                string   `json:"now,omitempty"`
 	Interval           int      `json:"interval,omitempty"`
 	OlderThan          string   `json:"older_than,omitempty"`
@@ -271,6 +274,8 @@ func (s *Store) run(in Input) (any, error) {
 	switch in.Action {
 	case "poll":
 		return s.poll(in)
+	case "assigned":
+		return s.assignedInbox(in)
 	case "next":
 		if in.Actor == "" {
 			return nil, errors.New("查询领取队列需要 --actor")
