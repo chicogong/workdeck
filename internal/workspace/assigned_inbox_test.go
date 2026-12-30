@@ -385,3 +385,174 @@ func TestAssignedInboxDryRunDoesNotMutateOrSend(t *testing.T) {
 		t.Fatalf("expected no runtime state file written in dry-run mode, got err=%v", err)
 	}
 }
+
+func TestAssignedInboxCrossProductFilterPreservesDedup(t *testing.T) {
+	dir, events, cleanup := setupIsolatedAssignedWorkspace(t)
+	defer cleanup()
+
+	for _, item := range []struct{ title, product string }{
+		{"产品 A 任务", "alpha"},
+		{"产品 B 任务", "beta"},
+	} {
+		if _, err := Dispatch(dir, "", Input{
+			Action: "add",
+			Actor:  "human",
+			Proposal: Proposal{
+				Title:    item.title,
+				Body:     "跨产品切换筛选不得清空去重记录",
+				Product:  item.product,
+				Priority: "P2",
+				Assignee: "dot",
+				Criteria: []string{"核查去重"},
+			},
+			AutoReady: true,
+		}); err != nil {
+			t.Fatalf("add %s: %v", item.product, err)
+		}
+	}
+
+	// First full poll notifies both alpha and beta once (2 total).
+	r1Out, err := Dispatch(dir, "", Input{Action: "assigned", Actor: "dot", Notify: true, Now: "2026-12-30T05:00:00Z"})
+	if err != nil {
+		t.Fatalf("assigned full #1: %v", err)
+	}
+	if r1Out.(AssignedArrivalResult).NewCount != 2 || len(*events) != 2 {
+		t.Fatalf("expected 2 arrivals on full #1, got events=%d", len(*events))
+	}
+
+	// Narrow query filtered to alpha must NOT prune beta's dedup record.
+	if _, err := Dispatch(dir, "", Input{Action: "assigned", Actor: "dot", Proposal: Proposal{Product: "alpha"}, Notify: true, Now: "2026-12-30T05:05:00Z"}); err != nil {
+		t.Fatalf("assigned alpha only: %v", err)
+	}
+	if len(*events) != 2 {
+		t.Fatalf("expected 0 new notifications on alpha query, got events=%d", len(*events))
+	}
+
+	// Subsequent query for beta (and full query) must stay deduplicated.
+	r3Out, err := Dispatch(dir, "", Input{Action: "assigned", Actor: "dot", Proposal: Proposal{Product: "beta"}, Notify: true, Now: "2026-12-30T05:10:00Z"})
+	if err != nil {
+		t.Fatalf("assigned beta only: %v", err)
+	}
+	r3 := r3Out.(AssignedArrivalResult)
+	if r3.Status != "idle" || len(r3.Arrivals) != 0 || len(*events) != 2 {
+		t.Fatalf("expected beta to stay deduplicated after alpha query, got %+v (events=%d)", r3, len(*events))
+	}
+}
+
+func TestAssignedInboxAllChannelsFailedRetries(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".workdeck")
+	if err := InitDir(dir); err != nil {
+		t.Fatalf("InitDir: %v", err)
+	}
+
+	if _, err := Dispatch(dir, "", Input{
+		Action: "add",
+		Actor:  "human",
+		Proposal: Proposal{
+			Title:    "失败重试任务",
+			Body:     "所有渠道失败时不能记为已通知",
+			Product:  "workdeck",
+			Priority: "P2",
+			Assignee: "dot",
+			Criteria: []string{"验证失败重试"},
+		},
+		AutoReady: true,
+	}); err != nil {
+		t.Fatalf("add task: %v", err)
+	}
+
+	orig := assignedDispatchNotifier
+	defer func() { assignedDispatchNotifier = orig }()
+
+	// Attempt 1: all channels fail -> must NOT record notified.
+	attempts := 0
+	assignedDispatchNotifier = func(ev NotifyEvent, _ time.Time, _ string) []NotifyDelivery {
+		attempts++
+		return []NotifyDelivery{
+			{Channel: "bark", Type: "bark", Status: "failed", Reason: "timeout"},
+			{Channel: "webhook", Type: "webhook", Status: "failed", Reason: "502"},
+		}
+	}
+	r1Out, err := Dispatch(dir, "", Input{Action: "assigned", Actor: "dot", Notify: true, Now: "2026-12-30T06:00:00Z"})
+	if err != nil {
+		t.Fatalf("assigned attempt #1: %v", err)
+	}
+	if r1Out.(AssignedArrivalResult).NewCount != 1 || attempts != 1 {
+		t.Fatalf("expected 1 failed attempt, got attempts=%d", attempts)
+	}
+
+	// Attempt 2: at least one channel succeeds -> retries and records notified.
+	assignedDispatchNotifier = func(ev NotifyEvent, _ time.Time, _ string) []NotifyDelivery {
+		attempts++
+		return []NotifyDelivery{
+			{Channel: "bark", Type: "bark", Status: "failed", Reason: "timeout"},
+			{Channel: "webhook", Type: "webhook", Status: "sent"},
+		}
+	}
+	r2Out, err := Dispatch(dir, "", Input{Action: "assigned", Actor: "dot", Notify: true, Now: "2026-12-30T06:05:00Z"})
+	if err != nil {
+		t.Fatalf("assigned attempt #2: %v", err)
+	}
+	if r2Out.(AssignedArrivalResult).NewCount != 1 || attempts != 2 {
+		t.Fatalf("expected retry on attempt #2, got attempts=%d", attempts)
+	}
+
+	// Attempt 3: now deduplicated, zero new dispatches.
+	r3Out, err := Dispatch(dir, "", Input{Action: "assigned", Actor: "dot", Notify: true, Now: "2026-12-30T06:10:00Z"})
+	if err != nil {
+		t.Fatalf("assigned attempt #3: %v", err)
+	}
+	r3 := r3Out.(AssignedArrivalResult)
+	if r3.Status != "idle" || len(r3.Arrivals) != 0 || attempts != 2 {
+		t.Fatalf("expected dedup after successful delivery, got %+v (attempts=%d)", r3, attempts)
+	}
+}
+
+func TestAssignedInboxCaseSensitiveAssigneeMatch(t *testing.T) {
+	dir, events, cleanup := setupIsolatedAssignedWorkspace(t)
+	defer cleanup()
+
+	out, err := Dispatch(dir, "", Input{
+		Action: "add",
+		Actor:  "human",
+		Proposal: Proposal{
+			Title:    "区分大小写负责人任务",
+			Body:     "通知匹配规则必须与 claim 一致区分大小写",
+			Product:  "workdeck",
+			Priority: "P2",
+			Assignee: "Dot",
+			Criteria: []string{"验证大小写一致"},
+		},
+		AutoReady: true,
+	})
+	if err != nil {
+		t.Fatalf("add task: %v", err)
+	}
+	task := out.(Record)
+
+	// Lowercase "dot" must NOT see or be notified for task assigned to "Dot", matching claim().
+	rLowOut, err := Dispatch(dir, "", Input{Action: "assigned", Actor: "dot", Notify: true})
+	if err != nil {
+		t.Fatalf("assigned dot: %v", err)
+	}
+	rLow := rLowOut.(AssignedArrivalResult)
+	if rLow.TotalClaimable != 0 || len(rLow.Arrivals) != 0 || len(*events) != 0 {
+		t.Fatalf("expected dot not to match Dot, got %+v (events=%d)", rLow, len(*events))
+	}
+	if _, err := Dispatch(dir, "", Input{Action: "claim", ID: task.ID, Actor: "dot"}); err == nil {
+		t.Fatalf("expected claim by dot on Dot task to fail")
+	}
+
+	// Exact case "Dot" matches and can claim.
+	rExactOut, err := Dispatch(dir, "", Input{Action: "assigned", Actor: "Dot", Notify: true})
+	if err != nil {
+		t.Fatalf("assigned Dot: %v", err)
+	}
+	rExact := rExactOut.(AssignedArrivalResult)
+	if rExact.TotalClaimable != 1 || rExact.NewCount != 1 || len(*events) != 1 {
+		t.Fatalf("expected exact match for Dot, got %+v (events=%d)", rExact, len(*events))
+	}
+	if _, err := Dispatch(dir, "", Input{Action: "claim", ID: task.ID, Actor: "Dot"}); err != nil {
+		t.Fatalf("expected claim by Dot to succeed: %v", err)
+	}
+}

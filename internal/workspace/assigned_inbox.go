@@ -188,28 +188,21 @@ func (s *Store) assignedInbox(in Input) (AssignedArrivalResult, error) {
 	}
 
 	hostOnline := !in.HostOffline
-	actorKey := strings.ToLower(actor)
+	// Match actor case-sensitively to stay consistent with eligible() and claim().
+	actorKey := actor
 
 	var claimable []Record
+	// retainIDs tracks every task currently claimable by actor regardless of transient
+	// query filters (product, idle, include_unassigned) so narrowing a query never
+	// drops deduplication records for other tasks.
+	retainIDs := map[string]bool{}
 	blockedByDeps := 0
 	for _, r := range s.Records {
 		if r.State != "ready" {
 			continue
 		}
-		if in.Product != "" && !strings.EqualFold(r.Product, in.Product) {
+		if !eligible(r, actor) {
 			continue
-		}
-		if !in.Idle && r.Priority == "P4" {
-			continue
-		}
-		if r.Exclude != "" && strings.EqualFold(r.Exclude, actor) {
-			continue
-		}
-		assignedMatch := strings.EqualFold(strings.TrimSpace(r.Assignee), actor)
-		if !assignedMatch {
-			if !in.IncludeUnassigned || strings.TrimSpace(r.Assignee) != "" {
-				continue
-			}
 		}
 		if !workerAllows(profile, r) {
 			continue
@@ -217,8 +210,17 @@ func (s *Store) assignedInbox(in Input) (AssignedArrivalResult, error) {
 		if isTaskDeferred(r, ref) {
 			continue
 		}
+		matchesProduct := in.Product == "" || strings.EqualFold(r.Product, in.Product)
+		matchesIdle := in.Idle || r.Priority != "P4"
+		matchesScope := r.Assignee == actor || (in.IncludeUnassigned && r.Assignee == "")
 		if !s.depsSatisfied(r) {
-			blockedByDeps++
+			if matchesProduct && matchesIdle && matchesScope {
+				blockedByDeps++
+			}
+			continue
+		}
+		retainIDs[r.ID] = true
+		if !matchesProduct || !matchesIdle || !matchesScope {
 			continue
 		}
 		claimable = append(claimable, r)
@@ -226,8 +228,8 @@ func (s *Store) assignedInbox(in Input) (AssignedArrivalResult, error) {
 
 	sort.Slice(claimable, func(i, j int) bool {
 		a, b := claimable[i], claimable[j]
-		aDirect := strings.EqualFold(strings.TrimSpace(a.Assignee), actor)
-		bDirect := strings.EqualFold(strings.TrimSpace(b.Assignee), actor)
+		aDirect := a.Assignee == actor
+		bDirect := b.Assignee == actor
 		if aDirect != bDirect {
 			return aDirect
 		}
@@ -262,11 +264,9 @@ func (s *Store) assignedInbox(in Input) (AssignedArrivalResult, error) {
 		CheckedAt:          checkedAt,
 	}
 
-	activeIDs := make(map[string]bool, len(claimable))
 	stateChanged := false
 
 	for _, r := range claimable {
-		activeIDs[r.ID] = true
 		fp := assignedTaskFingerprint(r)
 		prev, existed := actorState.Tasks[r.ID]
 
@@ -328,6 +328,7 @@ func (s *Store) assignedInbox(in Input) (AssignedArrivalResult, error) {
 		res.Cards = append(res.Cards, card)
 		res.Arrivals = append(res.Arrivals, card)
 
+		deliveryFailed := false
 		if in.Notify && !in.DryRun {
 			sev := "info"
 			if r.Priority == "P0" || r.Priority == "P1" {
@@ -345,10 +346,13 @@ func (s *Store) assignedInbox(in Input) (AssignedArrivalResult, error) {
 			}
 			if deliveries := assignedDispatchNotifier(ev, ref, ""); len(deliveries) > 0 {
 				res.Deliveries = append(res.Deliveries, deliveries...)
+				if allDeliveriesFailed(deliveries) {
+					deliveryFailed = true
+				}
 			}
 		}
 
-		if !in.DryRun {
+		if !in.DryRun && !deliveryFailed {
 			actorState.Tasks[r.ID] = assignedTaskNotifyRecord{
 				NotifiedRevision:    r.Revision,
 				NotifiedFingerprint: fp,
@@ -360,9 +364,10 @@ func (s *Store) assignedInbox(in Input) (AssignedArrivalResult, error) {
 		}
 	}
 
-	// Prune tasks that are no longer claimable (claimed/completed/canceled/blocked/unmet deps).
+	// Prune only tasks that are no longer claimable by this actor at all
+	// (claimed/completed/canceled/reassigned/deferred/unmet deps).
 	for id := range actorState.Tasks {
-		if !activeIDs[id] {
+		if !retainIDs[id] {
 			delete(actorState.Tasks, id)
 			stateChanged = true
 		}
@@ -381,4 +386,16 @@ func (s *Store) assignedInbox(in Input) (AssignedArrivalResult, error) {
 		}
 	}
 	return res, nil
+}
+
+func allDeliveriesFailed(deliveries []NotifyDelivery) bool {
+	if len(deliveries) == 0 {
+		return false
+	}
+	for _, d := range deliveries {
+		if d.Status != "failed" {
+			return false
+		}
+	}
+	return true
 }
