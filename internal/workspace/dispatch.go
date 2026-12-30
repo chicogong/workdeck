@@ -188,6 +188,9 @@ func Dispatch(dir, root string, in Input) (any, error) {
 	case "stats":
 		return computeStats(dir, in)
 	case "setup":
+		if err := guardCloudCheckout(dir); err != nil {
+			return nil, err
+		}
 		return runSetup(dir, root, in)
 	case "schedule.tick":
 		if !in.DryRun {

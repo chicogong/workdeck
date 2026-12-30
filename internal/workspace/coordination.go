@@ -81,6 +81,9 @@ func coordinate(dir string, in Input) (any, error) {
 		return withStore(dir, func(s *Store) (any, error) { return s.run(in) })
 	}
 	in.shared = true
+	if in.Action == "poll" {
+		in.Now = ""
+	}
 	policy, err := readPolicy(dir)
 	if err != nil {
 		return nil, err

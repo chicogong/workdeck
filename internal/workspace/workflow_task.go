@@ -196,7 +196,7 @@ func (s *Store) runTaskAction(in Input, r Record) (any, error) {
 		if e = need("ready"); e != nil {
 			return nil, e
 		}
-		if !eligible(r, in.Actor) {
+		if r.Owner != "" || !eligible(r, in.Actor) {
 			return nil, errors.New("此任务与领取人不匹配")
 		}
 		if !s.depsSatisfied(r) {
@@ -208,6 +208,12 @@ func (s *Store) runTaskAction(in Input, r Record) (any, error) {
 				return nil, err
 			}
 			r.SessionRef = ref
+		}
+		if isTaskDeferred(r, time.Now()) {
+			if !in.ForceEarly || in.Note == "" {
+				return nil, errors.New("尚未到可领取时间，提前领取须显式提供 --force-early 和 --note 原因")
+			}
+			in.Note = "提前领取（原计划 " + r.StartAfter + "） " + in.Note
 		}
 		r.take(in.Actor)
 	case "reclaim":

@@ -4,6 +4,19 @@ import XCTest
 @testable import WorkDeck
 
 final class WorkspaceModelTests: XCTestCase {
+  func testDeliveryNeedsOwnerAndApprovedPlan() throws {
+    func fixture(owner: String, approved: Bool) throws -> WorkRecord {
+      let json = """
+        {"id":"TASK-test","title":"Task","state":"doing","body":"Body","created":"now","updated":"now",
+        "revision":3,"owner":"\(owner)","review":true,"approved":\(approved),"checks":[{"text":"Check","done":true}]}
+        """
+      return try JSONDecoder().decode(WorkRecord.self, from: Data(json.utf8))
+    }
+    XCTAssertTrue(try fixture(owner: "human", approved: true).canReportAsHuman)
+    XCTAssertFalse(try fixture(owner: "runner", approved: true).canReportAsHuman)
+    XCTAssertFalse(try fixture(owner: "human", approved: false).isReadyToVerify)
+  }
+
   func testWorkRecordDecodesSupersededBy() throws {
     let json = """
       {

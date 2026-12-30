@@ -65,6 +65,7 @@ func (pk *Pack) UnmarshalJSON(data []byte) error {
 }
 
 type Input struct {
+	ForceEarly    bool `json:"force_early,omitempty"`
 	shared        bool
 	schedulerHost string
 	claimReceipt  string

@@ -25,7 +25,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck idea list [--kind idea|suggestion] [--suggestion-state pending|adopted|declined] [--tag TAG] [--pending] [--compact] (兼容: inbox list)
   workdeck suggestion list [--suggestion-state pending|adopted|declined] [--pending] [--product 产品] [--compact]
   workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品] [--tag TAG] [--include-archived] [--compact]
-  workdeck ready [--product 产品] [--priority P1] [--actor NAME] [--compact] (无 ID 时返回未阻塞的活跃待办与任务队列)
+  workdeck ready [--state ready|todo] [--product 产品] [--priority P1] [--actor NAME] [--compact] (无 ID 时返回未阻塞的活跃待办与任务队列)
   workdeck resource|activity|doc.pr.comments --path 文档或仓库路径  (activity 为单仓 GitHub 活动；看账本统计用 stats)
   workdeck stats [--days 7|30] [--product 产品]                    (只读统计：吞吐、周期、积压年龄、按 Agent 与元数据卫生)
   workdeck logs [--source all|tick|workers] [--tail N]             (只读查看守护进程日志，自动兼容旧临时路径)
@@ -150,6 +150,9 @@ func Run(args []string) error {
 		case "--need-decision", "--no-need-decision":
 			in.NeedDecisionSet = true
 			in.NeedDecision = k == "--need-decision"
+			continue
+		case "--force-early":
+			in.ForceEarly = true
 			continue
 		case "--idle":
 			in.Idle = true

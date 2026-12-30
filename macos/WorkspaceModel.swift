@@ -1389,20 +1389,19 @@ import UserNotifications
       }
     }
   }
-  func quickVerify(_ r: WorkRecord) {
-    let lastProgress = (r.history ?? []).reversed().first(where: { $0.action == "progress" && !($0.note ?? "").isEmpty })?.note
-    let count = r.checks?.count ?? 0
-    let note = (r.report?.isEmpty == false ? r.report! : nil) ?? lastProgress ?? "全部 \(count) 项验收标准已完成，转入待验收"
-    let evidence = (r.evidence?.isEmpty == false ? r.evidence! : nil) ?? "验收清单 \(count)/\(count) 已全部勾选完成"
-    let steps = (r.steps?.isEmpty == false ? r.steps! : nil) ?? "请按验收清单逐项核验并确认"
-    var extra: [String: Any] = [
-      "actor": r.owner ?? "human",
-      "note": note,
-      "evidence": evidence,
-      "steps": steps,
-    ]
-    if let issues = r.issues, !issues.isEmpty { extra["issues"] = issues }
-    act("report", r, extra)
+  func prepareDelivery(_ r: WorkRecord) {
+    guard r.isReadyToVerify else { return }
+    if r.canReportAsHuman {
+      panel("quickverify", r.id)
+      return
+    }
+    let owner = r.owner ?? L("领取人", "owner")
+    let reminder = L(
+      "@\(owner) 请在原执行端为 \(r.id) 提交交付结果、实际验证证据和体验步骤。若已停工，请先确认交接。",
+      "@\(owner) Please report \(r.id) from the executing host with results, evidence and test steps. Confirm handoff if stopped.")
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(reminder, forType: .string)
+    notify(L("已复制催交内容，尚未发送", "Reminder copied, not sent"))
   }
   func act(
     _ action: String, _ r: WorkRecord, _ extra: [String: Any] = [:], selectResult: Bool = false

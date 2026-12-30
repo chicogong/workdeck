@@ -438,12 +438,13 @@ func mcpTools() []mcpTool {
 				"type":     "object",
 				"required": []string{"id", "actor"},
 				"properties": map[string]any{
-					"host_tag":   map[string]any{"type": "string", "description": "Executing host tag."},
-					"request_id": map[string]any{"type": "string", "description": "Recheck a pending claim after merge."},
-					"id":         map[string]any{"type": "string", "description": "TODO ID (TODO-*)."},
-					"actor":      map[string]any{"type": "string", "description": "Agent or human identifier."},
-					"note":       map[string]any{"type": "string", "description": "Optional scope note."},
-					"revision":   map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
+					"force_early": map[string]any{"type": "boolean", "description": "Explicit early claim with a required reason in note."},
+					"host_tag":    map[string]any{"type": "string", "description": "Executing host tag."},
+					"request_id":  map[string]any{"type": "string", "description": "Recheck a pending claim after merge."},
+					"id":          map[string]any{"type": "string", "description": "TODO ID (TODO-*)."},
+					"actor":       map[string]any{"type": "string", "description": "Agent or human identifier."},
+					"note":        map[string]any{"type": "string", "description": "Optional scope note."},
+					"revision":    map[string]any{"type": "integer", "description": "Optional optimistic concurrency revision."},
 				},
 			},
 		},
@@ -533,6 +534,8 @@ func mcpTools() []mcpTool {
 				"type":     "object",
 				"required": []string{"id", "actor"},
 				"properties": map[string]any{
+					"force_early": map[string]any{"type": "boolean", "description": "Explicit early claim with a required reason in note."},
+					"note":        map[string]any{"type": "string", "description": "Reason for this claim."},
 					"host_tag":    map[string]any{"type": "string", "description": "Executing host tag."},
 					"request_id":  map[string]any{"type": "string", "description": "Recheck a pending claim after merge."},
 					"id":          map[string]any{"type": "string", "description": "Task ID (TASK-*)."},
@@ -1231,6 +1234,7 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		DispatchMode     string   `json:"dispatch_mode"`
 		HostTag          string   `json:"host_tag"`
 		WithSync         bool     `json:"with_sync"`
+		ForceEarly       bool     `json:"force_early"`
 		RequestID        string   `json:"request_id"`
 		AutoReady        bool     `json:"auto_ready"`
 		Due              bool     `json:"due"`
@@ -1308,7 +1312,7 @@ func (m *mcpServer) callTool(name string, rawArgs json.RawMessage) (any, error) 
 		Timezone:        args.Timezone,
 		MissPolicy:      args.MissPolicy,
 		DispatchMode:    args.DispatchMode,
-		HostTag:         args.HostTag, WithSync: args.WithSync, RequestID: args.RequestID,
+		HostTag:         args.HostTag, WithSync: args.WithSync, ForceEarly: args.ForceEarly, RequestID: args.RequestID,
 		AutoReady:        args.AutoReady,
 		DueOnly:          args.Due,
 		DryRun:           args.DryRun,

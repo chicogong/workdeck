@@ -91,6 +91,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let occurrences, failureThreshold: Int?
   let autoReady: Bool?
   let verify: Bool?
+  let review, approved: Bool?
   let needDecision: Bool?
   let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
@@ -107,7 +108,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
       evidence, steps, issues, planBy, reportBy
     case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history, tags,
       category, score, comments
-    case timezone, severity, occurrences, verify
+    case timezone, severity, occurrences, verify, review, approved
     case sourceChannel = "source_channel"
     case issueURL = "issue_url"
     case sessionRef = "session_ref"
@@ -635,7 +636,9 @@ extension WorkRecord {
     guard let ts = workDate(updated) else { return false }
     return Date().timeIntervalSince(ts) > staleDoingThreshold
   }
+  var canReportAsHuman: Bool { owner == "human" && isReadyToVerify }
   var isReadyToVerify: Bool {
+    if review == true && approved != true { return false }
     guard isTask, state == "doing", let checks, !checks.isEmpty else { return false }
     return checks.allSatisfy(\.done)
   }

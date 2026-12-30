@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -75,14 +76,15 @@ type GitSyncStatus struct {
 
 // WorkspaceStatus is returned by `workdeck status`.
 type WorkspaceStatus struct {
-	Workspace    string               `json:"workspace"`
-	Version      string               `json:"version"`
-	Counts       StatusCounts         `json:"counts"`
-	Highlights   StatusHighlights     `json:"highlights"`
-	SchedulesDue []ScheduleDueSummary `json:"schedules_due"`
-	OpenNotices  []CompactRecord      `json:"open_notices"`
-	StaleChecked []StaleCheckedTask   `json:"stale_checked,omitempty"`
-	Sync         GitSyncStatus        `json:"sync"`
+	PriorityWarnings []string             `json:"priority_warnings,omitempty"`
+	Workspace        string               `json:"workspace"`
+	Version          string               `json:"version"`
+	Counts           StatusCounts         `json:"counts"`
+	Highlights       StatusHighlights     `json:"highlights"`
+	SchedulesDue     []ScheduleDueSummary `json:"schedules_due"`
+	OpenNotices      []CompactRecord      `json:"open_notices"`
+	StaleChecked     []StaleCheckedTask   `json:"stale_checked,omitempty"`
+	Sync             GitSyncStatus        `json:"sync"`
 }
 
 func compactRecord(r Record) CompactRecord {
@@ -215,6 +217,8 @@ func sortHighlights(items []CompactRecord) {
 	})
 }
 
+var priorityLabel = regexp.MustCompile(`(?i)^(?:\[[^\]]{1,24}\]|【[^】]{1,24}】)?\s*[\[【](P[0-4])[\]】]`)
+
 func (s *Store) status() WorkspaceStatus {
 	records := s.list()
 	byState, byPriority, byType := summarizeRecords(records)
@@ -226,8 +230,17 @@ func (s *Store) status() WorkspaceStatus {
 	verify := []CompactRecord{}
 	highPriority := []CompactRecord{}
 	pendingSuggestions := 0
+	var warnings []string
 
 	for _, r := range records {
+		if folder(r.ID) == "todos" && r.State == "todo" {
+			label := priorityLabel.FindStringSubmatch(strings.TrimSpace(r.Title))
+			if r.Priority == "" {
+				warnings = append(warnings, r.ID+" 缺少优先级")
+			} else if len(label) > 1 && !strings.EqualFold(label[1], r.Priority) {
+				warnings = append(warnings, r.ID+" 标题与字段不一致，按 "+r.Priority+" 展示")
+			}
+		}
 		if folder(r.ID) == "inbox" && strings.EqualFold(r.Kind, "suggestion") && strings.EqualFold(r.SuggestionState, "pending") {
 			pendingSuggestions++
 		}
@@ -246,7 +259,8 @@ func (s *Store) status() WorkspaceStatus {
 	sortHighlights(verify)
 	sortHighlights(highPriority)
 
-	return WorkspaceStatus{
+	sort.Strings(warnings)
+	return WorkspaceStatus{PriorityWarnings: warnings,
 		Workspace: s.Dir,
 		Version:   strings.TrimSpace(workdeck.Version),
 		Counts: StatusCounts{

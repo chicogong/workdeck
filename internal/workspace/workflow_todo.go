@@ -17,6 +17,15 @@ func (s *Store) runTodoAction(in Input, r Record) (any, error) {
 		return nil, errors.New("待办已修改，请刷新")
 	}
 	if in.Action == "todo.claim" {
+		if !eligible(r, in.Actor) {
+			return nil, errors.New("此待办与领取人不匹配")
+		}
+		if isTaskDeferred(r, time.Now()) {
+			if !in.ForceEarly || in.Note == "" {
+				return nil, errors.New("提前领取须显式提供 --force-early 和 --note 原因")
+			}
+			in.Note = "提前领取（原计划 " + r.StartAfter + "） " + in.Note
+		}
 		if in.Actor == "" {
 			return nil, errors.New("领取待办需要指定执行者 --actor")
 		}

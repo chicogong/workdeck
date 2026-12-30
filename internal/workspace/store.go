@@ -395,6 +395,9 @@ func validateDataDir(dir string) error {
 }
 
 func initDir(dir string) error {
+	if err := guardCloudCheckout(dir); err != nil {
+		return err
+	}
 	if err := validateDataDir(dir); err != nil {
 		return err
 	}
@@ -610,6 +613,9 @@ func loadStoreSubdirs(dir string, exclusive bool, targetSubdirs []string, parse 
 	}
 	b, e := os.ReadFile(filepath.Join(dir, fm))
 	if e != nil || string(b) != manifest {
+		if err := guardCloudCheckout(dir); err != nil {
+			return nil, err
+		}
 		return nil, errors.New("请先运行 workdeck init 初始化数据目录")
 	}
 	// Lock the directory inode. Git and exports never see a lock file.
