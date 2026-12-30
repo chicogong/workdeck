@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 import zipfile
 
@@ -36,6 +37,44 @@ class Flow(unittest.TestCase):
             return json.loads(p.stdout)
         except ValueError:
             return p.stdout.strip()
+
+    def test_opt_in_commit_hook(self):
+        bare = self.base / "upstream.git"
+        env = dict(os.environ, PATH=str(CLI.parent) + os.pathsep + os.environ["PATH"],
+                   WORKDECK_PUSH_COOLDOWN_SEC="0", GIT_ALLOW_PROTOCOL="file")
+
+        def git(*args, authorize=False):
+            return subprocess.check_output(
+                ["git", *args], cwd=self.data, text=True,
+                env=dict(env, WORKDECK_AUTHORIZE_PUSH=str(int(authorize))),
+                stderr=subprocess.STDOUT).strip()
+
+        git("init", "-b", "main")
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@example.invalid")
+        git("init", "--bare", "-b", "main", str(bare))
+        git("remote", "add", "origin", str(bare))
+        git("add", "workdeck.version")
+        git("commit", "-m", "init")
+        git("push", "-u", "origin", "main")
+        self.assertTrue(self.cli("sync", "hooks-install")["installed"])
+        item = self.cli("todo", "add", "--body", "approved")
+        git("add", "todos")
+        git("commit", "-m", "approved", authorize=True)
+        stamp = self.data / ".git/workdeck-push-success"
+        for _ in range(100):
+            if stamp.exists():
+                break
+            time.sleep(0.1)
+        self.assertTrue(stamp.exists(), self.cli("sync", "hooks-status"))
+        peer = self.base / "peer"
+        git("clone", str(bare), str(peer))
+        self.assertEqual(self.cli("show", item["id"], dest=peer)["revision"], item["revision"])
+        self.cli("todo", "add", "--body", "local")
+        git("add", "todos")
+        git("commit", "-m", "no opt-in")
+        self.assertEqual(self.cli("sync", "info")["ahead"], 1)
+        self.assertFalse((self.data / ".git/workdeck-push-pending").exists())
 
     def test_first_library_and_rescan(self):
         root = self.base / "library"

@@ -56,6 +56,9 @@ type StatusHighlights struct {
 
 // GitSyncStatus summarizes local Git cleanliness for a .workdeck data repository.
 type GitSyncStatus struct {
+	Behind                  int    `json:"behind"`
+	LastChecked             string `json:"last_checked,omitempty"`
+	CheckFailed             bool   `json:"check_failed,omitempty"`
 	Git                     bool   `json:"git"`
 	Branch                  string `json:"branch,omitempty"`
 	HasUpstream             bool   `json:"has_upstream,omitempty"`
@@ -272,7 +275,7 @@ func gitSyncStatus(dir string) GitSyncStatus {
 	defer cancel()
 	gitRaw := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 		b, e := cmd.CombinedOutput()
 		if e != nil {
 			return "", e
@@ -298,10 +301,10 @@ func gitSyncStatus(dir string) GitSyncStatus {
 	}
 	_, upErr := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 	hasUpstream := upErr == nil
-	ahead := 0
+	ahead, behind := 0, 0
 	if hasUpstream {
-		if raw, aerr := git("rev-list", "--count", "@{u}..HEAD"); aerr == nil {
-			_, _ = fmt.Sscanf(raw, "%d", &ahead)
+		if raw, aerr := git("rev-list", "--left-right", "--count", "HEAD...@{u}"); aerr == nil {
+			_, _ = fmt.Sscan(raw, &ahead, &behind)
 		}
 	}
 	porcelain, _ := gitRaw("status", "--porcelain", "-uall")
@@ -318,19 +321,23 @@ func gitSyncStatus(dir string) GitSyncStatus {
 	}
 	dirty := modified + untracked
 	syncSt := loadSyncRateLimitState(dir)
-	recommend := dirty > 0 || ahead > 0 || syncSt.ConsecutivePushFailures > 0
+	o := observation(dir, git)
+	recommend := dirty > 0 || ahead > 0 || behind > 0 || o.CheckFailed || syncSt.ConsecutivePushFailures > 0
 	recText := ""
 	if recommend {
-		recText = "workdeck sync auto"
+		recText = "workdeck sync preview"
+		if dirty == 0 && ahead == 0 && hasUpstream {
+			recText = "workdeck sync auto-pull"
+		}
 	}
 	res := GitSyncStatus{
-		Git:            true,
-		Branch:         branch,
-		HasUpstream:    hasUpstream,
-		Dirty:          dirty,
-		Modified:       modified,
-		Untracked:      untracked,
-		Ahead:          ahead,
+		Git:         true,
+		Branch:      branch,
+		HasUpstream: hasUpstream,
+		Dirty:       dirty,
+		Modified:    modified,
+		Untracked:   untracked,
+		Ahead:       ahead, Behind: behind, LastChecked: o.LastChecked, CheckFailed: o.CheckFailed,
 		RecommendSync:  recommend,
 		Recommendation: recText,
 	}

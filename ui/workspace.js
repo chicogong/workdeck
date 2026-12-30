@@ -1755,6 +1755,8 @@ async function deskAction(a, arg) {
     }
     case "sync": {
       if (syncProgress.running) return true;
+      const preview = await api("sync", { state: "preview" });
+      if (!window.confirm(t("整批同步将提交协议文件并发送全部待推提交。请核对后确认。", "Commit workspace files and push all pending commits?") + "\n\n" + preview.preview)) return true;
       syncProgress = {
         running: true,
         step: "1/3 扫描工作区变更与附件体积…",
@@ -1771,7 +1773,7 @@ async function deskAction(a, arg) {
           percent: 62,
         };
         renderOverview();
-        const res = await api("sync", { state: arg || "auto" });
+        const res = await api("sync", { state: arg || "auto", ticket: preview.token });
         syncProgress = {
           ...syncProgress,
           step: "3/3 校验并刷新工作区视图…",
@@ -1792,7 +1794,7 @@ async function deskAction(a, arg) {
           running: false,
           step: "",
           percent: 100,
-          detail: `${now} 完成 · ${summary}`,
+          detail: now + " · " + (res?.message || summary),
           error: "",
         };
         renderOverview();
@@ -1928,16 +1930,19 @@ async function captureSubmit(form) {
 }
 async function checkSyncStatus() {
   try {
-    const raw = await api("sync", { state: "status" });
-    const lines = String(raw || "").split("\n").map((x) => x.trim()).filter(Boolean);
-    const dirty = lines.filter((x) => !x.startsWith("##")).length;
-    const ahead = lines.some((x) => x.startsWith("##") && /ahead\s+\d+/i.test(x));
-    syncState = {
-      available: true,
-      label: dirty > 0 ? `${dirty} 项变更待同步` : ahead ? "有提交待推送" : "已是最新",
-    };
+    const info = await api("sync", { state: "info" });
+    const st = info.sync || {};
+    const parts = [info.branch, (st.dirty || 0) + " 未提交"];
+    if (info.has_upstream) {
+      parts.push("↑" + (st.ahead || 0) + " ↓" + (st.behind || 0));
+      if (st.ahead && st.behind) parts.push("已分叉");
+      if (st.check_failed) parts.push("远端状态未知");
+      parts.push(st.last_checked ? "上次联网 " + st.last_checked : "仅本地缓存");
+      if (st.last_push_error) parts.push("发送失败，请检查待推提交");
+    } else parts.push("无上游");
+    syncState = { available: info.git, label: parts.filter(Boolean).join(" · ") };
   } catch {
-    syncState = { available: false, label: "未配置远端" };
+    syncState = { available: true, label: "同步状态未知，请检查工作区" };
   }
   renderOverview();
 }

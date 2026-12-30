@@ -88,7 +88,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck views list | views show VIEW_ID | taxonomy
 
 [工作区与服务]
-  workdeck init | catalog.scan | export|import --path workspace.zip | sync [init|status|pull|push|auto]
+  workdeck init | catalog.scan | export|import --path workspace.zip | sync [init|info|preview|status|commit|pull|push|auto|auto-pull|history|hooks-status|hooks-install|hooks-remove]
   workdeck examples.seed | examples.clear                        (载入或一键清空演示示例数据)
   workdeck workspace.paths | workspace.use --path 工作区根目录
   workdeck workflow | skills.status | skills.show|skills.install|skills.uninstall --title workspace-coordinator [--state root|data|update]
@@ -333,6 +333,10 @@ func Run(args []string) error {
 			in.AssignSet = true
 		case "--actor", "--agent":
 			in.Actor = v
+		case "--commit":
+			in.Commit = v
+		case "--ticket":
+			in.Ticket = v
 		case "--note":
 			in.Note = v
 		case "--steps":
@@ -732,13 +736,17 @@ func Run(args []string) error {
 		fmt.Println(s)
 		return nil
 	}
-	return renderOutput(os.Stdout, out, formatOptions{
+	err = renderOutput(os.Stdout, out, formatOptions{
 		Format:   outFormat,
 		Compact:  in.Compact,
 		Limit:    limit,
 		UseColor: colorEnabled(isTTY && outFormat == formatTable),
 		Action:   in.Action,
 	})
+	if report, ok := out.(workspace.TickReport); ok && report.SyncError != "" && err == nil {
+		return errors.New(report.SyncError)
+	}
+	return err
 }
 
 func emitMetadataWarnings(w io.Writer, dir string, in workspace.Input, out any) {

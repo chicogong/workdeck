@@ -137,27 +137,19 @@ struct SyncHistoryListView: View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
         Circle()
-          .fill((history?.aheadCount ?? 0) > 0 ? Color.orange : Color.green)
+          .fill((history?.aheadCount ?? 0) > 0 ? Color.orange : Color.secondary)
           .frame(width: 8, height: 8)
         Text(history?.branch.isEmpty == false ? (history?.branch ?? "main") : "main")
           .font(.caption.weight(.semibold).monospaced())
           .lineLimit(1)
           .fixedSize(horizontal: true, vertical: false)
-        if let ahead = history?.aheadCount, ahead > 0 {
-          Text(model.L("\(ahead) 条待推", "\(ahead) ahead"))
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(Color.orange)
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Color.orange.opacity(0.14)))
-            .fixedSize(horizontal: true, vertical: false)
-        } else {
-          Text(model.L("已与远端对齐", "In sync"))
-            .font(.caption2)
+        if let h = history, let st = h.sync {
+          Text(model.L("\(st.dirty) 未提交 · ↑\(h.aheadCount) ↓\(st.behind)", "\(st.dirty) unsaved · ↑\(h.aheadCount) ↓\(st.behind)"))
+            .font(.caption2.monospacedDigit())
             .foregroundStyle(Color.secondary)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+          if h.aheadCount > 0 && st.behind > 0 {
+            Text(model.L("已分叉", "Diverged")).foregroundStyle(.orange)
+          }
         }
         Spacer()
         if model.selected != nil {
@@ -197,16 +189,22 @@ struct SyncHistoryListView: View {
         .disabled(model.syncing)
       }
 
+      if let st = history?.sync {
+        let checked = st.lastChecked ?? model.L("尚未核对", "Never checked")
+        Text(st.hasUpstream != true ? model.L("无上游", "No upstream") :
+          (st.checkFailed == true ? model.L("远端未知 · ", "Remote unknown · ") : "") +
+          model.L("上次联网 \(checked)", "Last checked \(checked)"))
+          .font(.caption2).foregroundStyle(Color.secondary)
+        if let failure = st.lastPushError, !failure.isEmpty {
+          Text(failure).font(.caption2).foregroundStyle(.orange)
+        }
+      }
       HStack(spacing: 6) {
         let hookOn = history?.hookInstalled ?? false
         Image(systemName: hookOn ? "bolt.circle.fill" : "bolt.slash.circle")
           .font(.system(size: 11))
           .foregroundStyle(hookOn ? adaptivePine : Color.secondary)
-        Text(
-          hookOn
-            ? model.L("post-commit Hook 已启用（首次秒推 / 60s 合并）", "post-commit hook active (instant + 60s coalesce)")
-            : model.L("未安装 post-commit 自动推送 Hook", "post-commit auto-push hook not installed")
-        )
+        Text(history?.hookMessage ?? model.L("检查钩子状态", "Check hook status"))
         .font(.caption2)
         .foregroundStyle(Color.secondary)
         .lineLimit(1)
@@ -546,7 +544,7 @@ struct SyncHistoryDetailView: View {
       }
 
       HStack(spacing: 10) {
-        Label(c.pushed ? model.L("已推送到远端", "Pushed to remote") : model.L("仅本地提交（等待推送）", "Local only (pending push)"), systemImage: c.pushed ? "checkmark.circle.fill" : "clock.fill")
+        Label(c.pushed ? model.L("上次核对时已在上游", "In cached upstream") : model.L("尚未确认推送", "Push unconfirmed"), systemImage: c.pushed ? "checkmark.circle.fill" : "clock.fill")
           .font(.caption)
           .foregroundStyle(c.pushed ? adaptivePine : Color.orange)
         if let prod = c.product, !prod.isEmpty {

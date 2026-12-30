@@ -42,7 +42,7 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		if in.State == "auto-pull" || in.State == "auto_pull" {
 			return gitSyncAutoPullTwoPhase(dir)
 		}
-		return withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, in.State) })
+		return withStore(dir, func(s *Store) (any, error) { return gitSyncInput(s.Dir, in) })
 	case "examples.seed":
 		return withStore(dir, func(s *Store) (any, error) { return s.seedExamples() })
 	case "examples.clear":

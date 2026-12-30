@@ -58,10 +58,6 @@ Keep private workspaces Private. Never commit secrets, API keys, credentials, or
 		body: `#!/bin/sh
 set -eu
 
-if [ "${WORKDECK_SKIP_PRE_PUSH:-0}" = "1" ]; then
-  exit 0
-fi
-
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
@@ -77,9 +73,18 @@ if ! command -v workdeck >/dev/null 2>&1; then
   exit 0
 fi
 
-workdeck --dir "$repo_root" brief >/dev/null
-workdeck --dir "$repo_root" list >/dev/null
-workdeck --dir "$repo_root" inbox list >/dev/null
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+while read -r local_ref sha remote_ref remote_sha; do
+  case "$sha" in *[!0]*) ;; *) continue ;; esac
+  tree="$tmp/$sha"
+  mkdir -p "$tree"
+  GIT_INDEX_FILE="$tmp/index" git read-tree "$sha"
+  GIT_INDEX_FILE="$tmp/index" git checkout-index --all --prefix="$tree/"
+  workdeck --dir "$tree" --catalog-root "$tmp" brief >/dev/null
+  workdeck --dir "$tree" --catalog-root "$tmp" todo list --include-archived >/dev/null
+  workdeck --dir "$tree" --catalog-root "$tmp" schedule list >/dev/null
+done
 `,
 	},
 	{
@@ -288,8 +293,11 @@ func syncInit(dir string) (any, error) {
 		gitInited = true
 	}
 	hooksConfigured := false
-	if _, err := runGit("config", "core.hooksPath", ".githooks"); err == nil {
-		hooksConfigured = true
+	if current, e := runGit("config", "--get", "core.hooksPath"); e == nil {
+		hooksConfigured = current == ".githooks"
+	} else if files, _ := filepath.Glob(filepath.Join(dir, ".git", "hooks", "*")); !hasCustomGitHooks(files) {
+		_, err := runGit("config", "core.hooksPath", ".githooks")
+		hooksConfigured = err == nil
 	}
 	msg := fmt.Sprintf("已初始化工作区同步模板（新增 %d 个文件，保留 %d 个已有文件）", len(created), len(skipped))
 	if gitInited {
@@ -303,4 +311,13 @@ func syncInit(dir string) (any, error) {
 		"skipped":          skipped,
 		"message":          msg,
 	}, nil
+}
+
+func hasCustomGitHooks(files []string) bool {
+	for _, file := range files {
+		if !strings.HasSuffix(file, ".sample") {
+			return true
+		}
+	}
+	return false
 }

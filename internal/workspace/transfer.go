@@ -144,7 +144,7 @@ func gitSyncInfo(dir string) map[string]any {
 	defer cancel()
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_POST_COMMIT=1", "WORKDECK_SKIP_PRE_PUSH=0")
 		b, e := cmd.CombinedOutput()
 		if e != nil {
 			return "", e
@@ -179,7 +179,9 @@ func gitSyncInfo(dir string) map[string]any {
 			dirty++
 		}
 	}
+	st := gitSyncStatus(dir)
 	return map[string]any{
+		"sync": st, "ahead": st.Ahead, "behind": st.Behind,
 		"git":          true,
 		"branch":       branch,
 		"remote_name":  remoteName,
@@ -192,21 +194,14 @@ func gitSyncInfo(dir string) map[string]any {
 }
 
 func gitSync(dir, mode string) (any, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	return gitSyncInput(dir, Input{State: mode})
+}
+
+func gitSyncInput(dir string, in Input) (any, error) {
+	mode := in.State
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
-		if mode == "auto" || mode == "auto-pull" || mode == "auto_pull" {
-			env = append(env, "WORKDECK_SKIP_POST_COMMIT=1")
-		}
-		cmd.Env = env
-		b, e := cmd.CombinedOutput()
-		if e != nil {
-			return "", fmt.Errorf("git %s 失败: %s", args[0], strings.TrimSpace(string(b)))
-		}
-		return strings.TrimSpace(string(b)), nil
-	}
+	git := newGitRunner(ctx, dir)
 	top, e := git("rev-parse", "--show-toplevel")
 	if e != nil {
 		return nil, e
@@ -231,9 +226,34 @@ func gitSync(dir, mode string) (any, error) {
 			return git("pull", "--ff-only")
 		}
 		return git("push")
+	case "preview":
+		return previewSync(dir, git)
+	case "ticket":
+		t, err := upstreamTarget(git)
+		if err != nil {
+			return nil, err
+		}
+		if head, e := git("rev-parse", "HEAD"); e != nil || head != in.Commit {
+			return nil, errors.New("请核对授权提交 SHA")
+		}
+		return t.token(in.Commit), nil
+	case "send":
+		result, err := sendAuthorized(dir, git, in.Commit, in.Ticket)
+		if err != nil {
+			st := gitSyncStatus(dir)
+			_, _ = recordSyncPushFailure(dir, st.Branch, st.Ahead, err)
+			return nil, fmt.Errorf("未确认发送，请查看 sync preview: %w", err)
+		}
+		return result, nil
 	case "commit":
 		return gitSyncCommitLocal(dir, git)
 	case "auto":
+		if in.Ticket != "" {
+			now, err := previewSync(dir, git)
+			if err != nil || now.Token != in.Ticket {
+				return nil, errors.New("预览后工作区已变化，请重新确认")
+			}
+		}
 		return gitSyncAuto(dir, git)
 	case "auto-pull", "auto_pull":
 		return gitSyncAutoPull(dir, git)
@@ -253,7 +273,7 @@ func gitSync(dir, mode string) (any, error) {
 func newGitRunner(ctx context.Context, dir string) func(args ...string) (string, error) {
 	return func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_POST_COMMIT=1", "WORKDECK_SKIP_PRE_PUSH=0")
 		b, e := cmd.CombinedOutput()
 		if e != nil {
 			return "", fmt.Errorf("git %s 失败: %s", args[0], strings.TrimSpace(string(b)))
@@ -318,8 +338,10 @@ func gitSyncAutoPullTwoPhase(dir string) (any, error) {
 		}, nil
 	}
 	if _, err := fetchGit("fetch", "--quiet"); err != nil {
+		noteConnection(dir, fetchGit, err)
 		return nil, err
 	}
+	noteConnection(dir, fetchGit, nil)
 	return withStore(dir, func(s *Store) (any, error) {
 		mergeCtx, mergeCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer mergeCancel()
@@ -351,8 +373,10 @@ func gitSyncAutoPull(dir string, git func(args ...string) (string, error)) (any,
 		}, nil
 	}
 	if _, err := git("fetch", "--quiet"); err != nil {
+		noteConnection(dir, git, err)
 		return nil, err
 	}
+	noteConnection(dir, git, nil)
 	return gitSyncAutoPullApply(git)
 }
 
@@ -386,6 +410,9 @@ func gitSyncAutoPullApply(git func(args ...string) (string, error)) (any, error)
 	ahead, behind := 0, 0
 	_, _ = fmt.Sscanf(fields[0], "%d", &ahead)
 	_, _ = fmt.Sscanf(fields[1], "%d", &behind)
+	if behind == 0 && ahead > 0 {
+		return map[string]any{"status": "pending_push", "ahead": ahead, "behind": 0, "pulled": false, "dirty": 0, "message": "无待拉内容，仍有本地提交待推"}, nil
+	}
 	if behind == 0 {
 		return map[string]any{
 			"status":  "up_to_date",
@@ -464,7 +491,7 @@ func collectSyncableAttachments(dir string, git func(args ...string) (string, er
 	})
 	if len(include) > 0 {
 		cmd := exec.Command("git", "-C", dir, "check-ignore", "--stdin", "-z")
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_POST_COMMIT=1", "WORKDECK_SKIP_PRE_PUSH=0")
 		cmd.Stdin = strings.NewReader(strings.Join(include, "\x00") + "\x00")
 		if out, err := cmd.Output(); err == nil && len(out) > 0 {
 			ignored := map[string]bool{}
@@ -568,9 +595,12 @@ func summarizeStagedChanges(nameStatus string) string {
 }
 
 func commitStagedWorkspaceChanges(dir string, git func(args ...string) (string, error)) (committed bool, summary string, commitSubject string, skippedAtt []string, err error) {
-	protocolPaths := []string{"inbox", "todos", "tasks", "schedules", "notices", "memories", "catalog", "catalog.json", fm}
+	protocolPaths := syncDataPaths
 	var existing []string
 	for _, p := range protocolPaths {
+		if p == "attachments" {
+			continue
+		}
 		if _, statErr := os.Stat(filepath.Join(dir, p)); statErr == nil {
 			existing = append(existing, p)
 		}
@@ -680,7 +710,7 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		status, _ := git("status", "--short", "--branch")
 		msg := fmt.Sprintf("GitHub 限流冷却中（预计 %s 后重试），本次跳过远端同步", until.Local().Format("15:04:05"))
 		if committed {
-			msg = fmt.Sprintf("已完成本地提交；GitHub 限流冷却中（预计 %s 后重试），稍后将自动推送", until.Local().Format("15:04:05"))
+			msg = fmt.Sprintf("已完成本地提交；GitHub 限流冷却中（预计 %s 后重试），请稍后手动重试", until.Local().Format("15:04:05"))
 		}
 		res := map[string]any{
 			"committed":       committed,
@@ -700,6 +730,7 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		return res, nil
 	}
 	if _, err := git("pull", "--rebase", "--autostash"); err != nil {
+		noteConnection(dir, git, err)
 		inRebase := false
 		for _, marker := range []string{"rebase-merge", "rebase-apply"} {
 			if gp, gerr := git("rev-parse", "--git-path", marker); gerr == nil && gp != "" {
@@ -721,11 +752,24 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 		}
 		return nil, fmt.Errorf("自动同步拉取冲突，已自动回退 rebase（请先处理冲突再同步）: %w", err)
 	}
+	noteConnection(dir, git, nil)
 	aheadOut, aheadErr := git("rev-list", "--count", "@{u}..HEAD")
 	needPush := committed || aheadErr != nil || strings.TrimSpace(aheadOut) != "0"
 	pushed := false
 	if needPush {
-		if _, err := git("push"); err != nil {
+		target, terr := upstreamTarget(git)
+		if terr != nil {
+			return nil, terr
+		}
+		head, herr := git("rev-parse", "HEAD")
+		if herr != nil {
+			return nil, herr
+		}
+		if err := validateSyncTree(git, head); err != nil {
+			return nil, err
+		}
+		if _, err := git("push", "--no-follow-tags", "--recurse-submodules=no", target.remote, head+":"+target.ref); err != nil {
+			noteConnection(dir, git, err)
 			if isGitRateLimitError(err) {
 				st := recordSyncRateLimit(dir, err)
 				return nil, fmt.Errorf("远端触发 GitHub HTTP 429 限流，已进入冷却退避（第 %d 次，预计 %s 后重试）: %w", st.Consecutive429, st.RetryAfter, err)
@@ -741,6 +785,11 @@ func gitSyncAuto(dir string, git func(args ...string) (string, error)) (any, err
 			}
 			return nil, err
 		}
+		if err := target.verify(git, head); err != nil {
+			noteConnection(dir, git, err)
+			return nil, err
+		}
+		noteConnection(dir, git, nil)
 		pushed = true
 	}
 	prevSync := loadSyncRateLimitState(dir)

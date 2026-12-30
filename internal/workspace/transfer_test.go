@@ -200,15 +200,15 @@ func TestGitSyncAutoConflictAbortsCleanly(t *testing.T) {
 	}
 }
 
-func TestGitSyncAutoSkipsPrePushHookAndPreservesUnrelatedStagedFile(t *testing.T) {
+func TestGitSyncAutoRunsPrePushHookAndPreservesUnrelatedStagedFile(t *testing.T) {
 	_, localA, _ := setupGitSyncPair(t)
 
-	// Install a pre-push hook that fails unless WORKDECK_SKIP_PRE_PUSH=1 is set.
+	// Install a pre-push hook that fails if the client tries to suppress validation.
 	hookDir := filepath.Join(localA, ".githooks")
 	if err := os.MkdirAll(hookDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	hookScript := "#!/bin/sh\nif [ \"${WORKDECK_SKIP_PRE_PUSH:-0}\" != \"1\" ]; then\n  echo 'hook should be skipped inside sync auto' >&2\n  exit 1\nfi\n"
+	hookScript := "#!/bin/sh\nif [ \"${WORKDECK_SKIP_PRE_PUSH:-0}\" = \"1\" ]; then\n  echo 'hook must run inside sync auto' >&2\n  exit 1\nfi\n"
 	if err := os.WriteFile(filepath.Join(hookDir, "pre-push"), []byte(hookScript), 0700); err != nil {
 		t.Fatal(err)
 	}

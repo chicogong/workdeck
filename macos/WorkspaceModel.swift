@@ -114,24 +114,9 @@ import UserNotifications
     }
   }
   @Published var autoPullNotice = ""
-  @Published var autoCommitMilestonesEnabled: Bool = {
-    if UserDefaults.standard.object(forKey: "workdeck.autoCommitMilestones") == nil { return true }
-    return UserDefaults.standard.bool(forKey: "workdeck.autoCommitMilestones")
-  }() {
-    didSet {
-      UserDefaults.standard.set(autoCommitMilestonesEnabled, forKey: "workdeck.autoCommitMilestones")
-      if !autoCommitMilestonesEnabled {
-        pendingLocalCommitTask?.cancel()
-        pendingRemotePushTask?.cancel()
-      }
-    }
-  }
   private var autoPulling = false
   private var lastAutoPullCheckAt: Date = .distantPast
   private var lastAutoPullNotifiedStatus = ""
-  private var pendingLocalCommitTask: Task<Void, Never>?
-  private var pendingLocalCommitIsMilestone = false
-  private var pendingRemotePushTask: Task<Void, Never>?
   var syncHelpText: String {
     if !syncAvailable {
       return "点击原地开启 Git 同步结构（只补不盖，不丢已有记录）"
@@ -1129,7 +1114,7 @@ import UserNotifications
     Task {
       do {
         _ = try await api.request("sync", ["state": "hooks-install"])
-        self.notify(L("已启用 post-commit 自动推送 Hook（首次秒推 / 60s 合并）", "Enabled post-commit auto-push hook"))
+        self.notify(L("已安装单次授权钩子，普通提交保留在本机", "Installed opt-in hook. Normal commits stay local."))
         self.loadSyncHistory()
       } catch {
         self.notify(error.localizedDescription)
@@ -1216,10 +1201,28 @@ import UserNotifications
     Task {
       defer { syncing = false }
       do {
-        try? await Task.sleep(nanoseconds: 140_000_000)
+        let preview = try await api.get(SyncPreview.self, "sync", ["state": "preview"])
+        let alert = NSAlert()
+        alert.messageText = L("确认整批同步？", "Sync the whole batch?")
+        alert.informativeText = L("将提交协议文件，并发送全部待推提交。请核对变更及历史。", "Commit workspace files and send all pending commits. Check the files and history.")
+        let list = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 200))
+        let text = NSTextView(frame: list.bounds)
+        text.isEditable = false
+        text.isVerticallyResizable = true
+        text.string = preview.preview
+        list.documentView = text
+        list.hasVerticalScroller = true
+        alert.accessoryView = list
+        alert.addButton(withTitle: L("取消", "Cancel"))
+        alert.addButton(withTitle: L("确认同步", "Sync"))
+        guard alert.runModal() == .alertSecondButtonReturn else {
+          syncStep = ""
+          syncProgress = 0
+          return
+        }
         syncProgress = 0.62
         syncStep = "2/3 提交、拉取并推送远端…"
-        let result = try await api.get(SyncAutoResult.self, "sync", ["state": "auto"])
+        let result = try await api.get(SyncAutoResult.self, "sync", ["state": "auto", "ticket": preview.token])
         syncProgress = 0.90
         syncStep = "3/3 校验并刷新工作区…"
         await refresh()
@@ -1238,7 +1241,8 @@ import UserNotifications
         let detail = ops.joined(separator: " · ")
         syncProgress = 1.0
         syncStep = ""
-        syncDetail = detail
+        syncDetail = result.message ?? detail
+        loadSyncHistory()
         if let msg = result.message, !msg.isEmpty {
           notify(msg)
         } else {
@@ -1252,46 +1256,10 @@ import UserNotifications
       }
     }
   }
-  func scheduleAutoCommit(milestone: Bool) {
-    guard autoCommitMilestonesEnabled, syncAvailable else { return }
-    if !milestone && pendingLocalCommitTask != nil && pendingLocalCommitIsMilestone {
-      return
-    }
-    pendingLocalCommitTask?.cancel()
-    pendingLocalCommitIsMilestone = milestone
-    let delayNs: UInt64 = milestone ? 3_000_000_000 : 90_000_000_000
-    pendingLocalCommitTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: delayNs)
-      guard let self, !Task.isCancelled else { return }
-      self.pendingLocalCommitTask = nil
-      self.pendingLocalCommitIsMilestone = false
-      guard self.autoCommitMilestonesEnabled, self.syncAvailable, !self.syncing else { return }
-      do {
-        let res = try await self.api.get(SyncAutoResult.self, "sync", ["state": "commit"])
-        if res.committed {
-          self.syncDetail = "已本地提交：" + ((res.commitSubject?.isEmpty == false ? res.commitSubject : res.summary) ?? "工作区变更")
-          if self.syncHasUpstream {
-            self.scheduleThrottledRemotePush()
-          }
-        }
-      } catch {
-        // Silent fallback: never interrupt user flow on background local commit.
-      }
-    }
-  }
-  private func scheduleThrottledRemotePush() {
-    pendingRemotePushTask?.cancel()
-    pendingRemotePushTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: 60_000_000_000)
-      guard let self, !Task.isCancelled else { return }
-      self.pendingRemotePushTask = nil
-      guard self.autoCommitMilestonesEnabled, self.syncAvailable, self.syncHasUpstream, !self.syncing else { return }
-      do {
-        _ = try await self.api.get(SyncAutoResult.self, "sync", ["state": "auto"])
-      } catch {
-        // Respects server-side 429 cooldown and avoids intrusive alerts.
-      }
-    }
+  private func markLocalEdit() {
+    guard syncAvailable else { return }
+    syncDetail = L("已保存到本机，发送前请预览", "Saved locally. Preview before sending.")
+    loadSyncHistory()
   }
   func autoPullIfEnabled(reason: String) async {
     guard autoPullEnabled, !syncing, !autoPulling else { return }
@@ -1308,7 +1276,10 @@ import UserNotifications
     guard syncAvailable, syncHasUpstream else { return }
     do {
       let result = try await api.get(SyncAutoPullResult.self, "sync", ["state": "auto-pull"])
-      if result.pulled {
+      loadSyncHistory()
+      if result.status == "pending_push" {
+        autoPullNotice = result.message ?? L("本机仍有待推提交", "Local commits pending")
+      } else if result.pulled {
         autoPullNotice = ""
         lastAutoPullNotifiedStatus = ""
         await refresh()
@@ -1327,7 +1298,8 @@ import UserNotifications
         lastAutoPullNotifiedStatus = ""
       }
     } catch {
-      // Transient network errors during background auto-pull stay non-intrusive.
+      autoPullNotice = L("远端状态未知，自动拉取失败", "Remote unknown. Auto-pull failed.") + " " + error.localizedDescription
+      loadSyncHistory()
     }
   }
   func refresh() async {
@@ -1379,7 +1351,7 @@ import UserNotifications
           route = nil
         }
         after?()
-        scheduleAutoCommit(milestone: false)
+        markLocalEdit()
       } catch {
         notify(error.localizedDescription)
         await refresh()
@@ -1453,9 +1425,7 @@ import UserNotifications
           selected = row.id
           route = nil
         }
-        let isMilestone = ["accept", "report", "reopen", "approve"].contains(action)
-          || (action == "todo.set" && (extra["state"] as? String) == "completed")
-        scheduleAutoCommit(milestone: isMilestone)
+        markLocalEdit()
       } catch {
         notify(error.localizedDescription)
         await refresh()

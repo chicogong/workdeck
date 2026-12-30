@@ -465,7 +465,30 @@ struct SyncHistoryActorStat: Decodable, Identifiable, Equatable {
   }
 }
 
+struct SyncPreview: Decodable {
+  let token: String
+  let preview: String
+}
+
+struct SyncSnapshot: Decodable, Equatable {
+  let dirty: Int
+  let behind: Int
+  let hasUpstream: Bool?
+  let lastChecked: String?
+  let checkFailed: Bool?
+  let lastPushError: String?
+  enum CodingKeys: String, CodingKey {
+    case dirty, behind
+    case hasUpstream = "has_upstream"
+    case lastChecked = "last_checked"
+    case checkFailed = "check_failed"
+    case lastPushError = "last_push_error"
+  }
+}
+
 struct SyncHistoryResponse: Decodable, Equatable {
+  let sync: SyncSnapshot?
+  let hookMessage: String?
   let branch: String
   let webURL: String?
   let githubOwner: String?
@@ -478,7 +501,8 @@ struct SyncHistoryResponse: Decodable, Equatable {
   let actors: [SyncHistoryActorStat]
   let commits: [SyncHistoryCommit]
   enum CodingKeys: String, CodingKey {
-    case branch, actors, commits
+    case branch, actors, commits, sync
+    case hookMessage = "hook_message"
     case webURL = "web_url"
     case githubOwner = "github_owner"
     case aheadCount = "ahead_count"

@@ -51,6 +51,15 @@ final class WorkspaceModelTests: XCTestCase {
     XCTAssertNil(record.supersededBy)
   }
 
+  func testSyncSnapshotDistinguishesBehindAndOffline() throws {
+    let raw = Data(#"{"dirty":1,"behind":2,"has_upstream":true,"check_failed":true,"last_checked":"2026-01-01T00:00:00Z"}"#.utf8)
+    let snapshot = try JSONDecoder().decode(SyncSnapshot.self, from: raw)
+    XCTAssertEqual(snapshot.behind, 2)
+    XCTAssertEqual(snapshot.dirty, 1)
+    XCTAssertEqual(snapshot.checkFailed, true)
+    XCTAssertNotNil(snapshot.lastChecked)
+  }
+
   func testSyncAutoPullResultDecodesAllStatuses() throws {
     let pulledJSON = """
       {"status": "pulled", "pulled": true, "dirty": 0, "message": "已自动拉取远端最新提交"}

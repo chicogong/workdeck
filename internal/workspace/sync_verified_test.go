@@ -1,0 +1,122 @@
+package workspace
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestVerifiedSendConditions(t *testing.T) {
+	bare, a, b := setupGitSyncPair(t)
+	git := newGitRunner(context.Background(), a)
+	newCommit := func() (string, string) {
+		t.Helper()
+		if _, err := Dispatch(a, a, Input{Action: "todo.add", Proposal: Proposal{Title: "test", Body: "data"}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gitSync(a, "commit"); err != nil {
+			t.Fatal(err)
+		}
+		head := runGitTest(t, a, "rev-parse", "HEAD")
+		target, err := upstreamTarget(git)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return head, target.token(head)
+	}
+	sha, ticket := newCommit()
+	if _, err := gitSync(a, "auto-pull"); err != nil {
+		t.Fatal(err)
+	}
+	if st := gitSyncStatus(a); st.LastChecked == "" || st.Ahead != 1 {
+		t.Fatal(st)
+	}
+	if _, err := sendAuthorized(a, git, sha, ticket); err != nil {
+		t.Fatal(err)
+	}
+	if runGitTest(t, bare, "rev-parse", "main") != sha {
+		t.Fatal("missing commit")
+	}
+	runGitTest(t, b, "fetch")
+	if st := gitSyncStatus(b); st.Behind != 1 || !st.RecommendSync {
+		t.Fatal(st)
+	}
+	if _, err := gitSyncAutoPullTwoPhase(b); err != nil {
+		t.Fatal(err)
+	}
+	if runGitTest(t, b, "rev-parse", "HEAD") != sha {
+		t.Fatal("peer did not receive")
+	}
+	base := sha
+	sha, ticket = newCommit()
+	path := filepath.Join(a, "scratch")
+	if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, a, "add", "scratch")
+	if _, err := sendAuthorized(a, git, sha, ticket); err == nil {
+		t.Fatal("staged scratch ignored")
+	}
+	runGitTest(t, a, "restore", "--staged", "scratch")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sendAuthorized(a, git, sha, "old"); err == nil {
+		t.Fatal("changed target")
+	}
+	other, next := newCommit()
+	if _, err := sendAuthorized(a, git, sha, ticket); err == nil {
+		t.Fatal("stale HEAD sent")
+	}
+	if _, err := sendAuthorized(a, git, other, next); err == nil {
+		t.Fatal("unapproved ancestors sent")
+	}
+	if runGitTest(t, bare, "rev-parse", "main") != base {
+		t.Fatal("unexpected push")
+	}
+}
+
+func TestPreviewAndHookSelection(t *testing.T) {
+	_, dir, _ := setupGitSyncPair(t)
+	git := newGitRunner(context.Background(), dir)
+	runGitTest(t, dir, "config", "core.hooksPath", ".github/hooks")
+	st, err := gitSyncHooksStatus(dir, git)
+	if err != nil || !strings.Contains(st["hook_path"].(string), ".github/hooks/") {
+		t.Fatal(st, err)
+	}
+	if _, err := gitSyncHooksInstall(dir, git); err == nil {
+		t.Fatal("shared hook path modified")
+	}
+	path := filepath.Join(dir, "catalog.json")
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := previewSync(dir, git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("[]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSyncInput(dir, Input{State: "auto", Ticket: preview.Token}); err == nil {
+		t.Fatal("same-file edit after preview sent")
+	}
+	if _, err := gitSync(dir, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "private.txt"), []byte("local"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, dir, "add", "private.txt")
+	runGitTest(t, dir, "commit", "-m", "local only")
+	head := runGitTest(t, dir, "rev-parse", "HEAD")
+	target, err := upstreamTarget(git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sendAuthorized(dir, git, head, target.token(head)); err == nil {
+		t.Fatal("non-protocol file sent")
+	}
+}
