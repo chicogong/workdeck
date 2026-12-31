@@ -1156,18 +1156,26 @@ func (s *Store) scheduleTick(in Input) (any, error) {
 				report.Skipped++
 				continue
 			}
+			var dueAt time.Time
 			if r.NextRunAt != "" {
-				dueAt, err := time.Parse(time.RFC3339, r.NextRunAt)
-				if err == nil && dueAt.After(nowTime) {
-					report.Skipped++
-					if schedChanged && !in.DryRun {
-						r.log(actor, "schedule.reconcile", "")
-						batch = append(batch, r)
+				parsedDue, err := time.Parse(time.RFC3339, r.NextRunAt)
+				if err == nil {
+					if parsedDue.After(nowTime) {
+						report.Skipped++
+						if schedChanged && !in.DryRun {
+							r.log(actor, "schedule.reconcile", "")
+							batch = append(batch, r)
+						}
+						continue
 					}
-					continue
+					dueAt = parsedDue
 				}
 			}
-			periodKey = localNow.Format("2006-01-02")
+			if !dueAt.IsZero() {
+				periodKey = dueAt.In(loc).Format("2006-01-02T15:04:05")
+			} else {
+				periodKey = localNow.Format("2006-01-02T15:04:05")
+			}
 			nextRunAt = "" // Will be computed when this instance completes.
 			shouldTrigger = true
 
@@ -1281,7 +1289,7 @@ func (s *Store) scheduleRun(in Input, r Record) (any, error) {
 			}
 		}
 	case "after_completion":
-		periodKey = localNow.Format("2006-01-02")
+		periodKey = localNow.Format("2006-01-02T15:04:05")
 		r.NextRunAt = ""
 	case "flexible":
 		pKey, nextBucket, err := flexiblePeriodKeyAndNext(localNow, r.ScheduleSpec)

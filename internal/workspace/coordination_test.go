@@ -164,6 +164,100 @@ func TestSharedPollAndSchedule(t *testing.T) {
 	}
 }
 
+func TestSharedAfterCompletionSameDayHourlyAndManualRun(t *testing.T) {
+	_, a, b, _ := coordinatedFixture(t, false)
+	created, err := Dispatch(a, a, Input{
+		Action:       "schedule.add",
+		HostTag:      "one",
+		Actor:        "human",
+		Proposal:     Proposal{Title: "hourly check", Body: "check"},
+		ScheduleMode: "after_completion",
+		ScheduleSpec: "1h",
+		Timezone:     "UTC",
+		Target:       "todo",
+		Now:          "2026-12-31T08:00:00Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched := created.(Record)
+	if _, err := gitSync(a, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, b, "pull", "--ff-only")
+
+	tick := func(dir, now string) TickReport {
+		t.Helper()
+		v, e := Dispatch(dir, dir, Input{Action: "schedule.tick", WithSync: true, HostTag: "one", Now: now})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.(TickReport)
+	}
+
+	// First run on 2026-12-31 at 08:00 UTC.
+	rep1 := tick(a, "2026-12-31T08:00:00Z")
+	if rep1.Triggered != 1 || len(rep1.Created) != 1 || rep1.SyncError != "" {
+		t.Fatalf("expected first trigger, got %+v", rep1)
+	}
+	inst1 := rep1.Created[0]
+
+	// Complete inst1 and set NextRunAt to 1h later on the same day (09:30 UTC).
+	if _, err := Dispatch(a, a, Input{Action: "todo.set", ID: inst1.ID, State: "completed", Actor: "human"}); err != nil {
+		t.Fatal(err)
+	}
+	// Pin NextRunAt deterministically to same-day 09:30 UTC so test does not depend on wall-clock time.
+	if _, err := loadStoreSubdirs(a, true, []string{"schedules"}, nil, func(st *Store) (any, error) {
+		sr := st.Records[sched.ID]
+		sr.NextRunAt = "2026-12-31T09:30:00Z"
+		return nil, st.save(sr)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(a, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, b, "pull", "--ff-only")
+
+	// Second hourly run on the SAME day (2026-12-31T09:35:00Z) must trigger.
+	rep2 := tick(a, "2026-12-31T09:35:00Z")
+	if rep2.Triggered != 1 || len(rep2.Created) != 1 || rep2.SyncError != "" {
+		t.Fatalf("expected same-day hourly trigger, got %+v", rep2)
+	}
+	inst2 := rep2.Created[0]
+	if inst2.PeriodKey == inst1.PeriodKey {
+		t.Fatalf("expected distinct period keys, got %q", inst2.PeriodKey)
+	}
+
+	// Second host ticking the same due slot must not duplicate.
+	if dup := tick(b, "2026-12-31T09:36:00Z"); dup.Triggered != 0 || dup.SyncError != "" {
+		t.Fatalf("expected duplicate tick skipped on host b, got %+v", dup)
+	}
+
+	// Complete inst2, then manually run on the SAME day (10:00 UTC) must succeed.
+	if _, err := Dispatch(a, a, Input{Action: "todo.set", ID: inst2.ID, State: "completed", Actor: "human"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(a, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	manualOut, err := Dispatch(a, a, Input{
+		Action:   "schedule.run",
+		ID:       sched.ID,
+		HostTag:  "one",
+		Actor:    "human",
+		WithSync: true,
+		Now:      "2026-12-31T10:00:00Z",
+	})
+	if err != nil {
+		t.Fatalf("expected same-day manual run to succeed, got %v", err)
+	}
+	inst3 := manualOut.(Record)
+	if inst3.PeriodKey == inst2.PeriodKey || inst3.PeriodKey == inst1.PeriodKey {
+		t.Fatalf("expected distinct manual period key, got %q", inst3.PeriodKey)
+	}
+}
+
 func TestBlockedClaimAndAttachmentBoundaries(t *testing.T) {
 	bare, a, _, r := coordinatedFixture(t, false)
 	if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
