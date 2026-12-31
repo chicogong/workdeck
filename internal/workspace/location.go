@@ -77,6 +77,9 @@ func resolveLocation(root, data string) (Location, error) {
 // An upgrade takes a consistent copy before publishing the new location. Keep
 // the original intact and never combine two independently edited stores.
 func (l Location) prepare() error {
+	if err := guardCloudCheckout(l.Data); err != nil {
+		return err
+	}
 	legacy := filepath.Join(preferencesDir(), "Workspace")
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -135,4 +138,17 @@ func (l Location) prepare() error {
 		}
 	}
 	return initDir(l.Data)
+}
+
+// An explicit non-default sandbox path is still usable for local demos/tests.
+// A cloud agent must never manufacture a missing shared checkout.
+func guardCloudCheckout(dir string) error {
+	cloud := os.Getenv("WORKDECK_CLOUD") == "1" || os.Getenv("CODEX_ENVIRONMENT_ID") != "" || os.Getenv("CODESPACES") == "true" || os.Getenv("GITPOD_WORKSPACE_ID") != ""
+	if !cloud || filepath.Base(filepath.Clean(dir)) != ".workdeck" {
+		return nil
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, fm)); err != nil || string(raw) != manifest {
+		return errors.New("云端缺少有效的 .workdeck，已停止初始化。先运行 workdeck workspace.paths，恢复既有数据仓并核对分支和上游")
+	}
+	return nil
 }

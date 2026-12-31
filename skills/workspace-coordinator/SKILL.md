@@ -23,7 +23,7 @@ description: Initialize a WorkDeck workspace and its document catalog, or organi
 
 ## 周期性任务（`SCHED-*`）
 
-用 `workdeck schedule list` 或 `workdeck schedule list --due` 查看跨设备同步的周期性任务模板。按任务性质选择模式：固定时间巡检/汇报用 `--mode fixed`（支持 5 段 Cron 或 `daily@09:00` / `weekly@mon 09:00` / `monthly@1 09:00`），完成后顺延的维护任务用 `--mode after_completion`（如 `7d`、`2w`、`1m`），弹性窗口任务用 `--mode flexible`（`weekly`/`monthly`/`quarterly`）。需要落地本期实例时执行 `workdeck schedule tick`（可先 `--dry-run` 预览）；本机 macOS 后台心跳用 `workdeck schedule install-daemon --with-sync` 一键启用（静默兼顾到期派生与 `sync auto`，不产生垃圾待办）。
+用 `workdeck schedule list` 或 `workdeck schedule list --due` 查看跨设备同步的周期性任务模板。按任务性质选择模式：固定时间巡检/汇报用 `--mode fixed`（支持 5 段 Cron 或 `daily@09:00` / `weekly@mon 09:00` / `monthly@1 09:00`），完成后顺延的维护任务用 `--mode after_completion`（如 `7d`、`2w`、`1m`），弹性窗口任务用 `--mode flexible`（`weekly`/`monthly`/`quarterly`）。共享仓先用 `workdeck schedule tick --host TAG --dry-run` 预览。核对唯一绑定主机和已有实例，停用旧调度器后才在指定主机运行 `workdeck schedule tick --host TAG --with-sync` 或 `workdeck schedule install-daemon --host TAG --with-sync`。检查 `sync_error` 和 `host_skipped`。
 
 ## 多 Agent 名册、智能排班与省额度控制（Super Agent 代办）
 

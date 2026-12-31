@@ -43,11 +43,11 @@ function parseBracketMeta(r) {
       const token = (m[1] || m[2] || "").trim();
       const rest = title.slice(m[0].length).trim();
       if (!rest) break;
-      if (!prio && /^P[0-4]$/i.test(token)) {
-        prio = token.toUpperCase();
+      if (/^P[0-4]$/i.test(token)) {
+        if (!prio) prio = token.toUpperCase();
         title = rest;
-      } else if (!tag && token.length <= 16) {
-        tag = token;
+      } else if ((!tag && token.length <= 16) || token.toLowerCase() === tag.toLowerCase()) {
+        if (!tag) tag = token;
         title = rest;
       } else {
         break;

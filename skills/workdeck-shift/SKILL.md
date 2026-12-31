@@ -17,15 +17,16 @@ Run a single, self-contained WorkDeck shift so the user never has to repeat dail
 2. Inspect the live WorkDeck workspace (`--dir ~/Github/.workdeck`) in read-only mode first:
 
 ```bash
-WD="workdeck --dir $HOME/Github/.workdeck"
-$WD status
-$WD task list --status ready
-$WD task list --status doing
-$WD task list --status verify
-$WD todo list --open
+actor=codex  # Set to the actual executor.
+wd() { workdeck --dir "$HOME/Github/.workdeck" "$@"; }
+wd status
+wd list --state verify
+wd list --state blocked
+wd todo list --state todo --priority P1
+wd next --actor "$actor"
 ```
 
-3. Read the catalog or recent ship log when strategic context is needed (`$WD catalog list`, `$WD sync history --limit 15`).
+3. Read the catalog or recent ship log when strategic context is needed (`wd catalog`, `wd sync history --limit 15`).
 
 ## Layer 1: Quick Wins (Claim and Ship 1-3 Tasks)
 
@@ -39,10 +40,10 @@ Select 1 to 3 `ready` tasks or open TODOs that satisfy ALL of these criteria:
 
 For each selected task:
 
-1. Claim it immediately to prevent parallel agent collisions:
+1. Read the latest ID and revision. Claim only authorized work. In a shared workspace, stop on pending_claim and wait for confirmed=true on the executing host.
 
 ```bash
-$WD task claim <TASK_ID> --by <agent>
+wd claim "$task_id" --actor "$actor" --revision "$revision"
 ```
 
 2. Execute in an isolated git worktree (never edit a repo's clean `main` checkout directly):
@@ -55,8 +56,8 @@ git -C <repo> worktree add /tmp/<repo>-<short-slug> -b <type>/<short-slug>
 4. Record progress and handoff cleanly in WorkDeck:
 
 ```bash
-$WD task check <TASK_ID> --summary "<what was verified>"
-$WD task report <TASK_ID> --summary "<outcome, commit SHA, and verification results>"
+wd check "$task_id" --actor "$actor" --index "$index"
+wd report "$task_id" --actor "$actor" --note "$outcome" --steps "$steps" --evidence "$evidence"
 ```
 
 5. Never push to remote, merge to `main`, publish packages, or trigger destructive actions unless the user explicitly authorized it in the current session. If host-only push or build is needed, leave the worktree commit SHA in the task report or assign a handoff note to `grok-bot`.

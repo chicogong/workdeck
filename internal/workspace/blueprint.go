@@ -48,7 +48,7 @@ Keep private workspaces Private. Never commit secrets, API keys, credentials, or
 1. **CLI-only writes**: Always create or update records in inbox/, todos/, tasks/, and catalog/ via the workdeck CLI or workdeck mcp. Never hand-create or rename Markdown files in those directories.
 2. **Tag the source (--actor)**: Always pass --actor <source> (cursor, claude, codex, gemini, chatgpt, github-issue, human, or teammate handle).
 3. **Priority & suggestions**: Use P0-P4 (default P2). External or cloud-agent proposals should enter as workdeck suggestion add.
-4. **Attachment guardrail (attachments/)**: Keep review screenshots under 1 MiB (hard auto-sync cap 5 MiB). Never commit videos (.mp4, .mov, .mkv, .webm, .avi, .m4v).
+4. **Attachment guardrail (attachments/)**: Keep review screenshots strictly under 1 MiB (1,048,576 bytes). Never commit videos (.mp4, .mov, .mkv, .webm, .avi, .m4v).
 5. **PR boundary**: Cloud agents or collaborators modifying existing TASK-* records should work on a branch and open a PR so validate.yml verifies schema integrity.
 `,
 	},
@@ -57,10 +57,6 @@ Keep private workspaces Private. Never commit secrets, API keys, credentials, or
 		mode: 0755,
 		body: `#!/bin/sh
 set -eu
-
-if [ "${WORKDECK_SKIP_PRE_PUSH:-0}" = "1" ]; then
-  exit 0
-fi
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
@@ -73,13 +69,22 @@ for f in .workdeck-pending.json .coordinator-chat.lock coordinator-thread coordi
 done
 
 if ! command -v workdeck >/dev/null 2>&1; then
-  echo "pre-push: workdeck CLI not found in PATH; skipping local schema check." >&2
-  exit 0
+  echo "pre-push: install WorkDeck CLI before pushing" >&2
+  exit 1
 fi
 
-workdeck --dir "$repo_root" brief >/dev/null
-workdeck --dir "$repo_root" list >/dev/null
-workdeck --dir "$repo_root" inbox list >/dev/null
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+while read -r local_ref sha remote_ref remote_sha; do
+  case "$sha" in *[!0]*) ;; *) continue ;; esac
+  tree="$tmp/$sha"
+  mkdir -p "$tree"
+  GIT_INDEX_FILE="$tmp/index" git read-tree "$sha"
+  GIT_INDEX_FILE="$tmp/index" git checkout-index --all --prefix="$tree/"
+  workdeck --dir "$tree" --catalog-root "$tmp" brief >/dev/null
+  workdeck --dir "$tree" --catalog-root "$tmp" todo list --include-archived >/dev/null
+  workdeck --dir "$tree" --catalog-root "$tmp" schedule list >/dev/null
+done
 `,
 	},
 	{
@@ -240,6 +245,9 @@ func ensureRuntimeGitExclude(dir string) {
 // syncInit scaffolds missing workspace governance files non-destructively,
 // initializes a standalone Git repository if needed, and activates .githooks/pre-push.
 func syncInit(dir string) (any, error) {
+	if err := guardCloudCheckout(dir); err != nil {
+		return nil, err
+	}
 	if err := initDir(dir); err != nil {
 		return nil, err
 	}
@@ -288,8 +296,11 @@ func syncInit(dir string) (any, error) {
 		gitInited = true
 	}
 	hooksConfigured := false
-	if _, err := runGit("config", "core.hooksPath", ".githooks"); err == nil {
-		hooksConfigured = true
+	if current, e := runGit("config", "--get", "core.hooksPath"); e == nil {
+		hooksConfigured = current == ".githooks"
+	} else if files, _ := filepath.Glob(filepath.Join(dir, ".git", "hooks", "*")); !hasCustomGitHooks(files) {
+		_, err := runGit("config", "core.hooksPath", ".githooks")
+		hooksConfigured = err == nil
 	}
 	msg := fmt.Sprintf("已初始化工作区同步模板（新增 %d 个文件，保留 %d 个已有文件）", len(created), len(skipped))
 	if gitInited {
@@ -303,4 +314,13 @@ func syncInit(dir string) (any, error) {
 		"skipped":          skipped,
 		"message":          msg,
 	}, nil
+}
+
+func hasCustomGitHooks(files []string) bool {
+	for _, file := range files {
+		if !strings.HasSuffix(file, ".sample") {
+			return true
+		}
+	}
+	return false
 }

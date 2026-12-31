@@ -91,6 +91,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
   let occurrences, failureThreshold: Int?
   let autoReady: Bool?
   let verify: Bool?
+  let review, approved: Bool?
   let needDecision: Bool?
   let lastPoll: String?
   let url, shape, blueprint, nextStep, target: String?
@@ -107,7 +108,7 @@ struct WorkRecord: Decodable, Identifiable, Equatable {
       evidence, steps, issues, planBy, reportBy
     case lastPoll, url, shape, blueprint, nextStep, target, repos, source, checks, history, tags,
       category, score, comments
-    case timezone, severity, occurrences, verify
+    case timezone, severity, occurrences, verify, review, approved
     case sourceChannel = "source_channel"
     case issueURL = "issue_url"
     case sessionRef = "session_ref"
@@ -479,7 +480,41 @@ struct SyncHistoryActorStat: Decodable, Identifiable, Equatable {
   }
 }
 
+struct ScheduleTickResult: Decodable {
+  let triggered: Int
+  let syncError: String?
+  let hostSkipped: [String]?
+  enum CodingKeys: String, CodingKey {
+    case triggered
+    case syncError = "sync_error"
+    case hostSkipped = "host_skipped"
+  }
+}
+
+struct SyncPreview: Decodable {
+  let token: String
+  let preview: String
+}
+
+struct SyncSnapshot: Decodable, Equatable {
+  let dirty: Int
+  let behind: Int
+  let hasUpstream: Bool?
+  let lastChecked: String?
+  let checkFailed: Bool?
+  let lastPushError: String?
+  enum CodingKeys: String, CodingKey {
+    case dirty, behind
+    case hasUpstream = "has_upstream"
+    case lastChecked = "last_checked"
+    case checkFailed = "check_failed"
+    case lastPushError = "last_push_error"
+  }
+}
+
 struct SyncHistoryResponse: Decodable, Equatable {
+  let sync: SyncSnapshot?
+  let hookMessage: String?
   let branch: String
   let webURL: String?
   let githubOwner: String?
@@ -492,7 +527,8 @@ struct SyncHistoryResponse: Decodable, Equatable {
   let actors: [SyncHistoryActorStat]
   let commits: [SyncHistoryCommit]
   enum CodingKeys: String, CodingKey {
-    case branch, actors, commits
+    case branch, actors, commits, sync
+    case hookMessage = "hook_message"
     case webURL = "web_url"
     case githubOwner = "github_owner"
     case aheadCount = "ahead_count"
@@ -614,7 +650,9 @@ extension WorkRecord {
     guard let ts = workDate(updated) else { return false }
     return Date().timeIntervalSince(ts) > staleDoingThreshold
   }
+  var canReportAsHuman: Bool { owner == "human" && isReadyToVerify }
   var isReadyToVerify: Bool {
+    if review == true && approved != true { return false }
     guard isTask, state == "doing", let checks, !checks.isEmpty else { return false }
     return checks.allSatisfy(\.done)
   }

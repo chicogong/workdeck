@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -56,6 +57,9 @@ type StatusHighlights struct {
 
 // GitSyncStatus summarizes local Git cleanliness for a .workdeck data repository.
 type GitSyncStatus struct {
+	Behind                  int    `json:"behind"`
+	LastChecked             string `json:"last_checked,omitempty"`
+	CheckFailed             bool   `json:"check_failed,omitempty"`
 	Git                     bool   `json:"git"`
 	Branch                  string `json:"branch,omitempty"`
 	HasUpstream             bool   `json:"has_upstream,omitempty"`
@@ -72,14 +76,15 @@ type GitSyncStatus struct {
 
 // WorkspaceStatus is returned by `workdeck status`.
 type WorkspaceStatus struct {
-	Workspace    string               `json:"workspace"`
-	Version      string               `json:"version"`
-	Counts       StatusCounts         `json:"counts"`
-	Highlights   StatusHighlights     `json:"highlights"`
-	SchedulesDue []ScheduleDueSummary `json:"schedules_due"`
-	OpenNotices  []CompactRecord      `json:"open_notices"`
-	StaleChecked []StaleCheckedTask   `json:"stale_checked,omitempty"`
-	Sync         GitSyncStatus        `json:"sync"`
+	PriorityWarnings []string             `json:"priority_warnings,omitempty"`
+	Workspace        string               `json:"workspace"`
+	Version          string               `json:"version"`
+	Counts           StatusCounts         `json:"counts"`
+	Highlights       StatusHighlights     `json:"highlights"`
+	SchedulesDue     []ScheduleDueSummary `json:"schedules_due"`
+	OpenNotices      []CompactRecord      `json:"open_notices"`
+	StaleChecked     []StaleCheckedTask   `json:"stale_checked,omitempty"`
+	Sync             GitSyncStatus        `json:"sync"`
 }
 
 func compactRecord(r Record) CompactRecord {
@@ -212,6 +217,8 @@ func sortHighlights(items []CompactRecord) {
 	})
 }
 
+var priorityLabel = regexp.MustCompile(`(?i)^(?:\[[^\]]{1,24}\]|【[^】]{1,24}】)?\s*[\[【](P[0-4])[\]】]`)
+
 func (s *Store) status() WorkspaceStatus {
 	records := s.list()
 	byState, byPriority, byType := summarizeRecords(records)
@@ -223,8 +230,17 @@ func (s *Store) status() WorkspaceStatus {
 	verify := []CompactRecord{}
 	highPriority := []CompactRecord{}
 	pendingSuggestions := 0
+	var warnings []string
 
 	for _, r := range records {
+		if folder(r.ID) == "todos" && r.State == "todo" {
+			label := priorityLabel.FindStringSubmatch(strings.TrimSpace(r.Title))
+			if r.Priority == "" {
+				warnings = append(warnings, r.ID+" 缺少优先级")
+			} else if len(label) > 1 && !strings.EqualFold(label[1], r.Priority) {
+				warnings = append(warnings, r.ID+" 标题与字段不一致，按 "+r.Priority+" 展示")
+			}
+		}
 		if folder(r.ID) == "inbox" && strings.EqualFold(r.Kind, "suggestion") && strings.EqualFold(r.SuggestionState, "pending") {
 			pendingSuggestions++
 		}
@@ -243,7 +259,8 @@ func (s *Store) status() WorkspaceStatus {
 	sortHighlights(verify)
 	sortHighlights(highPriority)
 
-	return WorkspaceStatus{
+	sort.Strings(warnings)
+	return WorkspaceStatus{PriorityWarnings: warnings,
 		Workspace: s.Dir,
 		Version:   strings.TrimSpace(workdeck.Version),
 		Counts: StatusCounts{
@@ -272,7 +289,7 @@ func gitSyncStatus(dir string) GitSyncStatus {
 	defer cancel()
 	gitRaw := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "WORKDECK_SKIP_PRE_PUSH=1")
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 		b, e := cmd.CombinedOutput()
 		if e != nil {
 			return "", e
@@ -298,10 +315,10 @@ func gitSyncStatus(dir string) GitSyncStatus {
 	}
 	_, upErr := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 	hasUpstream := upErr == nil
-	ahead := 0
+	ahead, behind := 0, 0
 	if hasUpstream {
-		if raw, aerr := git("rev-list", "--count", "@{u}..HEAD"); aerr == nil {
-			_, _ = fmt.Sscanf(raw, "%d", &ahead)
+		if raw, aerr := git("rev-list", "--left-right", "--count", "HEAD...@{u}"); aerr == nil {
+			_, _ = fmt.Sscan(raw, &ahead, &behind)
 		}
 	}
 	porcelain, _ := gitRaw("status", "--porcelain", "-uall")
@@ -318,19 +335,23 @@ func gitSyncStatus(dir string) GitSyncStatus {
 	}
 	dirty := modified + untracked
 	syncSt := loadSyncRateLimitState(dir)
-	recommend := dirty > 0 || ahead > 0 || syncSt.ConsecutivePushFailures > 0
+	o := observation(dir, git)
+	recommend := dirty > 0 || ahead > 0 || behind > 0 || o.CheckFailed || syncSt.ConsecutivePushFailures > 0
 	recText := ""
 	if recommend {
-		recText = "workdeck sync auto"
+		recText = "workdeck sync preview"
+		if dirty == 0 && ahead == 0 && hasUpstream {
+			recText = "workdeck sync auto-pull"
+		}
 	}
 	res := GitSyncStatus{
-		Git:            true,
-		Branch:         branch,
-		HasUpstream:    hasUpstream,
-		Dirty:          dirty,
-		Modified:       modified,
-		Untracked:      untracked,
-		Ahead:          ahead,
+		Git:         true,
+		Branch:      branch,
+		HasUpstream: hasUpstream,
+		Dirty:       dirty,
+		Modified:    modified,
+		Untracked:   untracked,
+		Ahead:       ahead, Behind: behind, LastChecked: o.LastChecked, CheckFailed: o.CheckFailed,
 		RecommendSync:  recommend,
 		Recommendation: recText,
 	}

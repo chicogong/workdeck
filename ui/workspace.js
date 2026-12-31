@@ -666,7 +666,7 @@ function schedulesPage() {
         ? t("LaunchAgent 已写入但尚未加载", "LaunchAgent installed but not loaded")
         : t("尚未启用本机后台心跳（任意 AI 与手动触发仍可随时使用）", "Local LaunchAgent not enabled (AI & manual runs still work)")
     : t("本机 macOS 单心跳状态（com.aimake.workdeck.tick）", "macOS LaunchAgent status (com.aimake.workdeck.tick)");
-  const daemonCard = `<div class="daemon-bar ${daemonOk ? "is-ok" : ""}"><div class="grow"><strong>${esc(daemonText)}</strong><small>${esc(t("所有周期模板存于 .workdeck/schedules/ 随 Git 跨电脑同步；换电脑只需运行一次 ", "Templates live in .workdeck/schedules/ and sync via Git. On a new Mac run "))}<code>workdeck schedule install-daemon</code>${esc(t("。", "."))}</small></div><div class="head-buttons">${btn(t("复制启用命令", "Copy Command"), "schedule.daemon.copy", "", "secondary small")}${btn(t("刷新状态", "Refresh"), "schedule.daemon.refresh", "", "text-btn")}</div></div>`;
+  const daemonCard = `<div class="daemon-bar ${daemonOk ? "is-ok" : ""}"><div class="grow"><strong>${esc(daemonText)}</strong><small>${esc(t("所有周期模板存于 .workdeck/schedules/ 随 Git 跨电脑同步；先停用旧主机，将 HOST_TAG 替换为已绑定的唯一主机标签，再运行 ", "Templates live in .workdeck/schedules/ and sync via Git. Stop the previous scheduler and replace HOST_TAG with the designated host before running "))}<code>workdeck schedule install-daemon --host HOST_TAG --with-sync</code>${esc(t("。", "."))}</small></div><div class="head-buttons">${btn(t("复制启用命令", "Copy Command"), "schedule.daemon.copy", "", "secondary small")}${btn(t("刷新状态", "Refresh"), "schedule.daemon.refresh", "", "text-btn")}</div></div>`;
   const filterBar = `<div class="subfilter-bar">${runTabs}<span class="subfilter-sep">|</span>${stateTabs}<span class="subfilter-sep">|</span>${modeTabs}</div>`;
   const rowsHtml = list.length
     ? list.map(scheduleRow).join("")
@@ -1457,8 +1457,8 @@ async function deskAction(a, arg) {
       return true;
     case "schedule.daemon.copy":
       await copyText(
-        "workdeck schedule install-daemon",
-        "已复制启动命令：workdeck schedule install-daemon",
+        "workdeck schedule install-daemon --host HOST_TAG --with-sync",
+        "已复制启动命令：workdeck schedule install-daemon --host HOST_TAG --with-sync",
       );
       return true;
     case "product":
@@ -1839,6 +1839,8 @@ async function deskAction(a, arg) {
     }
     case "sync": {
       if (syncProgress.running) return true;
+      const preview = await api("sync", { state: "preview" });
+      if (!window.confirm(t("整批同步将提交协议文件并发送全部待推提交。请核对后确认。", "Commit workspace files and push all pending commits?") + "\n\n" + preview.preview)) return true;
       syncProgress = {
         running: true,
         step: "1/3 扫描工作区变更与附件体积…",
@@ -1855,7 +1857,7 @@ async function deskAction(a, arg) {
           percent: 62,
         };
         renderOverview();
-        const res = await api("sync", { state: arg || "auto" });
+        const res = await api("sync", { state: arg || "auto", ticket: preview.token });
         syncProgress = {
           ...syncProgress,
           step: "3/3 校验并刷新工作区视图…",
@@ -1876,7 +1878,7 @@ async function deskAction(a, arg) {
           running: false,
           step: "",
           percent: 100,
-          detail: `${now} 完成 · ${summary}`,
+          detail: now + " · " + (res?.message || summary),
           error: "",
         };
         renderOverview();
@@ -2012,16 +2014,19 @@ async function captureSubmit(form) {
 }
 async function checkSyncStatus() {
   try {
-    const raw = await api("sync", { state: "status" });
-    const lines = String(raw || "").split("\n").map((x) => x.trim()).filter(Boolean);
-    const dirty = lines.filter((x) => !x.startsWith("##")).length;
-    const ahead = lines.some((x) => x.startsWith("##") && /ahead\s+\d+/i.test(x));
-    syncState = {
-      available: true,
-      label: dirty > 0 ? `${dirty} 项变更待同步` : ahead ? "有提交待推送" : "已是最新",
-    };
+    const info = await api("sync", { state: "info" });
+    const st = info.sync || {};
+    const parts = [info.branch, (st.dirty || 0) + " 未提交"];
+    if (info.has_upstream) {
+      parts.push("↑" + (st.ahead || 0) + " ↓" + (st.behind || 0));
+      if (st.ahead && st.behind) parts.push("已分叉");
+      if (st.check_failed) parts.push("远端状态未知");
+      parts.push(st.last_checked ? "上次联网 " + st.last_checked : "仅本地缓存");
+      if (st.last_push_error) parts.push("发送失败，请检查待推提交");
+    } else parts.push("无上游");
+    syncState = { available: info.git, label: parts.filter(Boolean).join(" · ") };
   } catch {
-    syncState = { available: false, label: "未配置远端" };
+    syncState = { available: true, label: "同步状态未知，请检查工作区" };
   }
   renderOverview();
 }
@@ -2097,7 +2102,7 @@ async function boot() {
       records = brief.records;
     } else if (action === "bindagent" || action === "registeragent") {
       records = (await api("brief")).records;
-    } else if (["reopen", "delegate", "edit", "reclaim", "schedule.edit"].includes(action)) {
+    } else if (["reopen", "delegate", "edit", "reclaim", "quickverify", "schedule.edit"].includes(action)) {
       records = [await api("show", {id})];
     }
     current = id;

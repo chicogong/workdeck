@@ -119,24 +119,9 @@ import UserNotifications
     }
   }
   @Published var autoPullNotice = ""
-  @Published var autoCommitMilestonesEnabled: Bool = {
-    if UserDefaults.standard.object(forKey: "workdeck.autoCommitMilestones") == nil { return true }
-    return UserDefaults.standard.bool(forKey: "workdeck.autoCommitMilestones")
-  }() {
-    didSet {
-      UserDefaults.standard.set(autoCommitMilestonesEnabled, forKey: "workdeck.autoCommitMilestones")
-      if !autoCommitMilestonesEnabled {
-        pendingLocalCommitTask?.cancel()
-        pendingRemotePushTask?.cancel()
-      }
-    }
-  }
   private var autoPulling = false
   private var lastAutoPullCheckAt: Date = .distantPast
   private var lastAutoPullNotifiedStatus = ""
-  private var pendingLocalCommitTask: Task<Void, Never>?
-  private var pendingLocalCommitIsMilestone = false
-  private var pendingRemotePushTask: Task<Void, Never>?
   var syncHelpText: String {
     if !syncAvailable {
       return "点击原地开启 Git 同步结构（只补不盖，不丢已有记录）"
@@ -212,19 +197,35 @@ import UserNotifications
     shipLogActorsCache[window] = (recordsVersion, built)
     return built
   }
+  private func schedulerHost() -> String? {
+    guard syncAvailable else { return "" }
+    let alert = NSAlert()
+    alert.messageText = L("输入本机调度标签并联网确认", "Enter the scheduler host to confirm online")
+    alert.informativeText = L("只允许已绑定的主机派发。", "Only the designated host may dispatch.")
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+    alert.accessoryView = field
+    alert.addButton(withTitle: L("确认", "Confirm"))
+    alert.addButton(withTitle: L("取消", "Cancel"))
+    guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+    return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
   func runSchedule(_ r: WorkRecord) {
-    act("schedule.run", r)
-    notify(L("已触发立即运行：\(r.title)", "Started run: \(r.title)"))
+    guard let host = schedulerHost() else { return }
+    act("schedule.run", r, ["host_tag": host])
   }
   func tickSchedules() {
-    guard !busy else { return }
+    guard !busy, let host = schedulerHost() else { return }
     busy = true
     Task {
       defer { busy = false }
       do {
-        _ = try await api.request("schedule.tick", ["actor": "human"])
+        let result = try await api.get(ScheduleTickResult.self, "schedule.tick",
+          ["actor": "human", "host_tag": host, "with_sync": syncAvailable])
         await refresh()
-        notify(L("已检查并触发到期周期任务", "Checked and triggered due schedules"))
+        if let error = result.syncError, !error.isEmpty { notify(error); return }
+        let skipped = result.hostSkipped?.count ?? 0
+        notify(L("生成 \(result.triggered) 项，主机未匹配 \(skipped) 项",
+                 "Created \(result.triggered), skipped \(skipped) due to host binding"))
       } catch { notify(error.localizedDescription) }
     }
   }
@@ -1265,7 +1266,7 @@ import UserNotifications
     Task {
       do {
         _ = try await api.request("sync", ["state": "hooks-install"])
-        self.notify(L("已启用 post-commit 自动推送 Hook（首次秒推 / 60s 合并）", "Enabled post-commit auto-push hook"))
+        self.notify(L("已安装单次授权钩子，普通提交保留在本机", "Installed opt-in hook. Normal commits stay local."))
         self.loadSyncHistory()
       } catch {
         self.notify(error.localizedDescription)
@@ -1352,10 +1353,28 @@ import UserNotifications
     Task {
       defer { syncing = false }
       do {
-        try? await Task.sleep(nanoseconds: 140_000_000)
+        let preview = try await api.get(SyncPreview.self, "sync", ["state": "preview"])
+        let alert = NSAlert()
+        alert.messageText = L("确认整批同步？", "Sync the whole batch?")
+        alert.informativeText = L("将提交协议文件，并发送全部待推提交。请核对变更及历史。", "Commit workspace files and send all pending commits. Check the files and history.")
+        let list = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 200))
+        let text = NSTextView(frame: list.bounds)
+        text.isEditable = false
+        text.isVerticallyResizable = true
+        text.string = preview.preview
+        list.documentView = text
+        list.hasVerticalScroller = true
+        alert.accessoryView = list
+        alert.addButton(withTitle: L("取消", "Cancel"))
+        alert.addButton(withTitle: L("确认同步", "Sync"))
+        guard alert.runModal() == .alertSecondButtonReturn else {
+          syncStep = ""
+          syncProgress = 0
+          return
+        }
         syncProgress = 0.62
         syncStep = "2/3 提交、拉取并推送远端…"
-        let result = try await api.get(SyncAutoResult.self, "sync", ["state": "auto"])
+        let result = try await api.get(SyncAutoResult.self, "sync", ["state": "auto", "ticket": preview.token])
         syncProgress = 0.90
         syncStep = "3/3 校验并刷新工作区…"
         await refresh()
@@ -1374,7 +1393,8 @@ import UserNotifications
         let detail = ops.joined(separator: " · ")
         syncProgress = 1.0
         syncStep = ""
-        syncDetail = detail
+        syncDetail = result.message ?? detail
+        loadSyncHistory()
         if let msg = result.message, !msg.isEmpty {
           notify(msg)
         } else {
@@ -1388,46 +1408,10 @@ import UserNotifications
       }
     }
   }
-  func scheduleAutoCommit(milestone: Bool) {
-    guard autoCommitMilestonesEnabled, syncAvailable else { return }
-    if !milestone && pendingLocalCommitTask != nil && pendingLocalCommitIsMilestone {
-      return
-    }
-    pendingLocalCommitTask?.cancel()
-    pendingLocalCommitIsMilestone = milestone
-    let delayNs: UInt64 = milestone ? 3_000_000_000 : 90_000_000_000
-    pendingLocalCommitTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: delayNs)
-      guard let self, !Task.isCancelled else { return }
-      self.pendingLocalCommitTask = nil
-      self.pendingLocalCommitIsMilestone = false
-      guard self.autoCommitMilestonesEnabled, self.syncAvailable, !self.syncing else { return }
-      do {
-        let res = try await self.api.get(SyncAutoResult.self, "sync", ["state": "commit"])
-        if res.committed {
-          self.syncDetail = "已本地提交：" + ((res.commitSubject?.isEmpty == false ? res.commitSubject : res.summary) ?? "工作区变更")
-          if self.syncHasUpstream {
-            self.scheduleThrottledRemotePush()
-          }
-        }
-      } catch {
-        // Silent fallback: never interrupt user flow on background local commit.
-      }
-    }
-  }
-  private func scheduleThrottledRemotePush() {
-    pendingRemotePushTask?.cancel()
-    pendingRemotePushTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: 60_000_000_000)
-      guard let self, !Task.isCancelled else { return }
-      self.pendingRemotePushTask = nil
-      guard self.autoCommitMilestonesEnabled, self.syncAvailable, self.syncHasUpstream, !self.syncing else { return }
-      do {
-        _ = try await self.api.get(SyncAutoResult.self, "sync", ["state": "auto"])
-      } catch {
-        // Respects server-side 429 cooldown and avoids intrusive alerts.
-      }
-    }
+  private func markLocalEdit() {
+    guard syncAvailable else { return }
+    syncDetail = L("已保存到本机，发送前请预览", "Saved locally. Preview before sending.")
+    loadSyncHistory()
   }
   func autoPullIfEnabled(reason: String) async {
     guard autoPullEnabled, !syncing, !autoPulling else { return }
@@ -1444,7 +1428,10 @@ import UserNotifications
     guard syncAvailable, syncHasUpstream else { return }
     do {
       let result = try await api.get(SyncAutoPullResult.self, "sync", ["state": "auto-pull"])
-      if result.pulled {
+      loadSyncHistory()
+      if result.status == "pending_push" {
+        autoPullNotice = result.message ?? L("本机仍有待推提交", "Local commits pending")
+      } else if result.pulled {
         autoPullNotice = ""
         lastAutoPullNotifiedStatus = ""
         await refresh()
@@ -1463,7 +1450,8 @@ import UserNotifications
         lastAutoPullNotifiedStatus = ""
       }
     } catch {
-      // Transient network errors during background auto-pull stay non-intrusive.
+      autoPullNotice = L("远端状态未知，自动拉取失败", "Remote unknown. Auto-pull failed.") + " " + error.localizedDescription
+      loadSyncHistory()
     }
   }
   func refresh() async {
@@ -1515,7 +1503,7 @@ import UserNotifications
           route = nil
         }
         after?()
-        scheduleAutoCommit(milestone: false)
+        markLocalEdit()
       } catch {
         notify(error.localizedDescription)
         await refresh()
@@ -1537,20 +1525,19 @@ import UserNotifications
       }
     }
   }
-  func quickVerify(_ r: WorkRecord) {
-    let lastProgress = (r.history ?? []).reversed().first(where: { $0.action == "progress" && !($0.note ?? "").isEmpty })?.note
-    let count = r.checks?.count ?? 0
-    let note = (r.report?.isEmpty == false ? r.report! : nil) ?? lastProgress ?? "全部 \(count) 项验收标准已完成，转入待验收"
-    let evidence = (r.evidence?.isEmpty == false ? r.evidence! : nil) ?? "验收清单 \(count)/\(count) 已全部勾选完成"
-    let steps = (r.steps?.isEmpty == false ? r.steps! : nil) ?? "请按验收清单逐项核验并确认"
-    var extra: [String: Any] = [
-      "actor": r.owner ?? "human",
-      "note": note,
-      "evidence": evidence,
-      "steps": steps,
-    ]
-    if let issues = r.issues, !issues.isEmpty { extra["issues"] = issues }
-    act("report", r, extra)
+  func prepareDelivery(_ r: WorkRecord) {
+    guard r.isReadyToVerify else { return }
+    if r.canReportAsHuman {
+      panel("quickverify", r.id)
+      return
+    }
+    let owner = r.owner ?? L("领取人", "owner")
+    let reminder = L(
+      "@\(owner) 请在原执行端为 \(r.id) 提交交付结果、实际验证证据和体验步骤。若已停工，请先确认交接。",
+      "@\(owner) Please report \(r.id) from the executing host with results, evidence and test steps. Confirm handoff if stopped.")
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(reminder, forType: .string)
+    notify(L("已复制催交内容，尚未发送", "Reminder copied, not sent"))
   }
   func act(
     _ action: String, _ r: WorkRecord, _ extra: [String: Any] = [:], selectResult: Bool = false
@@ -1589,9 +1576,7 @@ import UserNotifications
           selected = row.id
           route = nil
         }
-        let isMilestone = ["accept", "report", "reopen", "approve"].contains(action)
-          || (action == "todo.set" && (extra["state"] as? String) == "completed")
-        scheduleAutoCommit(milestone: isMilestone)
+        markLocalEdit()
       } catch {
         notify(error.localizedDescription)
         await refresh()

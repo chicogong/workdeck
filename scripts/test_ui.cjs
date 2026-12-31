@@ -158,6 +158,13 @@ async function main() {
       .waitFor();
     worker("claim");
     worker("check", "--index", "1");
+    await page.reload();
+    await page.locator('[data-act="stage"][data-arg="active"]').click();
+    await page.locator("main .row").filter({ hasText: "验证重复领取" }).first().click();
+    await detail.getByRole("button", {name: "复制催交内容"}).waitFor();
+    assert.equal(await detail.locator('[data-act="quickverify"]').count(), 1);
+    assert.equal(run("show", task).owner, "tester");
+    await press("close", detail);
     worker(
       "report",
       "--note",
@@ -182,6 +189,30 @@ async function main() {
     await press("accept", page.locator(".decision"));
     await page.locator(".decision").waitFor({ state: "hidden" });
     assert.equal(run("show", task).state, "done");
+    const delivery = run("add", "--title", "真实交付", "--body", "结果", "--criterion", "核对", "--ready", "--actor", "human", "--no-verify");
+    run("claim", delivery.id, "--actor", "human");
+    run("check", delivery.id, "--actor", "human", "--index", "1");
+    const panel = new URL(url);
+    panel.searchParams.set("panel", "quickverify");
+    panel.searchParams.set("arg", delivery.id);
+    await page.addInitScript(() => {
+      if (new URLSearchParams(location.search).has("panel")) {
+        window.webkit = { messageHandlers: { workdeckPanel: {
+          postMessage: (message) => { window.lastPanelEvent = message; },
+        } } };
+      }
+    });
+    await page.goto(panel.href);
+    for (const name of ["note", "evidence", "steps"]) {
+      const input = form.locator("[name=" + name + "]");
+      await input.waitFor();
+      assert.equal(await input.inputValue(), "");
+      await input.fill("UI test " + name);
+    }
+    await form.locator("[type=submit]").click();
+    await page.waitForFunction(() => window.lastPanelEvent?.event === "saved");
+    assert.equal(run("show", delivery.id).state, "done");
+    await page.goto(url);
     await nav("resources");
     await press("guide");
     await detail.locator("table").waitFor();
