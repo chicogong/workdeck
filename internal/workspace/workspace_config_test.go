@@ -1,13 +1,13 @@
 package workspace
 
 import (
-	workdeck "workdeck.local/workdeck"
-	"gopkg.in/yaml.v3"
 	"bytes"
+	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	workdeck "workdeck.local/workdeck"
 )
 
 func TestExtractMarkdownMetaSkipsFrontmatterAndCodeFences(t *testing.T) {
