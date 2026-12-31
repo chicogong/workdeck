@@ -2,6 +2,11 @@
 
 **先交付一个能让人验收 Agent 成果的 Mac 工作区。** 四轮讨论中持续存在的需求是「我可以随口表达，AI 自己整理和领取，最后告诉我去哪里体验」。如果仍需人手工搬运状态或追问体验入口，增加更多看板也解决不了这个问题。
 
+## 0. 核心产品原则（Agent-first / CLI-friendly，兼顾轻量 UI）
+
+- **默认 Agent-first / CLI-friendly**：优先通过隐式融合的 CLI 契约（如 `claim --worktree --json`、`progress --json`、`report --json`）、精简结构化 JSON（约 ~150 token）与被动风险预警（如 `behind_main` 漂移计数与跨 worktree `file_overlaps` 文件重叠）让多 Agent 自主闭环，尽量减少人类手工搬运状态，也不造与主工作流平行的命令体系（独立子命令严格收敛，如仅保留 `worktree status` 与 `worktree prune`）。
+- **对有清晰实际理由的轻量 UI 能力保持开放**：不教条排斥界面交互。凡是能显著降低人类巡检、验收与决策摩擦的轻量只读或快捷能力（例如只读多 Agent 态势雷达、单行 `last_step` 与卡顿标橙、`↑a ↓b` 分支漂移徽标、跨 worktree 文件重叠红标、详情页「一键复制指令给 Agent」、快速捕捉与决策确认）均可按需保留或引入；避免在 UI 内堆砌重型 Git 表单、创建弹窗或与 CLI 重复的写操作流程。
+
 ## 哪些设计值得保留
 
 | 原设计 | 评审判断 | 实现 |

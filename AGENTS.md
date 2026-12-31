@@ -2,6 +2,11 @@
 
 本文件约束所有在 `experiments/workdeck` 仓库工作的开发者与 AI Agent（Codex / Claude Code / Cursor / Gemini / OpenCode）。
 
+## 0. 产品与架构原则
+
+- **默认 Agent-first / CLI-friendly**：新增协作能力优先隐式融合进既有主流程 CLI（如 `claim --worktree --json`、`progress --json`、`report --json`）并输出精简结构化 JSON 与被动预警，避免造平行命令体系；并行 worktree 统一收口于 `$WORKSPACE_ROOT/.worktrees/<repo>/<agent>-<slug>`，独立子命令仅保留 `worktree status` 与 `worktree prune`。
+- **对轻量 UI 能力保持开放**：不教条拒绝 UI 增强；对有清晰实际理由、能降低人类巡检与决策摩擦的轻量能力（如只读态势雷达、状态徽标、单行 `last_step`、一键复制给 Agent 的指令）保持开放，同时避免在 UI 内复制重型 Git 写流程与弹窗表单。
+
 ## 1. 分支与提交规范
 
 - **默认主开发分支**：`develop`。**禁止直接向 `develop` 提交功能代码**（紧急单行文档修正除外），所有改动必须从 `develop` 切出短生命周期分支并通过 PR 合入。
