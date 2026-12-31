@@ -14,7 +14,7 @@ func TestSkillsInstallUpdateUninstallRootAndData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. All 3 bundled skills appear in status
+	// 1. All 4 bundled skills appear in status
 	raw, err := Dispatch(dir, root, Input{Action: "skills.status"})
 	if err != nil {
 		t.Fatal(err)
@@ -23,8 +23,11 @@ func TestSkillsInstallUpdateUninstallRootAndData(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected []SkillState, got %T", raw)
 	}
-	if len(states) != 3 {
-		t.Fatalf("expected 3 bundled skills, got %d", len(states))
+	if len(states) != 4 {
+		t.Fatalf("expected 4 bundled skills, got %d", len(states))
+	}
+	if states[3].Name != "workspace-onboarding" {
+		t.Fatalf("expected 4th skill workspace-onboarding, got %s", states[3].Name)
 	}
 	if states[2].Name != "workspace-memory" {
 		t.Fatalf("expected 3rd skill workspace-memory, got %s", states[2].Name)

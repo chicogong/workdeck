@@ -662,7 +662,11 @@ struct TrayColumn: View {
             case .schedules:
               Button(model.L("新建周期任务", "New Schedule")) { model.panel("newschedule") }
               Button(model.L("检查到期 (Tick)", "Check Due (Tick)")) { model.tickSchedules() }
-            case .products: Button(model.L("新建产品档案", "New Product")) { model.panel("newproduct") }
+            case .products:
+              Button(model.L("新建产品档案", "New Product")) { model.panel("newproduct") }
+              if model.secondaryProductCount > 0 {
+                Toggle(model.L("显示基础设施与运维", "Show Infra & Ops"), isOn: $model.showInfraProducts)
+              }
             case .library:
               Button(model.L("登记资源", "Add Resource")) { model.panel("newresource") }
               Toggle(model.L("显示仓库和历史事项", "Show Repos & Legacy"), isOn: $model.includeRepos)
@@ -958,6 +962,62 @@ struct TrayColumn: View {
           }
           .padding(.bottom, 6)
         }
+      }
+      if model.area == .products && model.secondaryProductCount > 0 && model.search.isEmpty {
+        HStack(spacing: 6) {
+          Button {
+            model.showInfraProducts.toggle()
+          } label: {
+            HStack(spacing: 5) {
+              Image(systemName: model.showInfraProducts ? "chevron.down" : "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+              Text(model.L("基础设施与运维", "Infrastructure & Ops"))
+                .font(.caption2.weight(model.showInfraProducts ? .semibold : .medium))
+              Text("\(model.secondaryProductCount)")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(model.showInfraProducts ? Color.white.opacity(0.9) : Color.secondary)
+            }
+            .foregroundStyle(model.showInfraProducts ? Color.white : Color.primary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(model.showInfraProducts ? adaptivePine : Color.secondary.opacity(0.1)))
+          }
+          .buttonStyle(.plain)
+          Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 7)
+      }
+      if model.area == .library {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 6) {
+            ForEach(LibraryTier.allCases) { tier in
+              let active = model.libraryTier == tier
+              Button {
+                model.libraryTier = tier
+                model.chooseFirst()
+              } label: {
+                HStack(spacing: 4) {
+                  Text(model.libraryTierTitle(tier))
+                    .font(.caption2.weight(active ? .semibold : .regular))
+                    .lineLimit(1)
+                  Text("\(model.libraryTierCount(tier))")
+                    .font(.caption2.monospacedDigit())
+                    .opacity(active ? 0.9 : 0.7)
+                }
+                .foregroundStyle(active ? Color.white : Color.primary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(active ? adaptivePine : Color.secondary.opacity(0.1)))
+                .fixedSize(horizontal: true, vertical: false)
+              }
+              .buttonStyle(.plain)
+            }
+          }
+          .padding(.horizontal, 12)
+          .padding(.vertical, 2)
+        }
+        .padding(.bottom, 7)
       }
       Divider()
       if model.area == .history {

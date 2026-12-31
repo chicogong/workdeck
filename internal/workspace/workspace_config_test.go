@@ -1,10 +1,13 @@
 package workspace
 
 import (
+	"bytes"
+	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	workdeck "workdeck.local/workdeck"
 )
 
 func TestExtractMarkdownMetaSkipsFrontmatterAndCodeFences(t *testing.T) {
@@ -337,5 +340,111 @@ func TestCodexReviewFixesSymlinkIgnoreAndWorkspaceOverridePrimary(t *testing.T) 
 	}
 	if !foundPromoted {
 		t.Fatalf("promoted roadmap doc missing from catalog.Resources: %+v", c.Resources)
+	}
+}
+
+func extractYAMLBlocks(md string) []string {
+	var blocks []string
+	lines := strings.Split(md, "\n")
+	inBlock := false
+	indent := ""
+	var cur []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inBlock {
+			if trimmed == "```yaml" {
+				inBlock = true
+				indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+				cur = nil
+			}
+			continue
+		}
+		if trimmed == "```" {
+			blocks = append(blocks, strings.Join(cur, "\n"))
+			inBlock = false
+			continue
+		}
+		cur = append(cur, strings.TrimPrefix(line, indent))
+	}
+	return blocks
+}
+
+func TestOnboardingTemplatesMatchConfigSchema(t *testing.T) {
+	skillBytes, err := workdeck.Skills.ReadFile("skills/workspace-onboarding/SKILL.md")
+	if err != nil {
+		t.Fatalf("read bundled workspace-onboarding skill: %v", err)
+	}
+	docBytes, err := os.ReadFile(filepath.Join("..", "..", "docs", "workspace-onboarding.md"))
+	if err != nil {
+		t.Fatalf("read docs/workspace-onboarding.md: %v", err)
+	}
+
+	sources := []struct {
+		name string
+		md   string
+	}{
+		{name: "skills/workspace-onboarding/SKILL.md", md: string(skillBytes)},
+		{name: "docs/workspace-onboarding.md", md: string(docBytes)},
+	}
+
+	for _, src := range sources {
+		blocks := extractYAMLBlocks(src.md)
+		if len(blocks) < 2 {
+			t.Fatalf("%s: expected at least 2 yaml template blocks (workspace.yaml + .workdeck.yaml), got %d", src.name, len(blocks))
+		}
+		var sawWorkspace, sawRepo bool
+		for idx, block := range blocks {
+			if strings.Contains(block, "groups:") || strings.Contains(block, "version:") {
+				sawWorkspace = true
+				var strictCfg WorkspaceConfig
+				dec := yaml.NewDecoder(bytes.NewBufferString(block))
+				dec.KnownFields(true)
+				if err := dec.Decode(&strictCfg); err != nil {
+					t.Fatalf("%s yaml block %d failed strict WorkspaceConfig decode: %v\n%s", src.name, idx, err, block)
+				}
+				tmp := t.TempDir()
+				wdDir := filepath.Join(tmp, ".workdeck")
+				if err := os.MkdirAll(wdDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(wdDir, "workspace.yaml"), []byte(block), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				cfg, ok, err := loadWorkspaceConfig(tmp)
+				if err != nil || !ok {
+					t.Fatalf("%s yaml block %d rejected by loadWorkspaceConfig: ok=%v err=%v", src.name, idx, ok, err)
+				}
+				if len(cfg.Groups) == 0 {
+					t.Fatalf("%s yaml block %d parsed 0 groups", src.name, idx)
+				}
+				for gi, g := range cfg.Groups {
+					if len(g.Match) == 0 {
+						t.Fatalf("%s yaml block %d groups[%d] missing match patterns", src.name, idx, gi)
+					}
+				}
+			} else {
+				sawRepo = true
+				var strictMeta RepoMetaConfig
+				dec := yaml.NewDecoder(bytes.NewBufferString(block))
+				dec.KnownFields(true)
+				if err := dec.Decode(&strictMeta); err != nil {
+					t.Fatalf("%s yaml block %d failed strict RepoMetaConfig decode: %v\n%s", src.name, idx, err, block)
+				}
+				tmp := t.TempDir()
+				if err := os.WriteFile(filepath.Join(tmp, ".workdeck.yaml"), []byte(block), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				meta, ok, err := loadRepoMetaConfig(tmp, ".")
+				if err != nil || !ok {
+					t.Fatalf("%s yaml block %d rejected by loadRepoMeta: ok=%v err=%v", src.name, idx, ok, err)
+				}
+				if meta.Name == "" || meta.Kind == "" {
+					t.Fatalf("%s yaml block %d missing name/kind: %+v", src.name, idx, meta)
+				}
+			}
+		}
+		if !sawWorkspace || !sawRepo {
+			t.Fatalf("%s: expected both workspace.yaml and .workdeck.yaml examples (sawWorkspace=%v, sawRepo=%v)", src.name, sawWorkspace, sawRepo)
+		}
 	}
 }
