@@ -16,11 +16,11 @@ type gitCommand = func(...string) (string, error)
 
 // Only data may be staged by WorkDeck. Repository administration files require
 // a separate, manual commit even in a repository which allows those files.
-var syncDataPaths = []string{"inbox", "todos", "tasks", "schedules", "notices", "memories", "catalog", "catalog.json", fm, "attachments"}
+var syncDataPaths = []string{"inbox", "todos", "tasks", "schedules", "notices", "memories", "catalog", "catalog.json", "workspace.yaml", fm, "attachments"}
 
 func syncDataPath(p string) bool {
 	for _, allowed := range syncDataPaths {
-		if allowed == fm || allowed == "catalog.json" {
+		if allowed == fm || allowed == "catalog.json" || allowed == "workspace.yaml" {
 			if p == allowed {
 				return true
 			}

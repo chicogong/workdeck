@@ -167,3 +167,35 @@ workdeck --dir "$repo_root" brief >/dev/null
 		t.Fatal(st)
 	}
 }
+
+func TestSyncAllowsRootWorkspaceYAML(t *testing.T) {
+	if !syncDataPath("workspace.yaml") {
+		t.Fatal("expected syncDataPath to allow root workspace.yaml")
+	}
+	if syncDataPath("workspace.yaml/nested") {
+		t.Fatal("expected syncDataPath to reject nested path under workspace.yaml")
+	}
+	if !(workspacePolicy{Data: []string{"tasks", "workspace.yaml"}}).allows("workspace.yaml") {
+		t.Fatal("expected policy including workspace.yaml to allow it")
+	}
+	if (workspacePolicy{Data: []string{"tasks"}}).allows("workspace.yaml") {
+		t.Fatal("expected policy excluding workspace.yaml to reject it")
+	}
+
+	bare, a, b := setupGitSyncPair(t)
+	if err := os.WriteFile(filepath.Join(a, "workspace.yaml"), []byte("version: 1\ngroups: []\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitSync(a, "auto"); err != nil {
+		t.Fatalf("gitSync auto failed for workspace.yaml: %v", err)
+	}
+	if _, err := gitSync(b, "auto"); err != nil {
+		t.Fatalf("peer gitSync auto failed: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(b, "workspace.yaml")); err != nil || !strings.Contains(string(got), "version: 1") {
+		t.Fatalf("expected peer to receive workspace.yaml, err=%v content=%q", err, string(got))
+	}
+	if files := runGitTest(t, bare, "ls-tree", "-r", "--name-only", "main"); !strings.Contains(files, "workspace.yaml") {
+		t.Fatalf("expected bare repo main to track workspace.yaml, got: %s", files)
+	}
+}
