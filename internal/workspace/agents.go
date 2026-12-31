@@ -15,7 +15,7 @@ import (
 	workdeck "workdeck.local/workdeck"
 )
 
-var roles = []string{"workspace-coordinator", "workspace-worker", "workspace-memory"}
+var roles = []string{"workspace-coordinator", "workspace-worker", "workspace-memory", "workspace-onboarding"}
 
 func skillText(name string) (string, error) {
 	if !slices.Contains(roles, name) {

@@ -16,6 +16,8 @@ import UserNotifications
     let agentName: String
     let search: String
     let includeRepos: Bool
+    let showInfraProducts: Bool
+    let libraryTier: LibraryTier
     let workflowStage: WorkflowStage
     let inboxProactiveOnly: Bool
     let inboxAgentFilter: String?
@@ -71,6 +73,8 @@ import UserNotifications
   @Published var draft = ""
   @Published var captureTodo = false
   @Published var includeRepos = false
+  @Published var showInfraProducts = false
+  @Published var libraryTier: LibraryTier = .active
   @Published var workflowStage: WorkflowStage = .todo
   @Published var inboxProactiveOnly = false
   @Published var inboxAgentFilter: String? = nil
@@ -531,6 +535,70 @@ import UserNotifications
     }
     return result
   }
+  func isSecondaryProduct(_ p: ProductInfo) -> Bool {
+    let k = (p.kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return !k.isEmpty && k != "product"
+  }
+  var secondaryProductCount: Int {
+    products.filter(isSecondaryProduct).count
+  }
+  func libraryTierTitle(_ tier: LibraryTier) -> String {
+    switch tier {
+    case .active: return L("主线", "Active")
+    case .snapshot: return L("含快照", "+ Snapshots")
+    case .all: return L("全部", "All")
+    }
+  }
+  func libraryTierCount(_ tier: LibraryTier) -> Int {
+    switch tier {
+    case .active:
+      return catalog.resources.filter { $0.normalizedTier == "active" }.count
+    case .snapshot:
+      return catalog.resources.filter { $0.normalizedTier == "active" || $0.normalizedTier == "snapshot" }.count
+    case .all:
+      return catalog.resources.count
+    }
+  }
+  func filteredLibraryResources() -> [GuideInfo] {
+    switch libraryTier {
+    case .active:
+      return catalog.resources.filter { $0.normalizedTier == "active" }
+    case .snapshot:
+      return catalog.resources.filter { $0.normalizedTier == "active" || $0.normalizedTier == "snapshot" }
+    case .all:
+      return catalog.resources
+    }
+  }
+  private func compactResourceSubtitle(_ g: GuideInfo) -> String {
+    var parts: [String] = []
+    let prod = (g.product ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if !prod.isEmpty { parts.append(prod) }
+    var shortPath = g.path
+    if !prod.isEmpty {
+      let marker = "/" + prod + "/"
+      if let range = shortPath.range(of: marker) {
+        shortPath = String(shortPath[range.upperBound...])
+      } else if shortPath.hasPrefix(prod + "/") {
+        shortPath = String(shortPath.dropFirst(prod.count + 1))
+      }
+    }
+    let segs = shortPath.split(separator: "/").map(String.init)
+    if segs.count > 3 {
+      shortPath = segs.first! + "/…/" + segs.suffix(2).joined(separator: "/")
+    }
+    if !shortPath.isEmpty && shortPath != g.title {
+      parts.append(shortPath)
+    }
+    if let updated = g.updated, updated.count >= 10 {
+      parts.append(String(updated.prefix(10)))
+    }
+    if g.normalizedTier == "snapshot" {
+      parts.append(L("快照", "Snapshot"))
+    } else if g.normalizedTier == "archive" {
+      parts.append(L("归档", "Archive"))
+    }
+    return parts.isEmpty ? g.path : parts.joined(separator: " · ")
+  }
   private static let systemActors: Set<String> = ["human", "workdeck", "scheduler", "launchd", ""]
   private func agentActivity() -> [AgentInfo] {
     var entries: [String: AgentInfo] = [:]
@@ -801,7 +869,8 @@ import UserNotifications
     let key = RowsCacheKey(
       recordsVersion: recordsVersion, catalogVersion: catalogVersion, area: area,
       agentName: agentName, search: search,
-      includeRepos: includeRepos, workflowStage: workflowStage,
+      includeRepos: includeRepos, showInfraProducts: showInfraProducts, libraryTier: libraryTier,
+      workflowStage: workflowStage,
       inboxProactiveOnly: inboxProactiveOnly, inboxAgentFilter: inboxAgentFilter,
       inboxProductFilter: inboxProductFilter, inboxPriorityFilter: inboxPriorityFilter,
       productFilter: productFilter, doneTypeFilter: doneTypeFilter, doneActorFilter: doneActorFilter)
@@ -950,21 +1019,33 @@ import UserNotifications
       group("sched_idle", L("未运行（启用中）", "Idle (Active)"), idle.map(workRow), always: running.isEmpty)
       group("sched_other", L("已暂停 / 已归档", "Paused / Archived"), other.map(workRow))
     case .products:
+      let core = products.filter { !isSecondaryProduct($0) }
+      let secondary = products.filter(isSecondaryProduct)
       group(
-        "products", "产品目录",
-        products.map {
-          TrayRow(
-            id: "product:" + $0.name, title: $0.name, subtitle: $0.shape ?? $0.summary,
-            symbol: "square.stack.3d.up")
+        "products", L("核心产品", "Core Products"),
+        core.map { p in
+          let sub = (p.shape?.isEmpty == false ? p.shape! : (p.summary.isEmpty ? L("定位待补充", "Summary pending") : p.summary))
+          return TrayRow(id: "product:" + p.name, title: p.name, subtitle: sub, symbol: "square.stack.3d.up")
         })
+      if showInfraProducts || isSearching {
+        group(
+          "products_infra", L("基础设施与运维", "Infrastructure & Ops"),
+          secondary.map { p in
+            let sub = (p.shape?.isEmpty == false ? p.shape! : (p.summary.isEmpty ? L("基础设施仓库", "Infrastructure repo") : p.summary))
+            return TrayRow(id: "product:" + p.name, title: p.name, subtitle: sub, symbol: "wrench.and.screwdriver")
+          })
+      }
     case .library:
-      for cat in catalog.resources.map(\.category).reduce(
+      let docs = filteredLibraryResources()
+      for cat in docs.map(\.category).reduce(
         into: [String](), { if !$0.contains($1) { $0.append($1) } })
       {
         group(
           cat, cat,
-          catalog.resources.filter { $0.category == cat }.map {
-            TrayRow(id: "guide:" + $0.path, title: $0.title, subtitle: $0.path, symbol: "doc.text")
+          docs.filter { $0.category == cat }.map { g in
+            TrayRow(
+              id: "guide:" + g.path, title: g.title, subtitle: compactResourceSubtitle(g),
+              symbol: "doc.text")
           })
       }
       group("links", "我的资源", records.filter { $0.state == "resource" }.map(workRow))

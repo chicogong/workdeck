@@ -1390,6 +1390,7 @@ struct SkillDetail: View {
     case "workspace-coordinator": return "\(model.coordinator.botName) · 协调员"
     case "workspace-worker": return "执行者"
     case "workspace-memory": return "记忆工作台"
+    case "workspace-onboarding": return "工作区接入向导"
     default: return name
     }
   }

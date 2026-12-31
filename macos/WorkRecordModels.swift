@@ -282,8 +282,13 @@ let eventNames = [
   "notice.open": "触发信号", "notice.seen": "复现信号", "notice.snooze": "静默信号",
   "notice.resolve": "解决信号", "notice.dismiss": "忽略信号", "notice.promote": "升级为待办",
 ]
+enum LibraryTier: String, CaseIterable, Identifiable {
+  case active, snapshot, all
+  var id: String { rawValue }
+}
 struct ProductInfo: Decodable, Equatable {
   var name, summary: String
+  var kind: String? = nil
   var shape, stage, gate, asOf, repo, guide, url, blueprint, nextStep: String?
   var repos: [String]?
   var paths: [String] {
@@ -291,7 +296,16 @@ struct ProductInfo: Decodable, Equatable {
     return ([repo].compactMap { $0 } + (repos ?? [])).filter { seen.insert($0).inserted }
   }
 }
-struct GuideInfo: Decodable, Equatable { let path, title, category: String }
+struct GuideInfo: Decodable, Equatable {
+  let path, title, category: String
+  var tier: String? = nil
+  var product: String? = nil
+  var updated: String? = nil
+  var normalizedTier: String {
+    let t = (tier ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return t.isEmpty ? "active" : t
+  }
+}
 struct RepoInfo: Decodable, Equatable {
   let name, path: String
   let purpose, remote: String?

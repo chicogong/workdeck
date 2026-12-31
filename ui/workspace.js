@@ -25,6 +25,7 @@ let selectedAgent = "",
   scheduleStateFilter = "active",
   scheduleModeFilter = "all",
   scheduleRunFilter = "all",
+  libraryTierFilter = "active",
   daemonStatus = null;
 let sideTrail = [],
   sideView = null,
@@ -146,6 +147,7 @@ function skillLabel(name) {
   if (name === "workspace-coordinator") return t("协调员", "Coordinator");
   if (name === "workspace-worker") return t("执行者", "Worker");
   if (name === "workspace-memory") return t("记忆工作台", "Memory");
+  if (name === "workspace-onboarding") return t("工作区接入向导", "Workspace Onboarding");
   return name;
 }
 function renderOverview() {
@@ -905,20 +907,34 @@ function productPage() {
     `<input id="catalog-q" class="searchfield" aria-label="${esc(t("筛选产品", "Filter products"))}" placeholder="${esc(t("查找产品", "Search products"))}" value="${esc(catalogQuery)}"><div id="catalog-results"></div>`
   );
 }
+function isSecondaryProduct(p) {
+  const k = (p?.kind || "").trim().toLowerCase();
+  return Boolean(k) && k !== "product";
+}
+function renderProductRow(p, i) {
+  const badge = p.shape || (isSecondaryProduct(p) ? p.kind : "");
+  const fallbackDesc = isSecondaryProduct(p)
+    ? t("基础设施仓库", "Infrastructure repo")
+    : t("定位待补充", "Summary pending");
+  return `<button class="product-entry" data-act="product" data-arg="${esc(p.name)}"><span class="product-glyph tone-${i % 4}" aria-hidden="true">${esc(p.name.slice(0, 1))}</span><span class="grow"><span class="product-name">${esc(p.name)} <small>${esc(badge || "")}</small></span><span class="description">${esc(p.summary || fallbackDesc)}</span>${p.nextStep ? `<span class="meta">${esc(t("下一步", "Next"))} · ${esc(p.nextStep)}</span>` : ""}</span><span class="arrow">›</span></button>`;
+}
 function renderCatalog() {
   const q = catalogQuery.toLowerCase(),
     items = productList().filter((p) =>
-      [p.name, p.summary, p.shape, ...p.repos].some((x) =>
+      [p.name, p.summary, p.shape, p.kind, ...p.repos].some((x) =>
         x?.toLowerCase().includes(q),
       ),
     );
+  const core = items.filter((p) => !isSecondaryProduct(p));
+  const secondary = items.filter((p) => isSecondaryProduct(p));
+  const coreHtml = core.map((p, i) => renderProductRow(p, i)).join("");
+  const secondaryHtml = secondary.length
+    ? `<details class="region catalog-secondary"${q ? " open" : ""}><summary>${esc(t("基础设施与运维", "Infrastructure & Ops"))} · ${secondary.length}</summary>${secondary.map((p, i) => renderProductRow(p, core.length + i)).join("")}</details>`
+    : "";
   $("#catalog-results").innerHTML =
-    items
-      .map(
-        (p, i) =>
-          `<button class="product-entry" data-act="product" data-arg="${esc(p.name)}"><span class="product-glyph tone-${i % 4}" aria-hidden="true">${esc(p.name.slice(0, 1))}</span><span class="grow"><span class="product-name">${esc(p.name)} <small>${esc(p.shape || "")}</small></span><span class="description">${esc(p.summary || "定位待补充")}</span>${p.nextStep ? `<span class="meta">下一步 · ${esc(p.nextStep)}</span>` : ""}</span><span class="arrow">›</span></button>`,
-      )
-      .join("") || quiet("没有匹配的产品");
+    coreHtml || secondaryHtml
+      ? (coreHtml ? region(t("核心产品", "Core Products"), coreHtml) : "") + secondaryHtml
+      : quiet(t("没有匹配的产品", "No matching products"));
 }
 function showProduct(name) {
   const p = productList().find((x) => x.name === name);
@@ -990,25 +1006,70 @@ function productForm(name) {
     },
   );
 }
+function normalizedResourceTier(g) {
+  const v = (g?.tier || "").trim().toLowerCase();
+  return v || "active";
+}
+function formatResourceMeta(g) {
+  const parts = [];
+  const prod = (g?.product || "").trim();
+  if (prod) parts.push(prod);
+  let shortPath = g?.path || "";
+  if (prod) {
+    const marker = "/" + prod + "/";
+    const idx = shortPath.indexOf(marker);
+    if (idx >= 0) shortPath = shortPath.slice(idx + marker.length);
+    else if (shortPath.startsWith(prod + "/")) shortPath = shortPath.slice(prod.length + 1);
+  }
+  const segs = shortPath.split("/").filter(Boolean);
+  if (segs.length > 3) shortPath = `${segs[0]}/…/${segs.slice(-2).join("/")}`;
+  if (shortPath && shortPath !== g?.title) parts.push(shortPath);
+  if (g?.updated && g.updated.length >= 10) parts.push(g.updated.slice(0, 10));
+  const tier = normalizedResourceTier(g);
+  if (tier === "snapshot") parts.push(t("快照", "Snapshot"));
+  else if (tier === "archive") parts.push(t("归档", "Archive"));
+  return parts.length ? parts.join(" · ") : g?.path || "";
+}
 function library() {
+  const allDocs = catalog.resources || [];
+  const activeCount = allDocs.filter((x) => normalizedResourceTier(x) === "active").length;
+  const snapshotCount = allDocs.filter((x) => ["active", "snapshot"].includes(normalizedResourceTier(x))).length;
+  const allCount = allDocs.length;
+  const docsFiltered =
+    libraryTierFilter === "all"
+      ? allDocs
+      : libraryTierFilter === "snapshot"
+        ? allDocs.filter((x) => ["active", "snapshot"].includes(normalizedResourceTier(x)))
+        : allDocs.filter((x) => normalizedResourceTier(x) === "active");
+  const tierTabs = [
+    ["active", `${t("主线", "Active")} · ${activeCount}`],
+    ["snapshot", `${t("含快照", "+ Snapshots")} · ${snapshotCount}`],
+    ["all", `${t("全部", "All")} · ${allCount}`],
+  ]
+    .map(
+      ([v, label]) =>
+        `<button type="button" class="subfilter-chip ${libraryTierFilter === v ? "active" : ""}" data-act="libtier" data-arg="${v}">${esc(label)}</button>`,
+    )
+    .join("");
   const groups = Map.groupBy
-    ? Map.groupBy(catalog.resources, (x) => x.category)
-    : catalog.resources.reduce(
+    ? Map.groupBy(docsFiltered, (x) => x.category)
+    : docsFiltered.reduce(
         (m, x) => m.set(x.category, [...(m.get(x.category) || []), x]),
         new Map(),
       );
   return (
     heading(t("资料库", "Library"), btn(t("＋ 资源", "+ Resource"), "newresource", "", "secondary")) +
-    [...groups]
+    `<div class="subfilter-bar">${tierTabs}</div>` +
+    ([...groups]
       .map(([k, docs]) =>
         region(
           k,
           docs
-            .map((g) => actionRow(g.title, g.path, "guide", g.path, "▧"))
+            .map((g) => actionRow(g.title, formatResourceMeta(g), "guide", g.path, "▧"))
             .join(""),
         ),
       )
-      .join("") +
+      .join("") || quiet(t("当前筛选下暂无文档", "No documents in this tier"))) +
     region("我的资源", rows(byState("resource"), "暂无自建资源")) +
     `<details class="region"><summary>仓库目录 · ${catalog.repos.length}</summary>${catalog.repos.map((r) => actionRow(r.name, r.path, "repo", r.path, "⌘")).join("")}</details><details class="region"><summary>指挥中心事项 · ${catalog.legacy.length}</summary>${catalog.legacy.map((x) => section(x.title, x.next || x.state)).join("")}</details>`
   );
@@ -1384,6 +1445,10 @@ async function deskAction(a, arg) {
       return true;
     case "schedmode":
       scheduleModeFilter = arg || "all";
+      render();
+      return true;
+    case "libtier":
+      libraryTierFilter = arg || "active";
       render();
       return true;
     case "schedule.daemon.refresh":
