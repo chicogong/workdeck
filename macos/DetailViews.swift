@@ -69,10 +69,65 @@ struct DetailColumn: View {
   }
   var empty: some View {
     VStack(spacing: 12) {
-      Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 74, height: 74)
-      Text(model.search.isEmpty ? (model.area == .tray ? "工作台已清空" : "选择一项查看") : "没有匹配的事项").font(
-        .title3.weight(.semibold))
-      if model.area == .tray && model.search.isEmpty { Button("记下想法") { model.captureFocus += 1 } }
+      if !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        Image(systemName: "magnifyingglass")
+          .font(.system(size: 36, weight: .light))
+          .foregroundStyle(.secondary)
+        Text(model.L("没有匹配的事项", "No matching items"))
+          .font(.title3.weight(.semibold))
+        Button(model.L("清空搜索", "Clear Search")) {
+          model.search = ""
+          model.chooseFirst()
+        }
+        .buttonStyle(.bordered)
+      } else if model.area == .tray && model.hasActiveTrayFilter {
+        Image(systemName: "line.3.horizontal.decrease.circle")
+          .font(.system(size: 38, weight: .light))
+          .foregroundStyle(adaptivePine)
+        Text(model.L("当前筛选下暂无可查看事项", "No items match current filters"))
+          .font(.title3.weight(.semibold))
+        if let prod = model.productFilterDisplayName {
+          Text(
+            model.L(
+              "当前仅显示产品「\(prod)」在「\(model.stageTitle(model.workflowStage))」下的事项",
+              "Showing \(model.stageTitle(model.workflowStage)) items filtered by \(prod)"
+            )
+          )
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
+          .padding(.horizontal, 28)
+        }
+        HStack(spacing: 8) {
+          if model.hasProductFilter {
+            Button(model.L("清除产品筛选", "Clear Product Filter")) {
+              model.productFilter = nil
+              model.chooseFirst()
+            }
+            .buttonStyle(.borderedProminent)
+          }
+          if model.hasActiveStageSubfilter {
+            Button(model.L("重置筛选", "Reset Filters")) {
+              model.resetAllTrayFilters()
+            }
+            .buttonStyle(.bordered)
+          }
+        }
+      } else if model.area == .tray && model.hasAnyWorkspaceWork {
+        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 74, height: 74)
+        Text(model.L("当前阶段暂无事项", "No items in this stage"))
+          .font(.title3.weight(.semibold))
+        Button(model.L("记下想法", "Capture Idea")) { model.captureFocus += 1 }
+      } else if model.area == .tray {
+        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 74, height: 74)
+        Text(model.L("工作台已清空", "Workspace is clear"))
+          .font(.title3.weight(.semibold))
+        Button(model.L("记下想法", "Capture Idea")) { model.captureFocus += 1 }
+      } else {
+        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 74, height: 74)
+        Text(model.L("选择一项查看", "Select an item to view"))
+          .font(.title3.weight(.semibold))
+      }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
@@ -1124,12 +1179,18 @@ struct AgentDetail: View {
           HStack(spacing: 6) {
             if let p = meta.product, !p.isEmpty {
               Text(p).font(.caption2).foregroundStyle(adaptivePine)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             }
             if let pri = meta.priority, !pri.isEmpty {
               Text(pri).font(.caption2.weight(.semibold)).foregroundStyle(Color.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             }
             if rec.isStaleDoing {
               Text(model.L("超24h未更新", "Stale >24h")).font(.caption2).foregroundStyle(Color.orange)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             }
           }
         }
