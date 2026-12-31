@@ -230,6 +230,9 @@ func (l Location) catalog() Catalog {
 	repoMetas := map[string]RepoMetaConfig{}
 	for rel, r := range repos {
 		cleanRel := filepath.ToSlash(filepath.Clean(rel))
+		if rel != "." && isIgnoredByWorkspace(cleanRel, wsCfg) {
+			continue
+		}
 		repoSet[cleanRel] = true
 		metaCfg, _, metaErr := loadRepoMetaConfig(root, rel)
 		if metaErr != nil {
@@ -245,6 +248,14 @@ func (l Location) catalog() Catalog {
 	}
 	sort.Slice(c.Repos, func(i, j int) bool { return c.Repos[i].Path < c.Repos[j].Path })
 	for _, g := range cfg.Guides {
+		if isIgnoredByWorkspace(g.Path, wsCfg) {
+			continue
+		}
+		repoRel := findRepoForDoc(g.Path, repoSet)
+		mergedMeta := mergeRepoMeta(repoOverride(repoRel, wsCfg), repoMetas[repoRel])
+		if isDocIgnoredByRepo(g.Path, repoRel, mergedMeta) {
+			continue
+		}
 		if _, e := sourceFile(root, g.Path); e == nil {
 			c.Resources = append(c.Resources, enrichResource(root, g, repoSet, wsCfg, repoMetas))
 		}

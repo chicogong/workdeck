@@ -224,3 +224,118 @@ func TestInitPlanAndDoctorRepos(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexReviewFixesSymlinkIgnoreAndWorkspaceOverridePrimary(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	secretReadme := filepath.Join(outside, "secret.md")
+	if err := os.WriteFile(secretReadme, []byte("# Secret Outside Title\n\nShould never be read.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, body string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkGit := func(rel string) {
+		if err := os.MkdirAll(filepath.Join(root, rel, ".git"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Symlinked README repo (P1)
+	mkGit("apps/linked-app")
+	if err := os.Symlink(secretReadme, filepath.Join(root, "apps/linked-app/README.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Ignored repo via workspace.yaml ignore (P2)
+	mkGit("scratch/ignored-repo")
+	write("scratch/ignored-repo/README.md", "# Ignored Repo\n\nShould be filtered out.\n")
+
+	// 3. Active repo with docs.ignore in .workdeck.yaml and docs.primary in workspace.yaml overrides (P2)
+	mkGit("apps/main-app")
+	write("apps/main-app/README.md", "# Main App\n\nPrimary application.\n")
+	write("apps/main-app/docs/raw-notes.md", "# Raw Notes\n\nIgnored by repo docs.ignore.\n")
+	write("apps/main-app/docs/roadmap-2026-12-31.md", "# Q1 Roadmap\n\nPromoted to active via workspace overrides.docs.primary.\n")
+	write("apps/main-app/.workdeck.yaml", "docs:\n  ignore:\n    - docs/raw-*.md\n")
+
+	loc := testCatalogLocation(root)
+	if err := initDir(loc.Data); err != nil {
+		t.Fatal(err)
+	}
+	write(".workdeck/workspace.yaml", strings.Join([]string{
+		"version: 1",
+		"ignore:",
+		"  - scratch/**",
+		"overrides:",
+		"  apps/main-app:",
+		"    docs:",
+		"      primary:",
+		"        - docs/roadmap-2026-12-31.md",
+	}, "\n"))
+
+	// Verify initPlan blocks symlinked README and ignores scratch/**
+	plan, err := loc.initPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.RepoCount != 2 {
+		t.Fatalf("expected 2 repos (scratch/** ignored), got %d: %+v", plan.RepoCount, plan.Groups)
+	}
+	joinedAttention := strings.Join(plan.NeedsAttention, "\n")
+	if !strings.Contains(joinedAttention, "apps/linked-app: README.md rejected") {
+		t.Fatalf("expected symlink rejection in initPlan attention, got: %v", plan.NeedsAttention)
+	}
+
+	// Verify doctorRepos rejects symlinked README with unsafe_readme and ignores scratch/**
+	rep, err := loc.doctorRepos()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundUnsafe := false
+	for _, iss := range rep.Issues {
+		if iss.Repo == "scratch/ignored-repo" {
+			t.Fatalf("ignored repo should not appear in doctorRepos: %+v", iss)
+		}
+		if iss.Repo == "apps/linked-app" && iss.Code == "unsafe_readme" {
+			foundUnsafe = true
+		}
+	}
+	if !foundUnsafe {
+		t.Fatalf("expected unsafe_readme issue for symlinked README, got: %+v", rep.Issues)
+	}
+
+	// Verify catalog + docsList enforce workspace ignore, repo docs.ignore, and workspace overrides.docs.primary
+	if _, err := loc.scanCatalog(); err != nil {
+		t.Fatal(err)
+	}
+	c := loc.catalog()
+	for _, r := range c.Repos {
+		if r.Path == "scratch/ignored-repo" {
+			t.Fatalf("ignored repo leaked into catalog.Repos: %+v", r)
+		}
+	}
+	foundPromoted := false
+	for _, doc := range c.Resources {
+		if strings.Contains(doc.Path, "scratch/ignored-repo") {
+			t.Fatalf("ignored repo doc leaked into catalog.Resources: %+v", doc)
+		}
+		if strings.HasSuffix(doc.Path, "raw-notes.md") {
+			t.Fatalf("repo docs.ignore file leaked into catalog.Resources: %+v", doc)
+		}
+		if doc.Path == "apps/main-app/docs/roadmap-2026-12-31.md" {
+			foundPromoted = true
+			if doc.Tier != "active" {
+				t.Fatalf("expected workspace overrides.docs.primary to promote dated doc to active, got %+v", doc)
+			}
+		}
+	}
+	if !foundPromoted {
+		t.Fatalf("promoted roadmap doc missing from catalog.Resources: %+v", c.Resources)
+	}
+}

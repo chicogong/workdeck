@@ -71,8 +71,10 @@ func skipDiscovery(rel string, dir bool, rules []ignoreScope) bool {
 // Discover paths only. Stop at each Git checkout and inventory its front-door documents.
 func discover(root string) (catalogIndex, error) {
 	idx := catalogIndex{root, []string{}, []Resource{}}
-	var visit func(string, int, bool, []ignoreScope) error
-	visit = func(rel string, depth int, docs bool, inherited []ignoreScope) error {
+	wsCfg, _, _ := loadWorkspaceConfig(root)
+	repoMetaCache := map[string]RepoMetaConfig{}
+	var visit func(string, int, bool, string, []ignoreScope) error
+	visit = func(rel string, depth int, docs bool, curRepo string, inherited []ignoreScope) error {
 		path := filepath.Join(root, rel)
 		rules, err := directoryRules(path, rel, inherited)
 		if err != nil {
@@ -85,12 +87,23 @@ func discover(root string) (catalogIndex, error) {
 		git, err := os.Lstat(filepath.Join(path, ".git"))
 		repo := err == nil && (git.IsDir() || git.Mode().IsRegular()) && !docs
 		if repo {
+			if rel != "." && isIgnoredByWorkspace(rel, wsCfg) {
+				return nil
+			}
 			idx.Repos = append(idx.Repos, rel)
+			curRepo = rel
+			metaCfg, _, _ := loadRepoMetaConfig(root, rel)
+			repoMetaCache[filepath.ToSlash(filepath.Clean(rel))] = mergeRepoMeta(repoOverride(rel, wsCfg), metaCfg)
 		}
 		for _, ent := range entries {
 			child := filepath.Join(rel, ent.Name())
-			if ent.Type()&os.ModeSymlink != 0 || skipDiscovery(child, ent.IsDir(), rules) {
+			if ent.Type()&os.ModeSymlink != 0 || skipDiscovery(child, ent.IsDir(), rules) || isIgnoredByWorkspace(child, wsCfg) {
 				continue
+			}
+			if curRepo != "" {
+				if isDocIgnoredByRepo(child, curRepo, repoMetaCache[filepath.ToSlash(filepath.Clean(curRepo))]) {
+					continue
+				}
 			}
 			if ent.IsDir() {
 				if docs {
@@ -98,7 +111,7 @@ func discover(root string) (catalogIndex, error) {
 				}
 				isDocs := ent.Name() == "docs" && (repo || rel == ".")
 				if isDocs || (!repo && depth < 2) {
-					if err := visit(child, depth+1, isDocs, rules); err != nil {
+					if err := visit(child, depth+1, isDocs, curRepo, rules); err != nil {
 						return err
 					}
 				}
@@ -124,7 +137,10 @@ func discover(root string) (catalogIndex, error) {
 					continue
 				}
 			}
-			absFile := filepath.Join(root, child)
+			absFile, err := sourceFile(root, child)
+			if err != nil {
+				continue
+			}
 			md := extractMarkdownMeta(absFile)
 			title := md.Title
 			if title == "" {
@@ -143,7 +159,7 @@ func discover(root string) (catalogIndex, error) {
 		}
 		return nil
 	}
-	err := visit(".", 0, false, nil)
+	err := visit(".", 0, false, "", nil)
 	return idx, err
 }
 

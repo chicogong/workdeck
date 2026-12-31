@@ -200,9 +200,59 @@ func mergeRepoMeta(base, override RepoMetaConfig) RepoMetaConfig {
 		out.Tier = override.Tier
 	}
 	if override.Docs != nil {
-		out.Docs = override.Docs
+		if out.Docs == nil {
+			out.Docs = &RepoDocsConfig{
+				Primary: append([]string(nil), override.Docs.Primary...),
+				Ignore:  append([]string(nil), override.Docs.Ignore...),
+			}
+		} else {
+			merged := &RepoDocsConfig{
+				Primary: append([]string(nil), out.Docs.Primary...),
+				Ignore:  append([]string(nil), out.Docs.Ignore...),
+			}
+			merged.Primary = append(merged.Primary, override.Docs.Primary...)
+			merged.Ignore = append(merged.Ignore, override.Docs.Ignore...)
+			out.Docs = merged
+		}
 	}
 	return out
+}
+
+func isIgnoredByWorkspace(rel string, wsCfg WorkspaceConfig) bool {
+	cleanRel := filepath.ToSlash(filepath.Clean(rel))
+	for _, pat := range wsCfg.Ignore {
+		p := filepath.ToSlash(strings.TrimSuffix(strings.TrimSpace(pat), "/"))
+		if p == "" {
+			continue
+		}
+		if matchWorkspaceGlob(p, cleanRel) || matchWorkspaceGlob(p+"/**", cleanRel) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDocIgnoredByRepo(docRel, repoRel string, metaCfg RepoMetaConfig) bool {
+	if metaCfg.Docs == nil || len(metaCfg.Docs.Ignore) == 0 {
+		return false
+	}
+	cleanDoc := filepath.ToSlash(filepath.Clean(docRel))
+	cleanRepo := filepath.ToSlash(filepath.Clean(repoRel))
+	relInRepo := cleanDoc
+	if cleanRepo != "" && cleanRepo != "." {
+		relInRepo = strings.TrimPrefix(cleanDoc, cleanRepo+"/")
+	}
+	for _, pat := range metaCfg.Docs.Ignore {
+		p := filepath.ToSlash(strings.TrimSuffix(strings.TrimSpace(pat), "/"))
+		if p == "" {
+			continue
+		}
+		if matchWorkspaceGlob(p, relInRepo) || matchWorkspaceGlob(p+"/**", relInRepo) ||
+			matchWorkspaceGlob(p, cleanDoc) || matchWorkspaceGlob(p+"/**", cleanDoc) {
+			return true
+		}
+	}
+	return false
 }
 
 type markdownMeta struct {
@@ -544,7 +594,7 @@ func docProductName(rel, repoRel string) string {
 func enrichResource(root string, g Resource, repoSet map[string]bool, wsCfg WorkspaceConfig, repoMetas map[string]RepoMetaConfig) Resource {
 	cleanPath := filepath.ToSlash(filepath.Clean(g.Path))
 	repoRel := findRepoForDoc(cleanPath, repoSet)
-	metaCfg := repoMetas[repoRel]
+	metaCfg := mergeRepoMeta(repoOverride(repoRel, wsCfg), repoMetas[repoRel])
 
 	if g.Product == "" {
 		g.Product = docProductName(cleanPath, repoRel)
@@ -737,9 +787,17 @@ func (l Location) initPlan() (InitPlanResult, error) {
 
 	var attention []string
 	for _, rel := range idx.Repos {
-		readmePath := filepath.Join(l.Root, rel, "README.md")
-		if _, err := os.Lstat(readmePath); err != nil {
-			attention = append(attention, rel+": missing README.md")
+		readmeRel := "README.md"
+		if rel != "." {
+			readmeRel = filepath.Join(rel, "README.md")
+		}
+		readmePath, err := sourceFile(l.Root, readmeRel)
+		if err != nil {
+			if os.IsNotExist(err) {
+				attention = append(attention, rel+": missing README.md")
+			} else {
+				attention = append(attention, rel+": README.md rejected (symlink or non-regular file)")
+			}
 			continue
 		}
 		md := extractMarkdownMeta(readmePath)
@@ -819,15 +877,29 @@ func (l Location) doctorRepos() (RepoDoctorReport, error) {
 		if kind == "archive" || kind == "experiment" {
 			continue
 		}
-		readmePath := filepath.Join(l.Root, rel, "README.md")
-		if _, err := os.Lstat(readmePath); err != nil {
-			rep.Issues = append(rep.Issues, RepoDoctorIssue{
-				Repo:     rel,
-				Code:     "missing_readme",
-				Severity: "warning",
-				Message:  "Repository is missing README.md",
-				FixHint:  "Add README.md with a descriptive # Title and 1-sentence summary",
-			})
+		readmeRel := "README.md"
+		if rel != "." {
+			readmeRel = filepath.Join(rel, "README.md")
+		}
+		readmePath, err := sourceFile(l.Root, readmeRel)
+		if err != nil {
+			if os.IsNotExist(err) {
+				rep.Issues = append(rep.Issues, RepoDoctorIssue{
+					Repo:     rel,
+					Code:     "missing_readme",
+					Severity: "warning",
+					Message:  "Repository is missing README.md",
+					FixHint:  "Add README.md with a descriptive # Title and 1-sentence summary",
+				})
+			} else {
+				rep.Issues = append(rep.Issues, RepoDoctorIssue{
+					Repo:     rel,
+					Code:     "unsafe_readme",
+					Severity: "warning",
+					Message:  fmt.Sprintf("README.md rejected: %v", err),
+					FixHint:  "Replace symlinked or non-regular README.md with a regular file inside the repository",
+				})
+			}
 		} else {
 			md := extractMarkdownMeta(readmePath)
 			base := filepath.Base(rel)
