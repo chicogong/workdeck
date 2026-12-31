@@ -155,6 +155,10 @@ type Input struct {
 	Tags               []string `json:"tags,omitempty"`
 	Q                  string   `json:"q,omitempty"`
 	BrokenOnly         bool     `json:"broken,omitempty"`
+	Tier               string   `json:"tier,omitempty"`
+	Plan               bool     `json:"plan,omitempty"`
+	ReposAudit         bool     `json:"repos_audit,omitempty"`
+	Limit              int      `json:"limit,omitempty"`
 	WithSync           bool     `json:"with_sync,omitempty"`
 	AgentHarness       string   `json:"agent_harness,omitempty"`
 	AgentSessionMode   string   `json:"agent_session_mode,omitempty"`

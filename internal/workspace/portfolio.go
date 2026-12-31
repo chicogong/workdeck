@@ -1,9 +1,6 @@
 package workspace
 
 import (
-	"bufio"
-	"html"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -21,6 +18,7 @@ type Product struct {
 	Name    string   `json:"name"`
 	Summary string   `json:"summary"`
 	Shape   string   `json:"shape"`
+	Kind    string   `json:"kind,omitempty"`
 	Repo    string   `json:"repo,omitempty"`
 	Guide   string   `json:"guide,omitempty"`
 }
@@ -33,6 +31,7 @@ var mdURL = regexp.MustCompile(`\[[^\]]+\]\((https://[^ )]+)\)`)
 func productKey(name string) string {
 	return strings.ToLower(strings.TrimSpace(strings.Split(strings.Split(name, "（")[0], "(")[0]))
 }
+
 func tableRow(line string) []string {
 	if !strings.HasPrefix(strings.TrimSpace(line), "|") {
 		return nil
@@ -43,6 +42,7 @@ func tableRow(line string) []string {
 	}
 	return cells
 }
+
 func productShape(text string) string {
 	low := strings.ToLower(text)
 	if strings.Contains(low, "mac") && strings.Contains(low, "iphone") {
@@ -51,7 +51,17 @@ func productShape(text string) string {
 	for _, rule := range []struct {
 		words []string
 		kind  string
-	}{{[]string{"macos", "桌面", "桌面端"}, "桌面应用"}, {[]string{"ios", "小程序", "移动"}, "移动应用"}, {[]string{"书", "知识库", "知识记录", "笔记"}, "知识产品"}, {[]string{"浏览器", "web", "在线"}, "Web 应用"}} {
+	}{
+		{[]string{"secrets", "vault", "sops", "密钥", "加密"}, "安全 / 密钥库"},
+		{[]string{"product-sites", "sites", "官网", "落地页", "生态入口", "门户", "portal"}, "官网 / 站点矩阵"},
+		{[]string{"macos", "desktop", "桌面", "桌面端"}, "桌面应用"},
+		{[]string{"ios", "android", "小程序", "移动", "mobile"}, "移动应用"},
+		{[]string{"voice", "tts", "asr", "audio", "语音", "音频"}, "语音 / AI 引擎"},
+		{[]string{"cli", "sdk", "mcp", "plugin", "skill", "命令行", "工具"}, "CLI / 开发工具"},
+		{[]string{"scheduler", "pipeline", "relay", "infra", "基础设施", "调度", "运维"}, "基础设施 / 运维"},
+		{[]string{"书", "知识库", "知识记录", "笔记", "wiki", "book", "docs"}, "知识产品"},
+		{[]string{"浏览器", "web", "在线", "saas", "dashboard"}, "Web 应用"},
+	} {
 		for _, w := range rule.words {
 			if strings.Contains(low, w) {
 				return rule.kind
@@ -60,6 +70,7 @@ func productShape(text string) string {
 	}
 	return ""
 }
+
 func resolvedBlueprintPath(root string, cfg CatalogSources) string {
 	if cfg.SelfRepo != "" {
 		rel := filepath.Clean(filepath.Join(cfg.SelfRepo, "BLUEPRINT.md"))
@@ -71,7 +82,25 @@ func resolvedBlueprintPath(root string, cfg CatalogSources) string {
 }
 
 func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
-	out := []Product{{Name: "WorkDeck", Shape: "桌面应用", Summary: "让一个人从想法、产品蓝图到 Agent 交付都在同一个工作台里安排。", Guide: resolvedBlueprintPath(root, cfg)}}
+	return portfolioWithConfig(root, c, cfg, WorkspaceConfig{}, map[string]RepoMetaConfig{})
+}
+
+func portfolioWithConfig(root string, c *Catalog, cfg CatalogSources, wsCfg WorkspaceConfig, repoMetas map[string]RepoMetaConfig) []Product {
+	out := []Product{}
+	if cfg.SelfRepo != "" {
+		self := Product{
+			Name:    "WorkDeck",
+			Kind:    "product",
+			Shape:   "桌面应用",
+			Summary: "让一个人从想法、产品蓝图到 Agent 交付都在同一个工作台里安排。",
+			Guide:   resolvedBlueprintPath(root, cfg),
+		}
+		if _, e := safeMember(root, filepath.Join(cfg.SelfRepo, ".git")); e == nil {
+			self.Repo = cfg.SelfRepo
+		}
+		out = append(out, self)
+	}
+
 	specs := map[string]Product{}
 	if p, e := sourceFile(root, filepath.Join(cfg.ProductsDir, "README.md")); cfg.ProductsDir != "" && e == nil {
 		if rows, e := readLines(p); e == nil {
@@ -86,7 +115,7 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 				}
 				desc := strings.TrimSpace(cells[2])
 				name := strings.TrimSpace(cells[1])
-				specs[filepath.Join(cfg.ProductsDir, rel)] = Product{Name: name, Summary: desc, Shape: productShape(name + desc)}
+				specs[filepath.Join(cfg.ProductsDir, rel)] = Product{Name: name, Summary: desc, Shape: productShape(name + " " + desc)}
 			}
 		}
 	}
@@ -98,36 +127,44 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 		if !r.Product {
 			continue
 		}
+		cleanPath := filepath.ToSlash(filepath.Clean(r.Path))
+		if cfg.SelfRepo != "" && cleanPath == filepath.ToSlash(filepath.Clean(cfg.SelfRepo)) {
+			continue
+		}
+		metaCfg := mergeRepoMeta(repoOverride(r.Path, wsCfg), repoMetas[cleanPath])
 		p := specs[r.Path]
-		if p.Name == "" {
-			p.Name = r.Name
-			p.Summary = r.Purpose
+		if metaCfg.Name != "" {
+			p.Name = metaCfg.Name
+		}
+		if metaCfg.Summary != "" {
+			p.Summary = metaCfg.Summary
+		}
+		if p.Name == "" || p.Summary == "" {
 			readme := filepath.Join(r.Path, "README.md")
 			if file, e := sourceFile(root, readme); e == nil && (!r.discovered || indexedDocs[readme]) {
-				if f, e := os.Open(file); e == nil {
-					scan := bufio.NewScanner(f)
-					for n := 0; n < 20 && scan.Scan(); n++ {
-						line := strings.TrimSpace(scan.Text())
-						if m := htmlHeading.FindStringSubmatch(line); m != nil {
-							p.Name = html.UnescapeString(m[1])
-						} else if m := htmlSubtitle.FindStringSubmatch(line); m != nil && p.Summary == "" {
-							p.Summary = html.UnescapeString(m[1])
-						} else if strings.HasPrefix(line, "# ") {
-							p.Name = strings.TrimSpace(line[2:])
-						} else if p.Summary == "" && len([]rune(line)) >= 12 && !strings.ContainsAny(line[:1], "#[!<|`-*") {
-							p.Summary = line
-							break
-						}
-					}
-					f.Close()
+				md := extractMarkdownMeta(file)
+				if p.Name == "" && md.Title != "" {
+					p.Name = md.Title
+				}
+				if p.Summary == "" && md.Summary != "" {
+					p.Summary = md.Summary
 				}
 			}
 		}
-		p.Repo = r.Path
-		if p.Shape == "" {
-			p.Shape = productShape(p.Name + p.Summary)
+		if p.Name == "" {
+			p.Name = r.Name
 		}
-		candidates := []string{r.Path + "/BLUEPRINT.md", r.Path + "/docs/ROADMAP.md", r.Path + "/ROADMAP.md", r.Path + "/README.md"}
+		if p.Summary == "" {
+			p.Summary = r.Purpose
+		}
+		p.Repo = r.Path
+		p.Kind = inferRepoKind(r.Path, wsCfg, metaCfg)
+		p.Shape = inferRepoShape(root, r.Path, p.Name, p.Summary, p.Kind, wsCfg, metaCfg)
+		if p.Shape == "" {
+			p.Shape = "代码仓库"
+		}
+
+		candidates := []string{r.Path + "/BLUEPRINT.md", r.Path + "/DESIGN.md", r.Path + "/docs/ROADMAP.md", r.Path + "/ROADMAP.md", r.Path + "/README.md"}
 		if cfg.ProductGuides != "" {
 			candidates = append([]string{filepath.Join(cfg.ProductGuides, r.Name+".md")}, candidates...)
 		}
@@ -138,14 +175,13 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 			}
 			if _, e := sourceFile(root, rel); e == nil {
 				p.Guide = rel
-				c.Resources = append(c.Resources, Resource{Title: p.Name, Path: rel, Category: "产品文档"})
+				c.Resources = append(c.Resources, Resource{Title: p.Name, Path: rel, Category: "产品文档", Tier: "active", Product: r.Name})
 				break
 			}
 		}
 		out = append(out, p)
 	}
-	// Join explicitly catalogued product names and repository URLs. Keep dated strategy
-	// snapshots separate from the live task queue and from user-authored next steps.
+	// Join explicitly catalogued product names and repository URLs when legacy matrix/portfolio files are configured.
 	positions := map[string]int{}
 	for i, p := range out {
 		positions[productKey(p.Name)] = i
@@ -156,10 +192,10 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 			return i
 		}
 		positions[k] = len(out)
-		out = append(out, Product{Name: name})
+		out = append(out, Product{Name: name, Kind: "product"})
 		return len(out) - 1
 	}
-	if f, e := sourceFile(root, cfg.Matrix); e == nil {
+	if f, e := sourceFile(root, cfg.Matrix); cfg.Matrix != "" && e == nil {
 		lines, _ := readLines(f)
 		for _, line := range lines {
 			v := tableRow(line)
@@ -172,7 +208,13 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 				p.Summary = v[1]
 			}
 			if p.Shape == "" {
-				p.Shape = "创作产品"
+				p.Shape = productShape(v[0] + " " + v[1])
+				if p.Shape == "" {
+					p.Shape = "创作产品"
+				}
+			}
+			if p.Kind == "" {
+				p.Kind = "product"
 			}
 			if p.Guide == "" {
 				p.Guide = cfg.Matrix
@@ -189,7 +231,7 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 			}
 		}
 	}
-	if f, e := sourceFile(root, cfg.Portfolio); e == nil {
+	if f, e := sourceFile(root, cfg.Portfolio); cfg.Portfolio != "" && e == nil {
 		lines, _ := readLines(f)
 		active := false
 		asOf := ""
@@ -217,16 +259,44 @@ func portfolio(root string, c *Catalog, cfg CatalogSources) []Product {
 				p.Summary = v[1]
 			}
 			if p.Shape == "" {
-				p.Shape = productShape(v[0] + v[1])
+				p.Shape = inferRepoShape(root, p.Repo, v[0], p.Summary, p.Kind, wsCfg, RepoMetaConfig{})
+			}
+			if p.Kind == "" {
+				p.Kind = "product"
 			}
 			if p.Guide == "" {
 				p.Guide = cfg.Portfolio
 			}
 		}
 	}
-	if _, e := safeMember(root, filepath.Join(cfg.SelfRepo, ".git")); cfg.SelfRepo != "" && e == nil {
-		out[0].Repo = cfg.SelfRepo
+
+	kindRank := func(k string) int {
+		switch k {
+		case "", "product":
+			return 0
+		case "infra":
+			return 1
+		case "ops":
+			return 2
+		case "experiment":
+			return 3
+		default:
+			return 4
+		}
 	}
-	sort.SliceStable(out[1:], func(i, j int) bool { return out[i+1].Name < out[j+1].Name })
+	startIdx := 0
+	if cfg.SelfRepo != "" && len(out) > 0 {
+		startIdx = 1
+	}
+	if len(out) > startIdx+1 {
+		sort.SliceStable(out[startIdx:], func(i, j int) bool {
+			a, b := out[startIdx+i], out[startIdx+j]
+			ra, rb := kindRank(a.Kind), kindRank(b.Kind)
+			if ra != rb {
+				return ra < rb
+			}
+			return a.Name < b.Name
+		})
+	}
 	return out
 }

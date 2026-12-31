@@ -1396,3 +1396,61 @@ func TestRunMemoryWorkbenchV2CLI(t *testing.T) {
 		t.Fatalf("memory inbox.clear unexpected: err=%v out=%s", err, clearOut)
 	}
 }
+
+func TestCLIDocsInitPlanAndDoctorRepos(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".workdeck")
+	if err := os.MkdirAll(filepath.Join(root, "apps/demo/.git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "apps/demo/README.md"), []byte("# Demo App\n\nConcise demo app.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "apps/demo/docs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "apps/demo/docs/guide.md"), []byte("# Architecture Guide\n\nMainline doc.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "apps/demo/docs/audit-20261231.md"), []byte("# Audit 20261231\n\nSnapshot.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. init --plan --json is strictly read-only
+	planOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "--json", "init", "--plan"})
+	})
+	if err != nil {
+		t.Fatalf("init --plan failed: %v", err)
+	}
+	if !strings.Contains(planOut, `"repo_count": 1`) || !strings.Contains(planOut, `"dated_doc_count": 1`) {
+		t.Fatalf("unexpected init --plan output:\n%s", planOut)
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatalf("init --plan should not create data dir %s", dir)
+	}
+
+	// 2. Initialize and scan, then verify docs list --tier active --json and doctor --repos --json
+	if err := Run([]string{"--catalog-root", root, "--dir", dir, "init"}); err != nil {
+		t.Fatal(err)
+	}
+	docsOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "--json", "docs", "list", "--tier", "active"})
+	})
+	if err != nil {
+		t.Fatalf("docs list failed: %v", err)
+	}
+	if !strings.Contains(docsOut, `"Architecture Guide"`) || strings.Contains(docsOut, `"Audit 20261231"`) {
+		t.Fatalf("expected active docs only, got:\n%s", docsOut)
+	}
+
+	docRepOut, err := captureStdout(t, func() error {
+		return Run([]string{"--catalog-root", root, "--dir", dir, "--json", "doctor", "--repos"})
+	})
+	if err != nil {
+		t.Fatalf("doctor --repos failed: %v", err)
+	}
+	if !strings.Contains(docRepOut, `"unarchived_dated_docs"`) {
+		t.Fatalf("expected unarchived_dated_docs issue, got:\n%s", docRepOut)
+	}
+}
