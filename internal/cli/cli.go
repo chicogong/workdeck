@@ -50,7 +50,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck task update TASK [--priority P1] [--assignee NAME] [--tags a,b | --add-tag x | --remove-tag y] [--verify|--no-verify] [--suggested-harness H] --actor human
 
 [任务流转]
-  workdeck claim TASK --actor NAME [--host TAG] [--request-id ID] [--revision N] [--force-early --note 原因]
+  workdeck claim TASK --actor NAME [--host TAG] [--request-id ID] [--revision N] [--worktree [--repo 路径] [--branch 分支]] [--force-early --note 原因]
   workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容] [--after 5h|--at 03:00] [--assignee NAME] [--session-ref 会话引用]
   workdeck cancel TASK --actor NAME --note 原因                  (取消未完结任务并转入 canceled；兼容 task cancel)
   workdeck reclaim TASK --revision N --actor NAME --note 原因     (执行者中断后收回 doing 为 ready)
@@ -76,6 +76,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck roster plan [--agents a,b,c] [--state backlog|ready|all] [--product 产品] [--reassign] [--apply] [--open-ready]
   workdeck worker status [NAME] | run NAME [--interactive] [--dry-run] [--idle] | sweep [--dry-run] [--idle]
   workdeck worker pause-all | resume-all | install-daemon [--interval 1800] [--dry-run] | uninstall-daemon | daemon-status
+  workdeck worktree status [--product 产品] [--repo 路径] | prune [--dry-run] [--force] [--product 产品] [--repo 路径]
   workdeck doctor [--repos] | setup [--apply] [--with-daemons]
   workdeck docs [list|search] [--product 产品] [--tier active|snapshot|archive|all] [--q 词] [--limit N]
 
@@ -163,6 +164,12 @@ func Run(args []string) error {
 			continue
 		case "--dry-run":
 			in.DryRun = true
+			continue
+		case "--worktree":
+			in.WithWorktree = true
+			continue
+		case "--force":
+			in.Force = true
 			continue
 		case "--with-sync", "--with-daemons":
 			in.WithSync = true
@@ -365,6 +372,10 @@ func Run(args []string) error {
 			in.State = v
 		case "--path", "--output":
 			in.Path = v
+		case "--repo":
+			in.Repo = v
+		case "--branch":
+			in.Branch = v
 		case "--session-ref":
 			in.SessionRef = v
 		case "--before":
@@ -568,6 +579,19 @@ func Run(args []string) error {
 			pos = pos[1:]
 		} else {
 			in.Action = "worker.status"
+		}
+	case "worktree", "worktrees":
+		if len(pos) == 0 {
+			in.Action = "worktree.status"
+		} else {
+			sub := strings.ToLower(strings.TrimSpace(pos[0]))
+			pos = pos[1:]
+			switch sub {
+			case "status", "prune":
+				in.Action = "worktree." + sub
+			default:
+				return fmt.Errorf("worktree 仅支持 status 与 prune 子命令，不支持 %q（创建与上下文感知请使用 claim --worktree / progress / report）", sub)
+			}
 		}
 	case "notice", "notices":
 		if len(pos) > 0 {
@@ -851,7 +875,7 @@ func isBoolFlag(k string) bool {
 	switch k {
 	case "--review", "--no-review",
 		"--need-decision", "--no-need-decision",
-		"--idle", "--due", "--dry-run", "--with-sync", "--with-daemons", "--include-archived", "--broken",
+		"--idle", "--due", "--dry-run", "--worktree", "--force", "--with-sync", "--with-daemons", "--include-archived", "--broken",
 		"--compact", "--pending",
 		"--read-only", "--read-write", "--apply", "--reassign", "--open-ready", "--interactive",
 		"--ready", "--auto-ready", "--no-auto-ready",

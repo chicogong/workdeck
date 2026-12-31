@@ -128,6 +128,7 @@ type Record struct {
 	DependsOn        []string          `json:"depends_on,omitempty" yaml:"depends_on,omitempty"`
 	Source           []string          `json:"source,omitempty" yaml:"source,omitempty"`
 	Upstream         []UpstreamSummary `json:"upstream,omitempty" yaml:"-"`
+	Worktree         *WorktreeContext  `json:"worktree,omitempty" yaml:"-"`
 	Assignee         string            `json:"assignee,omitempty" yaml:"assignee,omitempty"`
 	SuggestedHarness string            `json:"suggested_harness,omitempty" yaml:"suggested_harness,omitempty"`
 	SuggestedModel   string            `json:"suggested_model,omitempty" yaml:"suggested_model,omitempty"`

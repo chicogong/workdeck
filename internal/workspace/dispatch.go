@@ -203,7 +203,39 @@ func Dispatch(dir, root string, in Input) (any, error) {
 			maintainDaemonLog("tick")
 		}
 		return coordinate(dir, in)
-	case "schedule.run", "claim", "todo.claim", "poll":
+	case "worktree.status":
+		return worktreeStatus(dir, root, in)
+	case "worktree.prune":
+		return worktreePrune(dir, root, in)
+	case "claim":
+		out, err := coordinate(dir, in)
+		if err != nil {
+			return out, err
+		}
+		if rec, ok := out.(Record); ok {
+			if in.WithWorktree {
+				wt, wtErr := ensureTaskWorktree(dir, root, rec, in.Actor, in.Repo, in.Branch)
+				if wtErr != nil {
+					return rec, wtErr
+				}
+				rec.Worktree = wt
+			} else {
+				rec.Worktree = attachTaskWorktreeContext(dir, root, rec, "claim")
+			}
+			return rec, nil
+		}
+		return out, nil
+	case "progress", "report":
+		out, err := withStore(dir, func(s *Store) (any, error) { return s.run(in) })
+		if err != nil {
+			return out, err
+		}
+		if rec, ok := out.(Record); ok {
+			rec.Worktree = attachTaskWorktreeContext(dir, root, rec, in.Action)
+			return rec, nil
+		}
+		return out, nil
+	case "schedule.run", "todo.claim", "poll":
 		return coordinate(dir, in)
 	case "schedule.install-daemon":
 		return scheduleInstallDaemon(dir, in)

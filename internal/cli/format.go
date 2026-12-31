@@ -177,6 +177,16 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 			return renderWorkerSweepMD(w, v)
 		}
 		return renderWorkerSweepTable(w, v, opts.UseColor)
+	case workspace.WorktreeStatusReport:
+		if opts.Format == formatMD {
+			return renderWorktreeStatusMD(w, v)
+		}
+		return renderWorktreeStatusTable(w, v, opts.UseColor)
+	case workspace.WorktreePruneReport:
+		if opts.Format == formatMD {
+			return renderWorktreePruneMD(w, v)
+		}
+		return renderWorktreePruneTable(w, v, opts.UseColor)
 	case workspace.DoctorReport:
 		if opts.Format == formatMD {
 			return renderDoctorMD(w, v)
@@ -242,27 +252,28 @@ func renderOutput(w io.Writer, out any, opts formatOptions) error {
 // --- Compact JSON projection ---
 
 type compactRecord struct {
-	ID              string   `json:"id"`
-	Title           string   `json:"title"`
-	State           string   `json:"state"`
-	Priority        string   `json:"priority,omitempty"`
-	Product         string   `json:"product,omitempty"`
-	Kind            string   `json:"kind,omitempty"`
-	SuggestionState string   `json:"suggestion_state,omitempty"`
-	Owner           string   `json:"owner,omitempty"`
-	Assignee        string   `json:"assignee,omitempty"`
-	Reporter        string   `json:"reporter,omitempty"`
-	NeedDecision    bool     `json:"need_decision,omitempty"`
-	DependsOn       []string `json:"depends_on,omitempty"`
-	ChecksDone      int      `json:"checks_done,omitempty"`
-	ChecksTotal     int      `json:"checks_total,omitempty"`
-	Updated         string   `json:"updated"`
-	Revision        int      `json:"revision"`
-	Severity        string   `json:"severity,omitempty"`
-	NoticeKey       string   `json:"notice_key,omitempty"`
-	ScheduleMode    string   `json:"schedule_mode,omitempty"`
-	ScheduleSpec    string   `json:"schedule_spec,omitempty"`
-	NextRunAt       string   `json:"next_run_at,omitempty"`
+	ID              string                     `json:"id"`
+	Title           string                     `json:"title"`
+	State           string                     `json:"state"`
+	Priority        string                     `json:"priority,omitempty"`
+	Product         string                     `json:"product,omitempty"`
+	Kind            string                     `json:"kind,omitempty"`
+	SuggestionState string                     `json:"suggestion_state,omitempty"`
+	Owner           string                     `json:"owner,omitempty"`
+	Assignee        string                     `json:"assignee,omitempty"`
+	Reporter        string                     `json:"reporter,omitempty"`
+	NeedDecision    bool                       `json:"need_decision,omitempty"`
+	DependsOn       []string                   `json:"depends_on,omitempty"`
+	ChecksDone      int                        `json:"checks_done,omitempty"`
+	ChecksTotal     int                        `json:"checks_total,omitempty"`
+	Updated         string                     `json:"updated"`
+	Revision        int                        `json:"revision"`
+	Severity        string                     `json:"severity,omitempty"`
+	NoticeKey       string                     `json:"notice_key,omitempty"`
+	ScheduleMode    string                     `json:"schedule_mode,omitempty"`
+	ScheduleSpec    string                     `json:"schedule_spec,omitempty"`
+	NextRunAt       string                     `json:"next_run_at,omitempty"`
+	Worktree        *workspace.WorktreeContext `json:"worktree,omitempty"`
 }
 
 func toCompactRecord(r workspace.Record) compactRecord {
@@ -294,6 +305,7 @@ func toCompactRecord(r workspace.Record) compactRecord {
 		ScheduleMode:    r.ScheduleMode,
 		ScheduleSpec:    r.ScheduleSpec,
 		NextRunAt:       r.NextRunAt,
+		Worktree:        r.Worktree,
 	}
 }
 

@@ -189,6 +189,10 @@ type Input struct {
 	LogSource          string   `json:"log_source,omitempty"`
 	Tail               int      `json:"tail,omitempty"`
 	Days               int      `json:"days,omitempty"`
+	WithWorktree       bool     `json:"with_worktree,omitempty"`
+	Repo               string   `json:"repo,omitempty"`
+	Branch             string   `json:"branch,omitempty"`
+	Force              bool     `json:"force,omitempty"`
 }
 
 type match struct {
