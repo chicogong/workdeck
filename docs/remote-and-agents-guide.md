@@ -144,7 +144,7 @@ git -C "$D" ls-remote origin refs/heads/main
 
 确认 `pushed` 为 `true`，并核对本地与远端提交。若有并发推进，重新获取远端核对原提交和编号。在另一台干净的设备上 `sync pull` 后，用 `workdeck --dir "$D" show TODO-…` 回读真实编号。回复时分别说明「已本地保存」「已同步」「另一台已回读」中哪些已验证。
 
-断网或没有上游时，保留原编号和本地改动，恢复后继续同步。遇到冲突，先保留双方版本，按编号核对内容，禁止强推。1.9.3 的 `claim` 只检查当前副本，跨机执行前先指定唯一负责人并同步。升级后，共享领取须等到 `confirmed: true`，遇到 `pending_claim` 就暂缓执行。详见 [多机验收清单](./cross-device-remote-collab-plan.md)。
+断网或没有上游时，保留原编号和本地改动，恢复后继续同步。遇到冲突，先保留双方版本，按编号核对内容，禁止强推。1.9.3 的 `claim` 只检查当前副本，跨机执行前先指定唯一负责人并同步。升级后，个人双机私仓默认推荐 `claim_pr: false`（直推 `main` + 本地 `pre-push` 校验）；若仓库显式启用了 `claim_pr: true`，共享领取须等到 `confirmed: true`，遇到 `pending_claim` 就暂缓执行。详见 [多机验收清单](./cross-device-remote-collab-plan.md)。
 
 ## 可选的本机 MCP 接入
 
