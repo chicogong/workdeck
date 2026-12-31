@@ -24,15 +24,19 @@ Then ask your agent:
 
 ```yaml
 version: 1
-workspace:
-  name: My Workspace
 groups:
-  products:
+  - match:
+      - products/**
     kind: product
-  infra:
+    tier: active
+  - match:
+      - infra/**
     kind: infra
-  experiments:
+    tier: active
+  - match:
+      - experiments/**
     kind: experiment
+    tier: archive
 ignore:
   - "**/node_modules/**"
   - "**/dist/**"

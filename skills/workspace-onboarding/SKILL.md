@@ -21,15 +21,19 @@ description: Onboard any local multi-repo workspace into WorkDeck by inspecting 
    只在确实需要自定义分组角色、忽略目录或覆盖个别仓库元数据时写入：
    ```yaml
    version: 1
-   workspace:
-     name: My Workspace
    groups:
-     products:
+     - match:
+         - products/**
        kind: product
-     infra:
+       tier: active
+     - match:
+         - infra/**
        kind: infra
-     experiments:
+       tier: active
+     - match:
+         - experiments/**
        kind: experiment
+       tier: archive
    ignore:
      - "**/node_modules/**"
      - "**/dist/**"
