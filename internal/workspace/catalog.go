@@ -27,11 +27,16 @@ type Repo struct {
 	Remote     string `json:"remote,omitempty"`
 	Product    bool   `json:"product"`
 	Purpose    string `json:"purpose,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Shape      string `json:"shape,omitempty"`
 }
 type Resource struct {
 	Title    string `json:"title"`
 	Path     string `json:"path"`
 	Category string `json:"category"`
+	Tier     string `json:"tier,omitempty"`
+	Product  string `json:"product,omitempty"`
+	Updated  string `json:"updated,omitempty"`
 }
 type Legacy struct {
 	Title  string `json:"title"`
@@ -216,13 +221,32 @@ func (l Location) catalog() Catalog {
 			repos[rel] = r
 		}
 	}
-	for _, r := range repos {
+	wsCfg, _, wsErr := loadWorkspaceConfig(root)
+	if wsErr != nil {
+		c.Notices = append(c.Notices, wsErr.Error())
+	}
+	hasCuratedCatalog := cfg.Manifest != "" || cfg.ProductsDir != "" || len(cfg.RepoDirs) > 0
+	repoSet := map[string]bool{}
+	repoMetas := map[string]RepoMetaConfig{}
+	for rel, r := range repos {
+		cleanRel := filepath.ToSlash(filepath.Clean(rel))
+		repoSet[cleanRel] = true
+		metaCfg, _, metaErr := loadRepoMetaConfig(root, rel)
+		if metaErr != nil {
+			c.Notices = append(c.Notices, metaErr.Error())
+		}
+		repoMetas[cleanRel] = metaCfg
+		r.Kind = inferRepoKind(rel, wsCfg, metaCfg)
+		if !hasCuratedCatalog && r.discovered && (r.Kind == "product" || r.Kind == "infra") {
+			r.Product = true
+		}
+		r.Shape = inferRepoShape(root, rel, r.Name, r.Purpose, r.Kind, wsCfg, metaCfg)
 		c.Repos = append(c.Repos, r)
 	}
 	sort.Slice(c.Repos, func(i, j int) bool { return c.Repos[i].Path < c.Repos[j].Path })
 	for _, g := range cfg.Guides {
 		if _, e := sourceFile(root, g.Path); e == nil {
-			c.Resources = append(c.Resources, g)
+			c.Resources = append(c.Resources, enrichResource(root, g, repoSet, wsCfg, repoMetas))
 		}
 	}
 	var old struct{ Items []Legacy }
@@ -235,15 +259,15 @@ func (l Location) catalog() Catalog {
 	} else if cfg.WorkItems != "" {
 		c.Notices = append(c.Notices, "历史事项不可用")
 	}
-	c.Products = portfolio(root, &c, cfg)
+	c.Products = portfolioWithConfig(root, &c, cfg, wsCfg, repoMetas)
 	bp := resolvedBlueprintPath(root, cfg)
-	c.Resources = append(c.Resources, Resource{"WorkDeck 产品蓝图", bp, "产品蓝图"})
+	c.Resources = append(c.Resources, Resource{Title: "WorkDeck 产品蓝图", Path: bp, Category: "产品蓝图", Tier: "active", Product: "workdeck"})
 	seen := map[string]bool{}
 	unique := c.Resources[:0]
 	for _, g := range c.Resources {
 		key := filepath.Clean(g.Path)
 		if !seen[key] {
-			unique = append(unique, g)
+			unique = append(unique, enrichResource(root, g, repoSet, wsCfg, repoMetas))
 			seen[key] = true
 		}
 	}

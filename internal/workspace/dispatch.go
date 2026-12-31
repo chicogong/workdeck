@@ -124,6 +124,12 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		return l.catalog(), nil
 	case "catalog.scan":
 		return withStore(dir, func(_ *Store) (any, error) { return l.scanCatalog() })
+	case "docs", "docs.list", "docs.search":
+		return l.docsList(in), nil
+	case "init.plan":
+		return l.initPlan()
+	case "doctor.repos":
+		return l.doctorRepos()
 	case "resource":
 		return l.resource(in.Path)
 	case "repo.status", "open.repo", "open.guide":

@@ -75,7 +75,8 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck roster plan [--agents a,b,c] [--state backlog|ready|all] [--product 产品] [--reassign] [--apply] [--open-ready]
   workdeck worker status [NAME] | run NAME [--interactive] [--dry-run] [--idle] | sweep [--dry-run] [--idle]
   workdeck worker pause-all | resume-all | install-daemon [--interval 1800] [--dry-run] | uninstall-daemon | daemon-status
-  workdeck doctor | setup [--apply] [--with-daemons]
+  workdeck doctor [--repos] | setup [--apply] [--with-daemons]
+  workdeck docs [list|search] [--product 产品] [--tier active|snapshot|archive|all] [--q 词] [--limit N]
 
 [信号与通知]
   workdeck notice report --key KEY [--status ok|fail] [--severity info|warn|critical] [--title 标题] [--body 详情] [--threshold N] [--source-kind probe] [--product 产品]
@@ -88,7 +89,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck views list | views show VIEW_ID | taxonomy
 
 [工作区与服务]
-  workdeck init | catalog.scan | export|import --path workspace.zip | sync [init|status|pull|push|auto]
+  workdeck init [--plan] | catalog.scan | export|import --path workspace.zip | sync [init|status|pull|push|auto]
   workdeck examples.seed | examples.clear                        (载入或一键清空演示示例数据)
   workdeck workspace.paths | workspace.use --path 工作区根目录
   workdeck workflow | skills.status | skills.show|skills.install|skills.uninstall --title workspace-coordinator [--state root|data|update]
@@ -198,6 +199,12 @@ func Run(args []string) error {
 		case "--broken":
 			in.BrokenOnly = true
 			continue
+		case "--plan":
+			in.Plan = true
+			continue
+		case "--repos":
+			in.ReposAudit = true
+			continue
 		case "--notify":
 			in.Notify = true
 			continue
@@ -244,6 +251,7 @@ func Run(args []string) error {
 				return fmt.Errorf("%s 需要非负整数", k)
 			}
 			limit = x
+			in.Limit = x
 		case "--title":
 			in.Title = v
 		case "--body":
@@ -304,6 +312,8 @@ func Run(args []string) error {
 			in.CommentKind = v
 		case "--q", "--query":
 			in.Query = v
+		case "--tier":
+			in.Tier = v
 		case "--by":
 			in.SupersededBy = v
 		case "--suggested-harness":
@@ -606,10 +616,25 @@ func Run(args []string) error {
 		}
 	case "verify":
 		in.Action = "delegate"
+	case "docs":
+		if len(pos) > 0 && (pos[0] == "list" || pos[0] == "search") {
+			in.Action = "docs." + pos[0]
+			pos = pos[1:]
+		} else {
+			in.Action = "docs.list"
+		}
+	case "init":
+		if in.Plan {
+			in.Action = "init.plan"
+		}
+	case "doctor":
+		if in.ReposAudit {
+			in.Action = "doctor.repos"
+		}
 	}
 	if len(pos) > 0 {
 		switch in.Action {
-		case "search":
+		case "search", "docs.search":
 			in.Query = strings.Join(pos, " ")
 		case "memory.assemble":
 			in.Query = strings.Join(pos, ",")

@@ -155,7 +155,7 @@ func TestPortableWorkerPromptAndBundledSkill(t *testing.T) {
 
 func TestCatalogIsOptInAndKeepsSourcesInsideRoot(t *testing.T) {
 	root := t.TempDir()
-	if c := testCatalogLocation(root).catalog(); len(c.Resources) != 1 || len(c.Products) != 1 || len(c.Notices) != 0 {
+	if c := testCatalogLocation(root).catalog(); len(c.Resources) != 1 || len(c.Products) != 0 || len(c.Notices) != 0 {
 		t.Fatal("unexpected first-run catalog", c)
 	}
 	dir := filepath.Join(root, ".workdeck")

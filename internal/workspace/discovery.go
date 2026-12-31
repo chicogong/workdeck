@@ -116,13 +116,30 @@ func discover(root string) (catalogIndex, error) {
 				category = "产品蓝图"
 			case "roadmap.md":
 				category = "路线图"
+			case "agents.md":
+				category = "Agent 规范"
 			case "readme.md", "design.md":
 			default:
 				if !docs {
 					continue
 				}
 			}
-			idx.Guides = append(idx.Guides, Resource{Title: child, Path: child, Category: category})
+			absFile := filepath.Join(root, child)
+			md := extractMarkdownMeta(absFile)
+			title := md.Title
+			if title == "" {
+				title = humanizeSlug(child)
+			}
+			updated := ""
+			if st, err := os.Stat(absFile); err == nil {
+				updated = st.ModTime().UTC().Format("2006-01-02T15:04:05Z")
+			}
+			idx.Guides = append(idx.Guides, Resource{
+				Title:    title,
+				Path:     child,
+				Category: category,
+				Updated:  updated,
+			})
 		}
 		return nil
 	}
