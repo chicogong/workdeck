@@ -25,7 +25,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck idea list [--kind idea|suggestion] [--suggestion-state pending|adopted|declined] [--tag TAG] [--pending] [--compact] (兼容: inbox list)
   workdeck suggestion list [--suggestion-state pending|adopted|declined] [--pending] [--product 产品] [--compact]
   workdeck todo list [--state todo|completed|canceled] [--priority P1] [--product 产品] [--tag TAG] [--include-archived] [--compact]
-  workdeck ready [--product 产品] [--priority P1] [--actor NAME] [--compact] (无 ID 时返回未阻塞的活跃待办与任务队列)
+  workdeck ready [--state ready|todo] [--product 产品] [--priority P1] [--actor NAME] [--compact] (无 ID 时返回未阻塞的活跃待办与任务队列)
   workdeck resource|activity|doc.pr.comments --path 文档或仓库路径  (activity 为单仓 GitHub 活动；看账本统计用 stats)
   workdeck stats [--days 7|30] [--product 产品]                    (只读统计：吞吐、周期、积压年龄、按 Agent 与元数据卫生)
   workdeck logs [--source all|tick|workers] [--tail N]             (只读查看守护进程日志，自动兼容旧临时路径)
@@ -45,11 +45,12 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck todo append TODO --body 追加内容 [--note 说明] [--actor 来源]
   workdeck todo set TODO --state completed|todo|canceled [--note 说明] [--actor 来源] | todo move TODO [--before TODO]
   workdeck todo archive [--older-than 30d] [--quarter YYYY-QN] [--dry-run]
-  workdeck todo claim TODO --actor NAME [--note 说明] | todo release TODO [--actor NAME]
+  workdeck todo claim TODO --actor NAME [--host TAG] [--request-id ID] [--note 说明] | todo release TODO [--actor NAME]
   workdeck task add --title 标题 --body 要求 --criterion 验收项 [--ready] [--review] [--verify|--no-verify] [--suggested-harness H] [--suggested-model M] [--suggested-bot B] [--suggest-reason 理由]
   workdeck task update TASK [--priority P1] [--assignee NAME] [--tags a,b | --add-tag x | --remove-tag y] [--verify|--no-verify] [--suggested-harness H] --actor human
 
 [任务流转]
+  workdeck claim TASK --actor NAME [--host TAG] [--request-id ID] [--revision N] [--force-early --note 原因]
   workdeck ready|claim|progress|release|block|plan|approve|accept|reopen TASK --actor NAME [--note 内容] [--after 5h|--at 03:00] [--assignee NAME] [--session-ref 会话引用]
   workdeck cancel TASK --actor NAME --note 原因                  (取消未完结任务并转入 canceled；兼容 task cancel)
   workdeck reclaim TASK --revision N --actor NAME --note 原因     (执行者中断后收回 doing 为 ready)
@@ -88,7 +89,7 @@ const usage = `WorkDeck · 人与 Agent 的共享工作区
   workdeck views list | views show VIEW_ID | taxonomy
 
 [工作区与服务]
-  workdeck init | catalog.scan | export|import --path workspace.zip | sync [init|status|pull|push|auto]
+  workdeck init | catalog.scan | export|import --path workspace.zip | sync [init|info|preview|status|commit|pull|push|auto|auto-pull|history|hooks-status|hooks-install|hooks-remove]
   workdeck examples.seed | examples.clear                        (载入或一键清空演示示例数据)
   workdeck workspace.paths | workspace.use --path 工作区根目录
   workdeck workflow | skills.status | skills.show|skills.install|skills.uninstall --title workspace-coordinator [--state root|data|update]
@@ -149,6 +150,9 @@ func Run(args []string) error {
 		case "--need-decision", "--no-need-decision":
 			in.NeedDecisionSet = true
 			in.NeedDecision = k == "--need-decision"
+			continue
+		case "--force-early":
+			in.ForceEarly = true
 			continue
 		case "--idle":
 			in.Idle = true
@@ -333,6 +337,12 @@ func Run(args []string) error {
 			in.AssignSet = true
 		case "--actor", "--agent":
 			in.Actor = v
+		case "--request-id":
+			in.RequestID = v
+		case "--commit":
+			in.Commit = v
+		case "--ticket":
+			in.Ticket = v
 		case "--note":
 			in.Note = v
 		case "--steps":
@@ -732,13 +742,20 @@ func Run(args []string) error {
 		fmt.Println(s)
 		return nil
 	}
-	return renderOutput(os.Stdout, out, formatOptions{
+	err = renderOutput(os.Stdout, out, formatOptions{
 		Format:   outFormat,
 		Compact:  in.Compact,
 		Limit:    limit,
 		UseColor: colorEnabled(isTTY && outFormat == formatTable),
 		Action:   in.Action,
 	})
+	if p, ok := out.(workspace.PendingClaim); ok && err == nil {
+		return errors.New("pending_claim: " + p.Message)
+	}
+	if report, ok := out.(workspace.TickReport); ok && report.SyncError != "" && err == nil {
+		return errors.New(report.SyncError)
+	}
+	return err
 }
 
 func emitMetadataWarnings(w io.Writer, dir string, in workspace.Input, out any) {

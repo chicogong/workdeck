@@ -49,6 +49,8 @@ type SyncHistoryActorStat struct {
 
 // SyncHistoryResponse is returned by `sync history` / `/api/sync?state=history`.
 type SyncHistoryResponse struct {
+	Sync            GitSyncStatus          `json:"sync"`
+	HookMessage     string                 `json:"hook_message,omitempty"`
 	Branch          string                 `json:"branch"`
 	WebURL          string                 `json:"web_url,omitempty"`
 	GitHubOwner     string                 `json:"github_owner,omitempty"`
@@ -97,8 +99,10 @@ func gitSyncHistory(dir string, git func(args ...string) (string, error)) (*Sync
 		}
 	}
 
+	st := gitSyncStatus(dir)
 	hookSt, _ := gitSyncHooksStatus(dir, git)
 	hookInstalled, _ := hookSt["installed"].(bool)
+	msg, _ := hookSt["message"].(string)
 	hookManaged, _ := hookSt["managed"].(bool)
 
 	const recSep = "---WORKDECK-COMMIT-SEP---"
@@ -107,7 +111,7 @@ func gitSyncHistory(dir string, git func(args ...string) (string, error)) (*Sync
 	rawLog, err := git("log", "-n", "80", "--name-status", "--format="+format)
 	if err != nil {
 		// Empty repo with no commits yet
-		return &SyncHistoryResponse{
+		return &SyncHistoryResponse{Sync: st, HookMessage: msg,
 			Branch:        branch,
 			WebURL:        webURL,
 			GitHubOwner:   githubOwner,
@@ -161,7 +165,7 @@ func gitSyncHistory(dir string, git func(args ...string) (string, error)) (*Sync
 			}
 		}
 
-		c := parseCommitEntry(dir, sha, shortSHA, committedAt, authorName, authorEmail, subject, body, files, webURL, !unpushed[sha])
+		c := parseCommitEntry(dir, sha, shortSHA, committedAt, authorName, authorEmail, subject, body, files, webURL, st.HasUpstream && !unpushed[sha])
 		if c.Structured {
 			structuredCount++
 		} else {
@@ -200,7 +204,7 @@ func gitSyncHistory(dir string, git func(args ...string) (string, error)) (*Sync
 		return actors[i].Actor < actors[j].Actor
 	})
 
-	return &SyncHistoryResponse{
+	return &SyncHistoryResponse{Sync: st, HookMessage: msg,
 		Branch:          branch,
 		WebURL:          webURL,
 		GitHubOwner:     githubOwner,

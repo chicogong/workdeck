@@ -54,7 +54,7 @@ func RenderLaunchdPlist(binaryPath, dataDir, hostTag, logPath string, intervalSe
 
 // RenderLaunchdPlistWithSync builds the macOS LaunchAgent plist and optionally
 // appends `--with-sync` so the single heartbeat daemon also runs conflict-safe
-// `sync auto` silently without creating noisy TODO/TASK records.
+// a verified fast-forward for the scheduled records only.
 func RenderLaunchdPlistWithSync(binaryPath, dataDir, hostTag, logPath string, intervalSeconds int, withSync bool) string {
 	if intervalSeconds < 60 {
 		intervalSeconds = 900
@@ -115,6 +115,9 @@ func launchctlLoaded() bool {
 }
 
 func scheduleInstallDaemon(dir string, in Input) (DaemonStatus, error) {
+	if hasGitStore(dir) && !in.DryRun && (!in.WithSync || !explicitHost(in.HostTag)) {
+		return DaemonStatus{}, fmt.Errorf("共享调度须设置 --host TAG --with-sync")
+	}
 	interval := in.Interval
 	if interval == 0 {
 		interval = 900

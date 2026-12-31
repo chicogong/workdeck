@@ -42,7 +42,7 @@ func Dispatch(dir, root string, in Input) (any, error) {
 		if in.State == "auto-pull" || in.State == "auto_pull" {
 			return gitSyncAutoPullTwoPhase(dir)
 		}
-		return withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, in.State) })
+		return withStore(dir, func(s *Store) (any, error) { return gitSyncInput(s.Dir, in) })
 	case "examples.seed":
 		return withStore(dir, func(s *Store) (any, error) { return s.seedExamples() })
 	case "examples.clear":
@@ -188,27 +188,17 @@ func Dispatch(dir, root string, in Input) (any, error) {
 	case "stats":
 		return computeStats(dir, in)
 	case "setup":
+		if err := guardCloudCheckout(dir); err != nil {
+			return nil, err
+		}
 		return runSetup(dir, root, in)
 	case "schedule.tick":
 		if !in.DryRun {
 			maintainDaemonLog("tick")
 		}
-		res, err := withStore(dir, func(s *Store) (any, error) { return s.run(in) })
-		if err != nil {
-			return nil, err
-		}
-		if in.WithSync && !in.DryRun {
-			if report, ok := res.(TickReport); ok {
-				syncRes, syncErr := withStore(dir, func(s *Store) (any, error) { return gitSync(s.Dir, "auto") })
-				if syncErr != nil {
-					report.SyncError = syncErr.Error()
-				} else {
-					report.Sync = syncRes
-				}
-				return report, nil
-			}
-		}
-		return res, nil
+		return coordinate(dir, in)
+	case "schedule.run", "claim", "todo.claim", "poll":
+		return coordinate(dir, in)
 	case "schedule.install-daemon":
 		return scheduleInstallDaemon(dir, in)
 	case "schedule.uninstall-daemon":

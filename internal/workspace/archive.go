@@ -211,7 +211,11 @@ func (s *Store) findArchivedTodo(todoID string) (Record, bool) {
 // (P0..P4, then unprioritized), created time ascending, and ID ascending.
 func (s *Store) readyQueue(in Input) []Record {
 	out := []Record{}
+	ref := refTimeOrNow(in.Now)
 	for _, r := range s.Records {
+		if r.Owner != "" || isTaskDeferred(r, ref) || (in.Actor != "" && !eligible(r, in.Actor)) || (in.State != "" && r.State != in.State) {
+			continue
+		}
 		f := folder(r.ID)
 		switch f {
 		case "todos":
@@ -222,7 +226,7 @@ func (s *Store) readyQueue(in Input) []Record {
 			if r.State != "ready" {
 				continue
 			}
-			if in.Actor != "" && !eligible(r, in.Actor) {
+			if in.Actor != "" && r.Priority == "P4" && !in.Idle {
 				continue
 			}
 		default:

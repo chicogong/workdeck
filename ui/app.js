@@ -126,6 +126,7 @@ async function api(action, fields = {}) {
       "inbox.adopt",
       "inbox.decline",
       "delegate",
+      "report",
       "reopen",
       "reclaim",
       "schedule.add",
@@ -551,10 +552,10 @@ function recordDetail(id) {
       body += `<div class="urgent-banner"><strong>${r.need_decision ? "需要你拍板决策" : "任务当前已阻塞"}</strong><p>${esc(r.issues || "确认结论或协调资源后，点击下方按钮即可恢复执行。")}</p><div class="actions">${btn("拍板并开放领取", "ready", id, "primary small")}${btn("与 Bot 讨论 ↗", "chat", "coordinator", "secondary small")}</div></div>`;
     }
     if (allChecksDone) {
-      const verifyDesc = r.verify
-        ? "该任务所有验收标准均已勾选，可直接提交交付并转入待验收（verify）。"
-        : "该任务所有验收标准均已勾选，可直接提交交付并自动完结（done）。";
-      const verifyBtn = r.verify ? "一键转入验收" : "一键提交并完成";
+      const verifyDesc = r.owner === "human"
+        ? "请填写本次真实的交付结果、验证证据和体验步骤。"
+        : "请由当前领取人在原执行端交付。";
+      const verifyBtn = r.owner === "human" ? (r.verify ? "填写交付并送验" : "填写交付并完成") : "复制催交内容";
       body += `<div class="ready-verify-banner"><strong>全部验收项已完成（${r.checks.length}/${r.checks.length}）</strong><p>${verifyDesc}</p><div class="actions">${btn(verifyBtn, "quickverify", id, "primary small")}</div></div>`;
     }
     let acts = [];
@@ -572,7 +573,6 @@ function recordDetail(id) {
         ...(!r.target ? [btn("交给其他 Agent 验收", "delegate", id)] : []),
       );
     if (r.state === "doing") {
-      if (allChecksDone) acts.push(btn(r.verify ? "一键转入验收" : "一键提交并完成", "quickverify", id, "primary"));
       acts.push(btn("收回领取", "reclaim", id));
     }
     if (r.state === "done" || r.state === "canceled") acts.push(btn("重新打开", "reopen", id));
@@ -970,7 +970,16 @@ async function dispatch(a, arg, el) {
       return;
     }
     case "schedule.tick": {
-      const res = await api("schedule.tick", { actor: "human" });
+      const info = await api("sync", { state: "info" });
+      const host = info.git ? window.prompt(t("输入本机调度标签，将联网确认本次派发", "Enter the local scheduler tag to confirm the batch online")) : "";
+      if (host === null) return;
+      const res = await api("schedule.tick", { actor: "human", host_tag: host.trim(), with_sync: !!info.git });
+      if (res.sync_error) throw Error(res.sync_error);
+      if (res.host_skipped?.length) {
+        await refresh(true);
+        toast("本次生成 " + res.triggered + " 项，主机不匹配或待绑定 " + res.host_skipped.length + " 项");
+        return;
+      }
       await refresh(true);
       const count = res?.created?.length || 0;
       toast(
@@ -986,7 +995,11 @@ async function dispatch(a, arg, el) {
     case "schedule.run": {
       const target = records.find((x) => x.id === arg);
       if (!target) throw Error(t("周期任务不存在，请刷新", "Schedule not found; please refresh"));
+      const info = await api("sync", { state: "info" });
+      const host = info.git ? window.prompt(t("输入本机调度标签并联网确认", "Enter your scheduler tag to confirm online")) : "";
+      if (host === null) return;
       const inst = await api("schedule.run", {
+        host_tag: host.trim(),
         id: arg,
         revision: target.revision,
         actor: "human",
@@ -1298,26 +1311,21 @@ async function dispatch(a, arg, el) {
     return;
   }
   if (a === "quickverify") {
-    const lastProgress = [...(r.history || [])]
-      .reverse()
-      .find((h) => h.action === "progress" && h.note)?.note;
-    const doneCount = (r.checks || []).length;
+    if (r.state !== "doing" || !r.checks?.length || !r.checks.every((c) => c.done) || (r.review && !r.approved))
+      throw Error("请核对当前状态和验收项");
+    if (r.owner !== "human") {
+      await navigator.clipboard.writeText("@" + (r.owner || "领取人") + " 请在原执行端为 " + r.id + " 提交真实结果、证据与体验步骤。若已停工，请先确认交接。");
+      toast("已复制催交内容，尚未发送");
+      return;
+    }
     showEditor(
-      "提交交付并转入验收",
-      field("交付结果", "note", "area", r.report || lastProgress || `全部 ${doneCount} 项验收标准已完成，转入待验收`) +
-        field("验证证据", "evidence", "area", r.evidence || `验收清单 ${doneCount}/${doneCount} 已全部勾选完成`) +
-        field("如何体验", "steps", "area", r.steps || "请按验收清单逐项核验并确认") +
-        field("遗留问题（可选）", "issues", "area", r.issues || "", false),
-      async (f) =>
-        saved(
-          await api("report", {
-            id,
-            revision: r.revision,
-            actor: r.owner || "human",
-            ...f,
-          }),
-        ),
-      "确认转入验收",
+      r.verify ? "提交交付并转入独立验收" : "提交交付并完成",
+      field("交付结果", "note", "area") +
+        field("验证证据", "evidence", "area") +
+        field("如何体验", "steps", "area") +
+        field("遗留问题（可选）", "issues", "area", "", false),
+      async (f) => saved(await api("report", { ...f, ...base })),
+      r.verify ? "确认送验" : "确认提交并完成",
     );
     return;
   }

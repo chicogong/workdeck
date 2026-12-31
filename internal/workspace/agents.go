@@ -595,6 +595,15 @@ func (s *Store) agentCard(name string) Record {
 }
 
 // A repeated timer tick must never start a second run for an existing owner.
+type pollResult struct {
+	Status    string  `json:"status"`
+	Task      *Record `json:"task,omitempty"`
+	Confirmed bool    `json:"confirmed,omitempty"`
+	RequestID string  `json:"request_id,omitempty"`
+	Host      string  `json:"claim_host,omitempty"`
+	Commit    string  `json:"commit,omitempty"`
+}
+
 func (s *Store) poll(in Input) (any, error) {
 	if in.Actor == "" || len([]rune(in.Actor)) > 80 || strings.EqualFold(in.Actor, "coordinator") || strings.EqualFold(in.Actor, "human") {
 		return nil, errors.New("请指定独立执行者名称 --actor")
@@ -614,10 +623,7 @@ func (s *Store) poll(in Input) (any, error) {
 		card.Revision++
 		batch = append(batch, card)
 	}
-	result := struct {
-		Status string  `json:"status"`
-		Task   *Record `json:"task,omitempty"`
-	}{Status: "idle"}
+	result := pollResult{Status: "idle"}
 	for _, r := range s.Records {
 		if r.State == "doing" && r.Owner == in.Actor {
 			result.Status = "busy"
@@ -628,7 +634,7 @@ func (s *Store) poll(in Input) (any, error) {
 		if q := s.queue(in); len(q) > 0 {
 			r := q[0]
 			r.take(in.Actor)
-			r.log(in.Actor, "claim", "")
+			r.log(in.Actor, "claim", in.claimReceipt)
 			batch = append(batch, r)
 			r.Upstream = s.upstreamContext(r)
 			result.Status, result.Task = "claimed", &r

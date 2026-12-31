@@ -505,6 +505,9 @@ func TestRunTaskAddReadyAndIDOnly(t *testing.T) {
 func TestRunDocAbsolutePathNormalization(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".workdeck")
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("WORKDECK_HOME", "")
 	t.Setenv("WORKDECK_CATALOG", "")
 	if err := Run([]string{"--catalog-root", root, "--dir", dir, "init"}); err != nil {
@@ -1172,7 +1175,7 @@ func TestRunStatusNonGitAndGitCleanDirty(t *testing.T) {
 		if err := json.Unmarshal([]byte(dirtyRaw), &dirtySt); err != nil {
 			t.Fatalf("unmarshal dirty status failed: %v", err)
 		}
-		if !dirtySt.Sync.Git || dirtySt.Sync.Modified != 1 || dirtySt.Sync.Untracked != 1 || dirtySt.Sync.Dirty != 2 || !dirtySt.Sync.RecommendSync || dirtySt.Sync.Recommendation != "workdeck sync auto" {
+		if !dirtySt.Sync.Git || dirtySt.Sync.Modified != 1 || dirtySt.Sync.Untracked != 1 || dirtySt.Sync.Dirty != 2 || !dirtySt.Sync.RecommendSync || dirtySt.Sync.Recommendation != "workdeck sync preview" {
 			t.Fatalf("unexpected dirty git sync summary: %+v", dirtySt.Sync)
 		}
 	})
@@ -1294,6 +1297,9 @@ func TestRunIdeaAndSuggestionPendingFilter(t *testing.T) {
 func TestRunMemoryWorkbenchV2CLI(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".workdeck")
+	if err := workspace.InitDir(dir); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("WORKDECK_HOME", "")
 	t.Setenv("WORKDECK_CATALOG", "")
 	if err := Run([]string{"--catalog-root", root, "--dir", dir, "init"}); err != nil {

@@ -7,10 +7,19 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 import zipfile
 
 CLI = Path(__file__).resolve().parents[1] / "build/workdeck"
+
+
+def desktop_env():
+    # Legacy migration and first-run fixtures simulate a new local desktop.
+    env = dict(os.environ)
+    for key in ("CODEX_ENVIRONMENT_ID", "CODESPACES", "GITPOD_WORKSPACE_ID", "WORKDECK_CLOUD"):
+        env.pop(key, None)
+    return env
 
 
 class Flow(unittest.TestCase):
@@ -37,6 +46,54 @@ class Flow(unittest.TestCase):
         except ValueError:
             return p.stdout.strip()
 
+    def test_opt_in_commit_hook(self):
+        bare = self.base / "upstream.git"
+        env = dict(os.environ, PATH=str(CLI.parent) + os.pathsep + os.environ["PATH"],
+                   WORKDECK_PUSH_COOLDOWN_SEC="0", GIT_ALLOW_PROTOCOL="file")
+
+        def git(*args, authorize=False):
+            return subprocess.check_output(
+                ["git", *args], cwd=self.data, text=True,
+                env=dict(env, WORKDECK_AUTHORIZE_PUSH=str(int(authorize))),
+                stderr=subprocess.STDOUT).strip()
+
+        git("init", "-b", "main")
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@example.invalid")
+        git("init", "--bare", "-b", "main", str(bare))
+        git("remote", "add", "origin", str(bare))
+        git("add", "workdeck.version")
+        git("commit", "-m", "init")
+        git("push", "-u", "origin", "main")
+        self.assertTrue(self.cli("sync", "hooks-install")["installed"])
+        item = self.cli("todo", "add", "--body", "approved")
+        git("add", "todos")
+        git("commit", "-m", "approved", authorize=True)
+        stamp = self.data / ".git/workdeck-push-success"
+        for _ in range(100):
+            if stamp.exists():
+                break
+            time.sleep(0.1)
+        self.assertTrue(stamp.exists(), self.cli("sync", "hooks-status"))
+        peer = self.base / "peer"
+        git("clone", str(bare), str(peer))
+        self.assertEqual(self.cli("show", item["id"], dest=peer)["revision"], item["revision"])
+        self.cli("todo", "add", "--body", "local")
+        git("add", "todos")
+        git("commit", "-m", "no opt-in")
+        self.assertEqual(self.cli("sync", "info")["ahead"], 1)
+        self.assertFalse((self.data / ".git/workdeck-push-pending").exists())
+
+    def test_cloud_requires_existing_checkout(self):
+        root = self.base / "empty"
+        for args in (["init"], ["sync", "init"], ["open"], ["serve"], ["setup"]):
+            result = subprocess.run([CLI, "--catalog-root", root, *args],
+                                    capture_output=True, text=True, timeout=5,
+                                    env=dict(desktop_env(), CODEX_ENVIRONMENT_ID="fixture", WORKDECK_HOME=""))
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn("workspace.paths", result.stderr)
+            self.assertFalse((root / ".workdeck").exists())
+
     def test_first_library_and_rescan(self):
         root = self.base / "library"
         for rel in ["group/tide/.git", "group/tide/docs", "private/.git", "personal/notes/.git", "ignored/.git"]:
@@ -51,7 +108,7 @@ class Flow(unittest.TestCase):
         (repo / "docs/skip.md").write_text("ignored")
         (repo / "docs/link.md").symlink_to(repo / "docs/skip.md")
         args = [str(CLI), "--catalog-root", str(root)]
-        subprocess.run([*args,"init"],check=True,capture_output=True)
+        subprocess.run([*args,"init"],check=True,capture_output=True,env=desktop_env())
         index = root / ".workdeck/catalog-index.json"
         first = index.read_bytes()
         self.assertEqual(json.loads(first)["repos"], ["group/tide"])
@@ -62,7 +119,7 @@ class Flow(unittest.TestCase):
         config.write_text(custom)
         (repo / "docs/route.md").unlink()
         (repo / "docs/second.md").write_text("Second")
-        subprocess.run([*args,"init"],check=True,capture_output=True)
+        subprocess.run([*args,"init"],check=True,capture_output=True,env=desktop_env())
         self.assertEqual(index.read_bytes(), first)
         subprocess.run([*args,"catalog.scan"],check=True,capture_output=True)
         self.assertEqual(config.read_text(), custom)
@@ -94,7 +151,7 @@ class Flow(unittest.TestCase):
     def test_shared_root_and_legacy_upgrade(self):
         home = self.base / "home"
         config = home / ("Library/Application Support" if os.uname().sysname == "Darwin" else ".config")
-        env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config))
+        env = dict(desktop_env(), HOME=str(home), XDG_CONFIG_HOME=str(config))
         for k in ["WORKDECK_CATALOG", "WORKDECK_HOME"]:
             env.pop(k, None)
         def run(*args):
@@ -485,6 +542,7 @@ class Flow(unittest.TestCase):
         def mcli(*args, ok=True):
             p = subprocess.run(
                 [CLI, "--catalog-root", str(root), "--dir", str(data), *args],
+                env=desktop_env(),
                 text=True,
                 capture_output=True,
             )
