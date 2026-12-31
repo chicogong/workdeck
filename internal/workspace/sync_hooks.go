@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -8,168 +9,163 @@ import (
 	"strings"
 )
 
-const (
-	workdeckPostCommitMarker = "# workdeck-managed-hook: post-commit-v1"
-	defaultPushCooldownSec   = 60
-)
+const defaultPushCooldownSec = 60
+const legacyHookDigest = "374eb8140b392b13ea25ce61fb36532fc9a1a18c107268e113428adb6bb623ee"
 
-// workdeckPostCommitScript is a non-blocking, leading-edge + trailing-edge
-// coalescing Git post-commit hook for the `.workdeck/` sync repository.
-//
-// Behavior:
-//   - Skips immediately if WORKDECK_SKIP_POST_COMMIT=1 (prevents recursion from `sync auto`).
-//   - Returns in <5ms by spawning a detached background subshell so `git commit` never blocks.
-//   - Leading-edge: if >= COOLDOWN seconds since last push, pushes immediately in background.
-//   - Trailing-edge: if inside cooldown window, marks `.workdeck-push-pending` and schedules a
-//     single coalesced push when the cooldown expires (one atomic `mkdir` lock prevents races).
+// Opt in for one manual commit only. Pin its identity and destination before
+// waiting. Never re-scan the tree to create a second commit or drain a queue.
 const workdeckPostCommitScript = `#!/bin/sh
-` + workdeckPostCommitMarker + `
-# Installed by: workdeck sync hooks-install
-# Non-blocking leading-edge push + trailing-edge cooldown coalescing for .workdeck/
-
-[ "${WORKDECK_SKIP_POST_COMMIT:-0}" = "1" ] && exit 0
-
-GIT_DIR="$(git rev-parse --git-dir 2>/dev/null)" || exit 0
-WORK_TREE="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-COOLDOWN="${WORKDECK_PUSH_COOLDOWN_SEC:-60}"
-LOCK_DIR="$GIT_DIR/.workdeck-push.lock"
-LAST_TS_FILE="$GIT_DIR/.workdeck-last-push-ts"
-PENDING_FILE="$GIT_DIR/.workdeck-push-pending"
-
-WORKDECK_BIN="$(command -v workdeck 2>/dev/null || true)"
-if [ -z "$WORKDECK_BIN" ] && [ -x "/Applications/WorkDeck.app/Contents/MacOS/workdeck-cli" ]; then
-  WORKDECK_BIN="/Applications/WorkDeck.app/Contents/MacOS/workdeck-cli"
-fi
-[ -z "$WORKDECK_BIN" ] && exit 0
-
-# Record that at least one local commit wants a remote push.
-touch "$PENDING_FILE" 2>/dev/null || true
-
+# workdeck-managed-hook: post-commit-v2
+[ "$WORKDECK_SKIP_POST_COMMIT" != 1 ] && [ "$WORKDECK_AUTHORIZE_PUSH" = 1 ] || exit 0
+root=$(git rev-parse --show-toplevel) || exit 1
+[ -f "$root/workdeck.version" ] || exit 1
+sha=$(git rev-parse HEAD) || exit 1
+pending=$(git rev-parse --git-path workdeck-push-pending)
+stamp=$(git rev-parse --git-path workdeck-push-success)
+printf '%s\n' "$sha" > "$pending" || exit 1
+bin=$(command -v workdeck || echo /Applications/WorkDeck.app/Contents/MacOS/workdeck-cli)
+unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_PREFIX WORKDECK_AUTHORIZE_PUSH
+export WORKDECK_SKIP_POST_COMMIT=1
+ticket=$("$bin" --dir "$root" sync ticket --commit "$sha") || exit 1
 (
-  # Acquire atomic directory lock; if another pusher is already running/sleeping, exit cleanly
-  # because PENDING_FILE guarantees it will coalesce our commit before releasing the lock.
-  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    exit 0
+  delay=$WORKDECK_PUSH_COOLDOWN_SEC
+  case "$delay" in ''|*[!0-9]*) delay=60 ;; esac
+  sleep "$delay" || exit 1
+  [ "$(cat "$pending")" = "$sha" ] || exit 0
+  [ -x "$(git rev-parse --git-path hooks/post-commit)" ] || exit 0
+  if "$bin" --dir "$root" sync send --commit "$sha" --ticket "$ticket"; then
+    date +%s > "$stamp"
+    if [ "$(cat "$pending")" = "$sha" ]; then rm -f "$pending"; fi
   fi
-  trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
-
-  while [ -f "$PENDING_FILE" ]; do
-    now="$(date +%s)"
-    last=0
-    if [ -f "$LAST_TS_FILE" ]; then
-      last="$(cat "$LAST_TS_FILE" 2>/dev/null || echo 0)"
-    fi
-    elapsed=$((now - last))
-    if [ "$elapsed" -lt "$COOLDOWN" ]; then
-      wait_sec=$((COOLDOWN - elapsed))
-      [ "$wait_sec" -gt 0 ] && sleep "$wait_sec"
-    fi
-
-    rm -f "$PENDING_FILE" 2>/dev/null || true
-    WORKDECK_SKIP_POST_COMMIT=1 "$WORKDECK_BIN" --workspace "$WORK_TREE" sync auto >/dev/null 2>&1 || true
-    date +%s >"$LAST_TS_FILE" 2>/dev/null || true
-  done
 ) </dev/null >/dev/null 2>&1 &
-
 exit 0
 `
 
-func resolveGitHooksDir(dir string, git func(args ...string) (string, error)) (string, error) {
-	gitDir, err := git("rev-parse", "--git-dir")
+func resolveGitHooksDir(dir string, git gitCommand) (string, error) {
+	path := gitStatePath(dir, git, "hooks/post-commit")
+	if path == "" {
+		return "", errors.New("无法解析 Git 生效的 hooks 路径")
+	}
+	return filepath.Dir(path), nil
+}
+
+func gitSyncHooksStatus(dir string, git gitCommand) (map[string]any, error) {
+	hooks, err := resolveGitHooksDir(dir, git)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(hooks, "post-commit")
+	st, err := os.Lstat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	var data []byte
+	if st != nil && st.Mode().IsRegular() {
+		data, err = os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	legacy := fmt.Sprintf("%x", sha256.Sum256(data)) == legacyHookDigest
+	managed := string(data) == workdeckPostCommitScript || legacy
+	exec := st != nil && st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0
+	msg := "尚未安装 WorkDeck post-commit"
+	switch {
+	case legacy:
+		msg = "旧版钩子需重新安装，普通提交不会自动发送"
+	case managed && exec:
+		msg = "仅发送显式授权的单次提交"
+	case managed:
+		msg = "钩子不可执行，请重新安装"
+	case st != nil:
+		msg = "已保留自定义 post-commit，请手动整合"
+	}
+	pending, _ := os.ReadFile(gitStatePath(dir, git, "workdeck-push-pending"))
+	last, _ := os.ReadFile(gitStatePath(dir, git, "workdeck-push-success"))
+	return map[string]any{"installed": exec && managed && !legacy, "exists": st != nil, "managed": managed,
+		"executable": exec, "legacy": legacy, "hook_path": path, "cooldown_sec": defaultPushCooldownSec,
+		"message": msg, "pending": strings.TrimSpace(string(pending)), "last_success": strings.TrimSpace(string(last))}, nil
+}
+
+func editableHook(dir string, git gitCommand) (string, error) {
+	status, err := gitSyncHooksStatus(dir, git)
 	if err != nil {
 		return "", err
 	}
-	if !filepath.IsAbs(gitDir) {
-		gitDir = filepath.Join(dir, gitDir)
+	path := status["hook_path"].(string)
+	gitDir, err := git("rev-parse", "--absolute-git-dir")
+	hooks := filepath.Dir(path)
+	if err != nil || hooks != filepath.Join(gitDir, "hooks") {
+		return "", fmt.Errorf("生效路径 %s 为自定义或共享 hooksPath，请手动整合并保留现有校验", path)
 	}
-	return filepath.Join(gitDir, "hooks"), nil
+	if fi, e := os.Lstat(hooks); e == nil && !fi.IsDir() {
+		return "", fmt.Errorf("拒绝操作链接 %s", hooks)
+	}
+	if status["exists"] == true && status["managed"] != true {
+		return "", fmt.Errorf("保留自定义钩子 %s", path)
+	}
+	return path, nil
 }
 
-func gitSyncHooksStatus(dir string, git func(args ...string) (string, error)) (map[string]any, error) {
-	hooksDir, err := resolveGitHooksDir(dir, git)
+func gitSyncHooksInstall(dir string, git gitCommand) (map[string]any, error) {
+	path, err := editableHook(dir, git)
 	if err != nil {
 		return nil, err
 	}
-	hookPath := filepath.Join(hooksDir, "post-commit")
-	data, err := os.ReadFile(hookPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]any{
-			"installed":    false,
-			"managed":      false,
-			"hook_path":    hookPath,
-			"cooldown_sec": defaultPushCooldownSec,
-			"message":      "尚未安装 WorkDeck post-commit 自动推送 Hook",
-		}, nil
-	}
-	if err != nil {
+	hooks := filepath.Dir(path)
+	if err = os.MkdirAll(hooks, 0755); err != nil {
 		return nil, err
 	}
-	managed := strings.Contains(string(data), workdeckPostCommitMarker)
-	msg := "已安装 WorkDeck 托管的 post-commit 异步节流推送 Hook"
-	if !managed {
-		msg = "存在非 WorkDeck 托管的自定义 post-commit Hook（将保持原样不覆盖）"
+	if err = atomicWrite(hooks, "post-commit", []byte(workdeckPostCommitScript)); err != nil {
+		return nil, err
 	}
-	return map[string]any{
-		"installed":    true,
-		"managed":      managed,
-		"hook_path":    hookPath,
-		"cooldown_sec": defaultPushCooldownSec,
-		"message":      msg,
-	}, nil
+	if err = os.Chmod(path, 0755); err != nil {
+		return nil, err
+	}
+	return gitSyncHooksStatus(dir, git)
 }
 
-func gitSyncHooksInstall(dir string, git func(args ...string) (string, error)) (map[string]any, error) {
-	hooksDir, err := resolveGitHooksDir(dir, git)
+func gitSyncHooksRemove(dir string, git gitCommand) (map[string]any, error) {
+	path, err := editableHook(dir, git)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
-		return nil, err
-	}
-	hookPath := filepath.Join(hooksDir, "post-commit")
-	if existing, err := os.ReadFile(hookPath); err == nil {
-		if !strings.Contains(string(existing), workdeckPostCommitMarker) {
-			return nil, fmt.Errorf("检测到自定义 post-commit Hook (%s)，为避免覆盖已中止安装", hookPath)
+	err = os.Remove(path)
+	if err == nil {
+		// Cancel any sleeping sender without touching its local commit.
+		if pending := gitStatePath(dir, git, "workdeck-push-pending"); pending != "" {
+			_ = os.Remove(pending)
 		}
 	}
-	if err := os.WriteFile(hookPath, []byte(workdeckPostCommitScript), 0o755); err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	return map[string]any{
-		"installed":    true,
-		"managed":      true,
-		"hook_path":    hookPath,
-		"cooldown_sec": defaultPushCooldownSec,
-		"message":      "已安装 post-commit 异步节流推送 Hook（首次提交即刻后台推送，60s 内连续提交自动合并推送）",
-	}, nil
+	return map[string]any{"removed": err == nil, "hook_path": path}, nil
 }
 
-func gitSyncHooksRemove(dir string, git func(args ...string) (string, error)) (map[string]any, error) {
-	hooksDir, err := resolveGitHooksDir(dir, git)
-	if err != nil {
-		return nil, err
+// The original template recursively takes the live store lock. Fail before
+// committing instead of disabling the user's validation or deadlocking.
+func requireIsolatedPrePush(dir string, git gitCommand) error {
+	path := gitStatePath(dir, git, "hooks/pre-push")
+	if path == "" {
+		return errors.New("无法确定生效的 pre-push 路径")
 	}
-	hookPath := filepath.Join(hooksDir, "post-commit")
-	existing, err := os.ReadFile(hookPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]any{
-			"removed":   false,
-			"hook_path": hookPath,
-			"message":   "未检测到 post-commit Hook，无需卸载",
-		}, nil
+	fi, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !strings.Contains(string(existing), workdeckPostCommitMarker) {
-		return nil, fmt.Errorf("post-commit Hook (%s) 非 WorkDeck 托管，已拒绝删除", hookPath)
+	if fi.Mode().Perm()&0111 == 0 {
+		return nil
 	}
-	if err := os.Remove(hookPath); err != nil {
-		return nil, err
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return err
 	}
-	return map[string]any{
-		"removed":   true,
-		"hook_path": hookPath,
-		"message":   "已卸载 WorkDeck 托管的 post-commit Hook",
-	}, nil
+	if strings.Contains(string(body), `workdeck --dir "$repo_root" brief`) {
+		return fmt.Errorf("旧 pre-push 会重复锁定工作区，请将 %s 改为隔离校验待推提交，或在核对后手动执行 git push", path)
+	}
+	return nil
 }

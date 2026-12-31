@@ -29,16 +29,17 @@ type ScheduleDueSummary struct {
 
 // TickReport summarizes a schedule.tick execution.
 type TickReport struct {
-	Now       string               `json:"now"`
-	Host      string               `json:"host,omitempty"`
-	DryRun    bool                 `json:"dry_run"`
-	Checked   int                  `json:"checked"`
-	Triggered int                  `json:"triggered"`
-	Skipped   int                  `json:"skipped"`
-	Created   []Record             `json:"created"`
-	Due       []ScheduleDueSummary `json:"due"`
-	Sync      any                  `json:"sync,omitempty"`
-	SyncError string               `json:"sync_error,omitempty"`
+	HostSkipped []string             `json:"host_skipped,omitempty"`
+	Now         string               `json:"now"`
+	Host        string               `json:"host,omitempty"`
+	DryRun      bool                 `json:"dry_run"`
+	Checked     int                  `json:"checked"`
+	Triggered   int                  `json:"triggered"`
+	Skipped     int                  `json:"skipped"`
+	Created     []Record             `json:"created"`
+	Due         []ScheduleDueSummary `json:"due"`
+	Sync        any                  `json:"sync,omitempty"`
+	SyncError   string               `json:"sync_error,omitempty"`
 }
 
 var weekdayNames = map[string]time.Weekday{
@@ -989,6 +990,42 @@ func (s *Store) materializeInstance(sched Record, periodKey, actor string) Recor
 	return r
 }
 
+func explicitHost(host string) bool {
+	return strings.TrimSpace(host) != "" && !strings.EqualFold(strings.TrimSpace(host), "any")
+}
+
+func (s *Store) matchesScheduleHost(in Input, r Record) bool {
+	host := strings.TrimSpace(in.HostTag)
+	if !explicitHost(r.HostTag) {
+		return !in.shared
+	}
+	if !strings.EqualFold(host, r.HostTag) {
+		return false
+	}
+	if !in.shared {
+		return true
+	}
+	if in.schedulerHost != "" {
+		return strings.EqualFold(in.schedulerHost, host)
+	}
+	// Without an explicit repository policy, exactly one active host tag is allowed.
+	for _, other := range s.Records {
+		if other.State == "active" && folder(other.ID) == "schedules" && explicitHost(other.HostTag) && !strings.EqualFold(other.HostTag, host) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Store) periodExists(id, key string) bool {
+	for _, inst := range s.Records {
+		if inst.ScheduleID == id && inst.PeriodKey == key {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Store) scheduleTick(in Input) (any, error) {
 	nowTime := time.Now()
 	if strings.TrimSpace(in.Now) != "" {
@@ -1018,7 +1055,8 @@ func (s *Store) scheduleTick(in Input) (any, error) {
 			continue
 		}
 		report.Checked++
-		if hostFilter != "" && r.HostTag != "" && !strings.EqualFold(r.HostTag, "any") && !strings.EqualFold(r.HostTag, hostFilter) {
+		if !s.matchesScheduleHost(in, r) {
+			report.HostSkipped = append(report.HostSkipped, r.ID)
 			report.Skipped++
 			continue
 		}
@@ -1118,18 +1156,26 @@ func (s *Store) scheduleTick(in Input) (any, error) {
 				report.Skipped++
 				continue
 			}
+			var dueAt time.Time
 			if r.NextRunAt != "" {
-				dueAt, err := time.Parse(time.RFC3339, r.NextRunAt)
-				if err == nil && dueAt.After(nowTime) {
-					report.Skipped++
-					if schedChanged && !in.DryRun {
-						r.log(actor, "schedule.reconcile", "")
-						batch = append(batch, r)
+				parsedDue, err := time.Parse(time.RFC3339, r.NextRunAt)
+				if err == nil {
+					if parsedDue.After(nowTime) {
+						report.Skipped++
+						if schedChanged && !in.DryRun {
+							r.log(actor, "schedule.reconcile", "")
+							batch = append(batch, r)
+						}
+						continue
 					}
-					continue
+					dueAt = parsedDue
 				}
 			}
-			periodKey = localNow.Format("2006-01-02")
+			if !dueAt.IsZero() {
+				periodKey = dueAt.In(loc).Format("2006-01-02T15:04:05")
+			} else {
+				periodKey = localNow.Format("2006-01-02T15:04:05")
+			}
 			nextRunAt = "" // Will be computed when this instance completes.
 			shouldTrigger = true
 
@@ -1152,7 +1198,7 @@ func (s *Store) scheduleTick(in Input) (any, error) {
 			shouldTrigger = true
 		}
 
-		if !shouldTrigger {
+		if !shouldTrigger || (in.shared && (r.LastPeriodKey == periodKey || s.periodExists(r.ID, periodKey))) {
 			report.Skipped++
 			continue
 		}
@@ -1191,7 +1237,7 @@ func (s *Store) scheduleTick(in Input) (any, error) {
 			return nil, err
 		}
 	}
-	if !in.DryRun {
+	if !in.DryRun && !in.shared {
 		s.reconcileStaleCheckedTasks(nowTime, actor)
 	}
 	return report, nil
@@ -1199,6 +1245,9 @@ func (s *Store) scheduleTick(in Input) (any, error) {
 
 // scheduleRun immediately materializes a single schedule on demand when no open instance is active.
 func (s *Store) scheduleRun(in Input, r Record) (any, error) {
+	if !s.matchesScheduleHost(in, r) {
+		return nil, errors.New("请先绑定唯一调度主机并传入匹配的 --host TAG")
+	}
 	if in.Revision != 0 && r.Revision != in.Revision {
 		return nil, errors.New("周期任务已修改，请刷新")
 	}
@@ -1240,7 +1289,7 @@ func (s *Store) scheduleRun(in Input, r Record) (any, error) {
 			}
 		}
 	case "after_completion":
-		periodKey = localNow.Format("2006-01-02")
+		periodKey = localNow.Format("2006-01-02T15:04:05")
 		r.NextRunAt = ""
 	case "flexible":
 		pKey, nextBucket, err := flexiblePeriodKeyAndNext(localNow, r.ScheduleSpec)
@@ -1253,6 +1302,9 @@ func (s *Store) scheduleRun(in Input, r Record) (any, error) {
 		periodKey = localNow.Format("2006-01-02")
 	}
 
+	if in.shared && (r.LastPeriodKey == periodKey || s.periodExists(r.ID, periodKey)) {
+		return nil, errors.New("本周期已有实例")
+	}
 	actor := who(in.Actor)
 	inst := s.materializeInstance(r, periodKey, actor)
 	r.LastRunAt = nowTime.UTC().Format(time.RFC3339)

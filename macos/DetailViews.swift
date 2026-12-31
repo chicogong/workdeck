@@ -638,16 +638,16 @@ struct RecordDetail: View {
                 Text(model.L("全部验收项已完成（\(r.checks?.count ?? 0)/\(r.checks?.count ?? 0)）", "All checks complete"))
                   .font(.subheadline.weight(.semibold))
                   .foregroundStyle(adaptivePine)
-                Text(r.needsVerify
-                  ? model.L("可直接提交交付并转入待验收（verify）。", "Ready to submit delivery and move to verify.")
-                  : model.L("可直接提交交付并自动完结（done）。", "Ready to submit delivery and complete."))
+                Text(r.canReportAsHuman
+                  ? model.L("请填写真实结果、证据与体验步骤。", "Enter results, evidence and test steps.")
+                  : model.L("请由当前领取人在原执行端交付。", "Ask the current owner to submit their report."))
                   .font(.caption)
                   .foregroundStyle(.secondary)
               }
               Spacer()
-              Button(r.needsVerify
-                ? model.L("一键转入验收", "Move to Verify")
-                : model.L("一键提交并完成", "Submit & Complete")) { model.quickVerify(r) }
+              Button(r.canReportAsHuman
+                ? (r.needsVerify ? model.L("填写交付并送验", "Report for review") : model.L("填写交付并完成", "Report to complete"))
+                : model.L("复制催交内容", "Copy reminder")) { model.prepareDelivery(r) }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .disabled(model.isInFlight(r.id))
@@ -697,9 +697,6 @@ struct RecordDetail: View {
               Button("调整任务") { model.panel("edit", r.id) }
             }
             if r.state == "doing" {
-              if r.isReadyToVerify {
-                Button("一键转入验收") { model.quickVerify(r) }.buttonStyle(.borderedProminent)
-              }
               Button("收回领取") { model.panel("reclaim", r.id) }
             }
             if r.state == "done" { Button("重新打开") { model.panel("reopen", r.id) } }
@@ -1315,14 +1312,9 @@ struct WorkspaceSettings: View {
             .font(.caption)
             .foregroundStyle(.orange)
         }
-        Toggle(
-          model.L("里程碑自动结构化提交（本地 3s 防抖 + 远端节流推送）", "Auto-commit milestones (3s local debounce + throttled push)"),
-          isOn: $model.autoCommitMilestonesEnabled
-        )
-        .padding(.top, 6)
         Text(model.L(
-          "验收、提交交付、退回或完成待办后 3 秒内自动生成独立语义 commit（本地完成、0 token、不触发 GitHub 限流）；常规编辑静默 90 秒后合并提交；配置远端后 60 秒节流批量推送。",
-          "Creates an atomic semantic local commit 3s after accept/report/reopen/complete (0 tokens, no rate-limit risk), batches routine edits after 90s idle, and pushes to remote on a 60s throttle."
+          "升级后仅自动保存到本机。旧版里程碑自动提交与延时批量推送已停用。点击立即同步可预览整批变更。",
+          "Edits save locally. This update retires milestone commits and delayed batch pushes. Sync to preview the batch."
         ))
         .font(.caption)
         .foregroundStyle(Color.secondary)

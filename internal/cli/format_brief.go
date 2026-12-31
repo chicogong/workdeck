@@ -257,6 +257,25 @@ func compactToRecords(items []workspace.CompactRecord) []workspace.Record {
 	return out
 }
 
+func renderSyncContext(st workspace.GitSyncStatus) string {
+	if !st.HasUpstream {
+		return " · 无上游"
+	}
+	s := fmt.Sprintf(" · behind=%d", st.Behind)
+	if st.Behind > 0 && st.Ahead > 0 {
+		s += " · 已分叉"
+	}
+	if st.CheckFailed {
+		s += " · 远端未知"
+	}
+	if st.LastChecked != "" {
+		s += " · 上次联网 " + st.LastChecked
+	} else {
+		s += " · 仅本地缓存"
+	}
+	return s
+}
+
 func renderStatusTable(w io.Writer, st workspace.WorkspaceStatus, useColor bool) error {
 	header := "WorkDeck Status"
 	if st.Version != "" {
@@ -270,6 +289,7 @@ func renderStatusTable(w io.Writer, st workspace.WorkspaceStatus, useColor bool)
 	if st.Sync.Git {
 		syncLine := fmt.Sprintf("Git 同步: branch=%s · dirty=%d (mod %d / untracked %d)",
 			dashIfEmpty(st.Sync.Branch), st.Sync.Dirty, st.Sync.Modified, st.Sync.Untracked)
+		syncLine += renderSyncContext(st.Sync)
 		if st.Sync.Ahead > 0 {
 			syncLine += fmt.Sprintf(" · ahead=%d", st.Sync.Ahead)
 		}
@@ -286,6 +306,9 @@ func renderStatusTable(w io.Writer, st workspace.WorkspaceStatus, useColor bool)
 		}
 	}
 
+	for _, warning := range st.PriorityWarnings {
+		fmt.Fprintln(w, "⚠ "+warning)
+	}
 	bs := st.Counts.ByState
 	fmt.Fprintf(w, "总计 %d 条  |  任务: doing %d · verify %d · blocked %d · ready %d · backlog %d · done %d\n",
 		st.Counts.Total, bs["doing"], bs["verify"], bs["blocked"], bs["ready"], bs["backlog"], bs["done"])
@@ -332,6 +355,9 @@ func renderStatusMD(w io.Writer, st workspace.WorkspaceStatus) error {
 	if st.Workspace != "" {
 		fmt.Fprintf(w, "workspace: `%s`\n", st.Workspace)
 	}
+	for _, warning := range st.PriorityWarnings {
+		fmt.Fprintln(w, "⚠ "+warning)
+	}
 	bs := st.Counts.ByState
 	fmt.Fprintf(w, "counts: total=%d | doing=%d verify=%d blocked=%d ready=%d backlog=%d done=%d | todo=%d | inbox=%d pending_suggestions=%d | due=%d notices=%d\n",
 		st.Counts.Total, bs["doing"], bs["verify"], bs["blocked"], bs["ready"], bs["backlog"], bs["done"],
@@ -342,6 +368,7 @@ func renderStatusMD(w io.Writer, st workspace.WorkspaceStatus) error {
 		if st.Sync.ConsecutivePushFailures > 0 {
 			line += fmt.Sprintf(" push_fail=%d", st.Sync.ConsecutivePushFailures)
 		}
+		line += renderSyncContext(st.Sync)
 		if st.Sync.RecommendSync && st.Sync.Recommendation != "" {
 			line += " | ⚠ " + st.Sync.Recommendation
 		}

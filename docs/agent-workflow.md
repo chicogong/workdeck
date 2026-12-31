@@ -8,7 +8,7 @@
 
 1. **记录**。在工作托盘或通过 AI 记下原话。建议按「谁来干、是否需要验收」分流（可交由 AI 自动判断，也可手动指定）：未决灵感放 **`IDEA`**（收集箱），人肉勾选的轻量事项放 **`TODO`**，需要派给 Agent 执行并附带验收条件与交付证据的研发工作建 **`TASK`**。
 2. **安排**。主 Agent 通过 `inbox preview` 预览整理结果，获准后执行 `inbox apply`。新任务进入待安排，通过 `ready` 开放领取。
-3. **领取**。在执行工具自己的定时任务里运行 `workdeck poll --actor atlas`（或通过 `workdeck mcp` 调用 `workdeck_next` / `workdeck_claim`）。同一台机器、同一个数据目录内，选择任务与登记领取人在同一个锁内完成，未满足 `depends_on` 前置条件的任务不会放出；领取时自动附带已完成前置任务的 `upstream` 交付摘要。`claimed` 才开工，`idle` 或 `busy` 结束本轮。
+3. **领取**。在执行工具自己的定时任务里运行 `workdeck poll --actor atlas`（或通过 `workdeck mcp` 调用 `workdeck_next` / `workdeck_claim`）。同一台机器、同一个数据目录内，选择任务与登记领取人在同一个锁内完成，未满足 `depends_on` 前置条件的任务不会放出；领取时自动附带已完成前置任务的 `upstream` 交付摘要。`claimed` 才开工，Git 共享仓还需 `confirmed=true`。`pending_claim`、`idle` 或 `busy` 结束本轮。先确认原主机停工再收回领取。
 4. **执行**。需要方案的任务先用 `plan` 提交并等待批准，批准后重新领取。用 `progress` 记进度，遇阻用 `block --note 原因`，需要人拍板决策时附带 `--need-decision` 触发置顶提醒。
 5. **验收**。执行者逐项 `check`，再用 `report` 提交结果、证据和体验步骤（包含真实 URL、端口、PR 或文档路径，双端自动提取为一键体验入口）。你可以亲自验收、退回修改，或委派另一个执行者独立复核。
 
@@ -46,6 +46,6 @@
 WorkDeck 刻意不维护重型独立手机 App，而是依托外部 AI 宿主生态低成本补齐移动场景：
 
 - **日常在线模式（零配置，推荐）**：在手机上直接使用已连接本机电脑的 AI 客户端，语音下达「记一条 `[P1][产品]` 想法/待办」「查一下 WorkDeck 当前待办和待拍板项」或「截一张当前界面图」，由客户端直接调用本机 `workdeck` CLI 与 Skill 完成读写。
-- **离家/Mac 休眠兜底**：将 `.workdeck` 绑定独立私有 GitHub 仓（配合 `workdeck sync auto` 与 Issue 模板），随时可通过手机端 GitHub / 云端 Agent 写入或浏览记录。
+- **离家/Mac 休眠兜底**：在已连接的在线主机或云端恢复私有数据仓，核对工作区、分支和远端后使用 CLI。个人事项可先本机保存。先核对 `sync preview` 的全部待推改动，整批获得授权后才运行 `sync auto`。详见[远程使用指南](remote-and-agents-guide.md)。
 
 首次初始化与资料库的来源见[工作区目录说明](catalog.md)。

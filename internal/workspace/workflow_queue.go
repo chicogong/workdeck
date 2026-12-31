@@ -90,7 +90,7 @@ func (s *Store) queue(in Input) []Record {
 	ref := refTimeOrNow(in.Now)
 	out := []Record{}
 	for _, r := range s.Records {
-		if r.State == "ready" && eligible(r, in.Actor) && workerAllows(in.workerProfile, r) && s.depsSatisfied(r) && !isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
+		if r.State == "ready" && r.Owner == "" && eligible(r, in.Actor) && workerAllows(in.workerProfile, r) && s.depsSatisfied(r) && !isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
 			(in.Product == "" || strings.EqualFold(r.Product, in.Product)) && (in.State == "" || in.State == r.State) {
 			out = append(out, r)
 		}
@@ -112,7 +112,7 @@ func (s *Store) deferredQueue(in Input) []Record {
 	ref := refTimeOrNow(in.Now)
 	out := []Record{}
 	for _, r := range s.Records {
-		if r.State == "ready" && eligible(r, in.Actor) && workerAllows(in.workerProfile, r) && s.depsSatisfied(r) && isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
+		if r.State == "ready" && r.Owner == "" && eligible(r, in.Actor) && workerAllows(in.workerProfile, r) && s.depsSatisfied(r) && isTaskDeferred(r, ref) && (in.Idle || r.Priority != "P4") &&
 			(in.Product == "" || strings.EqualFold(r.Product, in.Product)) {
 			out = append(out, r)
 		}

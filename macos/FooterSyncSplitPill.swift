@@ -12,6 +12,11 @@ struct FooterSyncSplitPill: View {
   private var statusLabel: String {
     if model.syncing { return model.L("同步中…", "Syncing…") }
     if isError { return model.L("同步异常", "Sync Error") }
+    if let st = model.syncHistory?.sync {
+      if st.checkFailed == true || st.lastPushError != nil { return model.L("请检查同步", "Check sync") }
+      if st.behind > 0 { return "↑\(aheadCount) ↓\(st.behind)" }
+      if st.dirty > 0 { return model.L("\(st.dirty) 未提交", "\(st.dirty) uncommitted") }
+    }
     if aheadCount > 0 { return model.L("\(aheadCount) 条待推", "\(aheadCount) ahead") }
     return model.L("提交历史", "History")
   }

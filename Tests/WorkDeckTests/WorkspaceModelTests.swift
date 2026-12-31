@@ -4,6 +4,19 @@ import XCTest
 @testable import WorkDeck
 
 final class WorkspaceModelTests: XCTestCase {
+  func testDeliveryNeedsOwnerAndApprovedPlan() throws {
+    func fixture(owner: String, approved: Bool) throws -> WorkRecord {
+      let json = """
+        {"id":"TASK-test","title":"Task","state":"doing","body":"Body","created":"now","updated":"now",
+        "revision":3,"owner":"\(owner)","review":true,"approved":\(approved),"checks":[{"text":"Check","done":true}]}
+        """
+      return try JSONDecoder().decode(WorkRecord.self, from: Data(json.utf8))
+    }
+    XCTAssertTrue(try fixture(owner: "human", approved: true).canReportAsHuman)
+    XCTAssertFalse(try fixture(owner: "runner", approved: true).canReportAsHuman)
+    XCTAssertFalse(try fixture(owner: "human", approved: false).isReadyToVerify)
+  }
+
   func testWorkRecordDecodesSupersededBy() throws {
     let json = """
       {
@@ -49,6 +62,15 @@ final class WorkspaceModelTests: XCTestCase {
 
     let record = try JSONDecoder().decode(WorkRecord.self, from: json)
     XCTAssertNil(record.supersededBy)
+  }
+
+  func testSyncSnapshotDistinguishesBehindAndOffline() throws {
+    let raw = Data(#"{"dirty":1,"behind":2,"has_upstream":true,"check_failed":true,"last_checked":"2026-01-01T00:00:00Z"}"#.utf8)
+    let snapshot = try JSONDecoder().decode(SyncSnapshot.self, from: raw)
+    XCTAssertEqual(snapshot.behind, 2)
+    XCTAssertEqual(snapshot.dirty, 1)
+    XCTAssertEqual(snapshot.checkFailed, true)
+    XCTAssertNotNil(snapshot.lastChecked)
   }
 
   func testSyncAutoPullResultDecodesAllStatuses() throws {
